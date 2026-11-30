@@ -567,7 +567,11 @@ extension SchemaValidation on Schema {
           }
       }
     }
-    if (_value[Keys.const_] case final constValue? when data != constValue) {
+    // A `null` const is still a constraint, and JSON Schema compares arrays
+    // and objects structurally, so `==` is not enough for decoded JSON.
+    if (_value.containsKey(Keys.const_) &&
+        !const DeepCollectionEquality().equals(data, _value[Keys.const_])) {
+      final constValue = _value[Keys.const_];
       isValid = false;
       accumulatedFailures.add(
         ValidationError(

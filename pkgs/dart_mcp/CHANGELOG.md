@@ -8,6 +8,8 @@
   `CallToolResult` and `ToolResultContent` factories instead of dropping it.
 - Make `elicitationId` optional on `ElicitRequest.url`, since 2026-07-28
   removed it. A 2025-11-25 client still gets one, filled in when left out.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
 
 ## 0.6.0-beta.0
 
