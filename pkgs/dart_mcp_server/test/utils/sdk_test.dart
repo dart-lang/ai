@@ -2,7 +2,10 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:async';
 import 'dart:io';
+
+import 'package:cli_util/cli_util.dart' as cli_util;
 import 'package:dart_mcp_server/src/utils/sdk.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -31,6 +34,121 @@ void main() {
       final realSdkPath = p.dirname(p.dirname(Platform.resolvedExecutable));
       final sdk = Sdk.find(environment: const {});
       expect(sdk.dartSdkPath, realSdkPath);
+    });
+
+    group('when compiled to a standalone AOT binary', () {
+      final dartExeName = Platform.isWindows ? 'dart.exe' : 'dart';
+      final flutterExeName = Platform.isWindows ? 'flutter.bat' : 'flutter';
+
+      test('resolves Dart SDK from PATH via cli_util', () async {
+        final fakeSdkDir = d.dir('standalone-dart-sdk', [
+          d.dir('bin', [d.file(dartExeName, '')]),
+          d.dir('lib', [d.file('libraries.json', '{}')]),
+          d.file('version', '3.12.0'),
+        ]);
+        await fakeSdkDir.create();
+
+        final aotExe = p.join(d.sandbox, 'bundle', 'bin', 'dart_mcp_server');
+        final sdk = runZoned(
+          () => Sdk.find(environment: const {}, resolvedExecutable: aotExe),
+          zoneValues: {
+            cli_util.environmentOverridesKey: <String, String>{
+              '_DART_RESOLVED_EXECUTABLE': aotExe,
+              'PATH': p.join(fakeSdkDir.io.path, 'bin'),
+            },
+          },
+        );
+        expect(sdk.dartSdkPath, fakeSdkDir.io.path);
+        expect(sdk.dartSdkSource, 'the PATH environment variable');
+      });
+
+      test(
+        'discovers nested Flutter SDK when flutter/bin is on PATH',
+        () async {
+          final fakeFlutterDir = d.dir('flutter', [
+            d.dir('bin', [
+              d.file(flutterExeName, ''),
+              d.file(dartExeName, ''),
+              d.dir('cache', [
+                d.dir('dart-sdk', [
+                  d.dir('bin', [d.file(dartExeName, '')]),
+                  d.dir('lib', [d.file('libraries.json', '{}')]),
+                  d.file('version', '3.12.0'),
+                ]),
+              ]),
+            ]),
+          ]);
+          await fakeFlutterDir.create();
+
+          final aotExe = p.join(d.sandbox, 'bundle', 'bin', 'dart_mcp_server');
+          final sdk = runZoned(
+            () => Sdk.find(environment: const {}, resolvedExecutable: aotExe),
+            zoneValues: {
+              cli_util.environmentOverridesKey: <String, String>{
+                '_DART_RESOLVED_EXECUTABLE': aotExe,
+                'PATH': p.join(fakeFlutterDir.io.path, 'bin'),
+              },
+            },
+          );
+          expect(
+            sdk.dartSdkPath,
+            p.join(fakeFlutterDir.io.path, 'bin', 'cache', 'dart-sdk'),
+          );
+          expect(sdk.flutterSdkPath, fakeFlutterDir.io.path);
+        },
+      );
+
+      test('resolves Dart SDK from --flutter-sdk when PATH is empty', () async {
+        final fakeFlutterDir = d.dir('flutter', [
+          d.dir('bin', [
+            d.file(flutterExeName, ''),
+            d.dir('cache', [
+              d.dir('dart-sdk', [d.file('version', '3.12.0')]),
+            ]),
+          ]),
+        ]);
+        await fakeFlutterDir.create();
+
+        final aotExe = p.join(d.sandbox, 'bundle', 'bin', 'dart_mcp_server');
+        final sdk = runZoned(
+          () => Sdk.find(
+            flutterSdkPath: fakeFlutterDir.io.path,
+            environment: const {},
+            resolvedExecutable: aotExe,
+          ),
+          zoneValues: {
+            cli_util.environmentOverridesKey: <String, String>{
+              '_DART_RESOLVED_EXECUTABLE': aotExe,
+            },
+          },
+        );
+        expect(
+          sdk.dartSdkPath,
+          p.join(fakeFlutterDir.io.path, 'bin', 'cache', 'dart-sdk'),
+        );
+        expect(sdk.flutterSdkPath, fakeFlutterDir.io.path);
+        expect(
+          sdk.dartSdkSource,
+          'the Flutter SDK (${fakeFlutterDir.io.path})',
+        );
+      });
+
+      test(
+        'returns null dartSdkPath instead of throwing when no SDK exists',
+        () {
+          final aotExe = p.join(d.sandbox, 'bundle', 'bin', 'dart_mcp_server');
+          final sdk = runZoned(
+            () => Sdk.find(environment: const {}, resolvedExecutable: aotExe),
+            zoneValues: {
+              cli_util.environmentOverridesKey: <String, String>{
+                '_DART_RESOLVED_EXECUTABLE': aotExe,
+              },
+            },
+          );
+          expect(sdk.dartSdkPath, isNull);
+          expect(sdk.dartSdkSource, isNull);
+        },
+      );
     });
 
     group('flutterExecutablePath error', () {
