@@ -14,6 +14,8 @@
   `package:unified_analytics` now resolves the root tool from `DASH__TOOL` and
   disables analytics when it isn't set, so the CLI no longer reads it.
 - Require `package:unified_analytics` `^8.4.0`.
+- Remove the unused internal `SkillMetadata` class, which still ended
+  `SKILL.md` frontmatter at the first `---` anywhere in the file.
 - Update to `package:cli_util` `^0.6.2` and fix deprecations.
 
 ## 1.0.4
