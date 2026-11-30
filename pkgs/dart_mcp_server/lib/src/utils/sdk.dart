@@ -32,10 +32,10 @@ class Sdk {
   /// Creates an [Sdk] from the path to the Dart SDK.
   ///
   /// If no [dartSdkPath] is given, this will attempt to find one by
-  /// first looking for `DART_ROOT` and `DART_SDK` environment variables, and
-  /// then using `package:cli_util`'s [cli_util.sdkPath] (checking
-  /// [Platform.resolvedExecutable], `PATH`, and `FLUTTER_ROOT`), or
-  /// `<flutterSdkPath>/bin/cache/dart-sdk` if a Flutter SDK is configured.
+  /// first looking for `DART_ROOT` and `DART_SDK` environment variables, then
+  /// checking [Platform.resolvedExecutable], `<flutterSdkPath>/bin/cache/dart-sdk`
+  /// if a Flutter SDK is configured, and finally `package:cli_util`'s
+  /// [cli_util.sdkPath] (`PATH` / `FLUTTER_ROOT`).
   ///
   /// Validates any explicitly configured Dart SDK path by checking for the
   /// `version` file.
@@ -49,79 +49,51 @@ class Sdk {
     Map<String, String>? environment,
     @visibleForTesting String? resolvedExecutable,
   }) {
-    final hasCustomEnvironment = environment != null;
     environment ??= Platform.environment;
     final executable = resolvedExecutable ?? Platform.resolvedExecutable;
-    flutterSdkPath ??=
-        environment['FLUTTER_ROOT'] ?? environment['FLUTTER_SDK'];
+
+    String? flutterSdkSource;
+    if (flutterSdkPath != null) {
+      flutterSdkSource = 'the Flutter SDK ($flutterSdkPath)';
+    } else if (environment['FLUTTER_ROOT'] case final r? when r.isNotEmpty) {
+      flutterSdkPath = r;
+      flutterSdkSource = 'the FLUTTER_ROOT environment variable';
+    } else if (environment['FLUTTER_SDK'] case final s? when s.isNotEmpty) {
+      flutterSdkPath = s;
+      flutterSdkSource = 'the FLUTTER_SDK environment variable';
+    }
 
     String? dartSdkSource;
-    var explicitDartSdk = false;
     if (dartSdkPath != null) {
       dartSdkSource =
           'an explicitly given path (typically the --dart-sdk argument)';
-      explicitDartSdk = true;
+      _validateExplicitDartSdk(dartSdkPath);
     } else if (environment['DART_ROOT'] case final root? when root.isNotEmpty) {
       dartSdkPath = root;
       dartSdkSource = 'the DART_ROOT environment variable';
-      explicitDartSdk = true;
+      _validateExplicitDartSdk(dartSdkPath);
     } else if (environment['DART_SDK'] case final sdk? when sdk.isNotEmpty) {
       dartSdkPath = sdk;
       dartSdkSource = 'the DART_SDK environment variable';
-      explicitDartSdk = true;
+      _validateExplicitDartSdk(dartSdkPath);
     } else {
       final exeSdkCandidate = p.dirname(p.dirname(executable));
-      if (cli_util.isValidSdkPath(exeSdkCandidate) ||
-          File(exeSdkCandidate.child('version')).existsSync()) {
+      if (_hasVersionFile(exeSdkCandidate)) {
         dartSdkPath = exeSdkCandidate;
         dartSdkSource = 'the executable running the server ($executable)';
-      } else if ((!hasCustomEnvironment || resolvedExecutable != null) &&
-          cli_util.sdkPath != null) {
-        final resolvedSdk = cli_util.sdkPath!;
+      } else if (flutterSdkPath != null &&
+          _hasVersionFile(
+            flutterSdkPath.child('bin').child('cache').child('dart-sdk'),
+          )) {
+        dartSdkPath = flutterSdkPath
+            .child('bin')
+            .child('cache')
+            .child('dart-sdk');
+        dartSdkSource = flutterSdkSource;
+      } else if (cli_util.sdkPath case final resolvedSdk?
+          when _hasVersionFile(resolvedSdk)) {
         dartSdkPath = resolvedSdk;
-        if (flutterSdkPath != null &&
-            p.equals(
-              resolvedSdk,
-              flutterSdkPath.child('bin').child('cache').child('dart-sdk'),
-            )) {
-          dartSdkSource = switch (environment) {
-            {'FLUTTER_ROOT': final r} when r.isNotEmpty =>
-              'the FLUTTER_ROOT environment variable',
-            {'FLUTTER_SDK': final s} when s.isNotEmpty =>
-              'the FLUTTER_SDK environment variable',
-            _ => 'the Flutter SDK ($flutterSdkPath)',
-          };
-        } else {
-          dartSdkSource = 'the PATH environment variable';
-        }
-      }
-    }
-
-    if (dartSdkPath == null && !explicitDartSdk && flutterSdkPath != null) {
-      final candidate = flutterSdkPath
-          .child('bin')
-          .child('cache')
-          .child('dart-sdk');
-      if (File(candidate.child('version')).existsSync()) {
-        dartSdkPath = candidate;
-        dartSdkSource = switch (environment) {
-          {'FLUTTER_ROOT': final r} when r.isNotEmpty =>
-            'the FLUTTER_ROOT environment variable',
-          {'FLUTTER_SDK': final s} when s.isNotEmpty =>
-            'the FLUTTER_SDK environment variable',
-          _ => 'the Flutter SDK ($flutterSdkPath)',
-        };
-      }
-    }
-
-    if (dartSdkPath != null) {
-      final versionFile = dartSdkPath.child('version');
-      if (!File(versionFile).existsSync()) {
-        if (explicitDartSdk) {
-          throw ArgumentError('Invalid Dart SDK path: $dartSdkPath');
-        }
-        dartSdkPath = null;
-        dartSdkSource = null;
+        dartSdkSource = 'the PATH environment variable';
       }
     }
 
@@ -189,4 +161,13 @@ extension on String {
   String get basename => p.basename(this);
   String child(String path) => p.join(this, path);
   String get parent => p.dirname(this);
+}
+
+bool _hasVersionFile(String sdkPath) =>
+    File(sdkPath.child('version')).existsSync();
+
+void _validateExplicitDartSdk(String sdkPath) {
+  if (!_hasVersionFile(sdkPath)) {
+    throw ArgumentError('Invalid Dart SDK path: $sdkPath');
+  }
 }

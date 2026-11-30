@@ -98,7 +98,12 @@ void main() {
         },
       );
 
-      test('resolves Dart SDK from --flutter-sdk when PATH is empty', () async {
+      test('prefers --flutter-sdk over standalone Dart SDK on PATH', () async {
+        final standaloneSdkDir = d.dir('standalone-dart-sdk', [
+          d.dir('bin', [d.file(dartExeName, '')]),
+          d.dir('lib', [d.file('libraries.json', '{}')]),
+          d.file('version', '3.11.0'),
+        ]);
         final fakeFlutterDir = d.dir('flutter', [
           d.dir('bin', [
             d.file(flutterExeName, ''),
@@ -107,18 +112,20 @@ void main() {
             ]),
           ]),
         ]);
+        await standaloneSdkDir.create();
         await fakeFlutterDir.create();
 
         final aotExe = p.join(d.sandbox, 'bundle', 'bin', 'dart_mcp_server');
         final sdk = runZoned(
           () => Sdk.find(
             flutterSdkPath: fakeFlutterDir.io.path,
-            environment: const {},
+            environment: {'FLUTTER_ROOT': '/other/flutter'},
             resolvedExecutable: aotExe,
           ),
           zoneValues: {
             cli_util.environmentOverridesKey: <String, String>{
               '_DART_RESOLVED_EXECUTABLE': aotExe,
+              'PATH': p.join(standaloneSdkDir.io.path, 'bin'),
             },
           },
         );
