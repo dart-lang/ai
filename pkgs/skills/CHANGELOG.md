@@ -14,6 +14,9 @@
   `package:unified_analytics` now resolves the root tool from `DASH__TOOL` and
   disables analytics when it isn't set, so the CLI no longer reads it.
 - Require `package:unified_analytics` `^8.4.0`.
+- Remove the unused internal `SkillMetadata` class, which still ended
+  `SKILL.md` frontmatter at the first `---` anywhere in the file.
+- Update to `package:cli_util` `^0.6.2` and fix deprecations.
 
 ## 1.0.4
 
@@ -36,7 +39,6 @@
   structured instruction sections and authoring guidelines.
 - Fix `skills list` to ignore uninstalled skills (`isInstalled: false`) and skills
   that no longer exist on disk.
-
 
 ## 1.0.0
 
@@ -102,7 +104,7 @@
 - feat: Add a general install from git concept, through the new `add` command,
   which maps very closely to how `npx skills add` works.
   - Many commands from https://skills.sh will now work, by simply substituting
-  `npx skills` for `dart run skills@`.
+    `npx skills` for `dart run skills@`.
   - The `get` command now supports `--git` arguments for git repos to update
     skills from.
 - feat: Once per machine/project, suggest installing the dart and flutter
