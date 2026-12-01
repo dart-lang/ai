@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.5-wip
+## 1.0.5
 
 - Accept `owner/repo.git` as a git repo shorthand instead of cloning
   `owner/repo.git.git`, and reject shorthands with an empty owner or repo.
@@ -36,7 +36,6 @@
   structured instruction sections and authoring guidelines.
 - Fix `skills list` to ignore uninstalled skills (`isInstalled: false`) and skills
   that no longer exist on disk.
-
 
 ## 1.0.0
 
@@ -102,7 +101,7 @@
 - feat: Add a general install from git concept, through the new `add` command,
   which maps very closely to how `npx skills add` works.
   - Many commands from https://skills.sh will now work, by simply substituting
-  `npx skills` for `dart run skills@`.
+    `npx skills` for `dart run skills@`.
   - The `get` command now supports `--git` arguments for git repos to update
     skills from.
 - feat: Once per machine/project, suggest installing the dart and flutter
