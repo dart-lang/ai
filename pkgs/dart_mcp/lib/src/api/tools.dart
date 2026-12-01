@@ -1605,18 +1605,16 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (multipleOf case final multOf? when multOf != 0) {
-      final remainder = data / multOf;
-      if ((remainder - remainder.round()).abs() > 1e-9) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.multipleOfInvalid,
-            path: currentPath,
-            details: 'Value $data is not a multiple of $multipleOf',
-          ),
-        );
-      }
+    if (multipleOf case final multOf?
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
+      isValid = false;
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.multipleOfInvalid,
+          path: currentPath,
+          details: 'Value $data is not a multiple of $multipleOf',
+        ),
+      );
     }
     return isValid;
   }
@@ -1737,7 +1735,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
     }
     if (multipleOf case final multOf?
-        when multOf != 0 && (data % multOf != 0)) {
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -2074,6 +2072,25 @@ HashSet<ValidationError> _createHashSet() {
       return Object.hashAll([...error.path, error.details, error.error]);
     },
   );
+}
+
+bool _isMultipleOf(num value, num factor) {
+  if (value is int) {
+    final [mantissa, ...exponent] = factor.toString().split('e');
+    final [whole, ...fraction] = mantissa.split('.');
+    final digits = BigInt.parse(whole + fraction.join());
+    final scale =
+        fraction.join().length - int.parse(exponent.firstOrNull ?? '0');
+    final ten = BigInt.from(10);
+    return scale >= 0
+        ? BigInt.from(value) * ten.pow(scale) % digits == BigInt.zero
+        : BigInt.from(value) % (digits * ten.pow(-scale)) == BigInt.zero;
+  }
+
+  final quotient = value / factor;
+  if (!quotient.isFinite) return false;
+  final error = (quotient - quotient.roundToDouble()).abs();
+  return error <= 1e-9 || error <= quotient.abs() * 1e-15;
 }
 
 /// An omitted `structuredContent`, since JSON `null` is a valid value.
