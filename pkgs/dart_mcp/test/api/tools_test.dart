@@ -1783,6 +1783,12 @@ void main() {
             path: const [],
           ),
         ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: double.infinity), 1, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
       });
 
       test('multipleOf zero is ignored (IntegerSchema)', () {

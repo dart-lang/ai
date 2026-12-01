@@ -2075,6 +2075,8 @@ HashSet<ValidationError> _createHashSet() {
 }
 
 bool _isMultipleOf(num value, num factor) {
+  if (!factor.isFinite) return false;
+
   if (value is int) {
     final [mantissa, ...exponent] = factor.toString().split('e');
     final [whole, ...fraction] = mantissa.split('.');
