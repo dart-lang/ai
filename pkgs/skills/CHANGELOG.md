@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.5-wip
+## 1.0.5
 
 - Accept `owner/repo.git` as a git repo shorthand instead of cloning
   `owner/repo.git.git`, and reject shorthands with an empty owner or repo.
