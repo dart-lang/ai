@@ -17,6 +17,8 @@
 - Remove the unused internal `SkillMetadata` class, which still ended
   `SKILL.md` frontmatter at the first `---` anywhere in the file.
 - Update to `package:cli_util` `^0.6.2` and fix deprecations.
+- Loosen the `package:meta` constraint to `^1.18.0` so `skills` resolves in
+  Flutter apps, where `flutter_test` pins `meta` to `1.18.0`.
 
 ## 1.0.4
 
