@@ -20,10 +20,11 @@
   one gets no response.
 - **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
   named argument.
-- Answer `prompts/get` for an unknown prompt, `resources/subscribe` for an
-  unknown resource and `tools/call` for an unknown tool with a `-32602` error
-  carrying `data.name` or `data.uri`, instead of a `-32000` error with a stack
-  trace or, for tools, an `isError` result.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
 
 ## 0.6.0-beta.0
 
