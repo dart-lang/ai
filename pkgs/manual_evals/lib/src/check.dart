@@ -31,6 +31,9 @@ import 'transcript.dart';
 ///     aren't recognized background tasks.
 ///   - Tools that look like they edit files but aren't known to, and calls to
 ///     file-editing tools without a recognizable path.
+///   - Arguments that look like paths but aren't known path arguments.
+///     Reports still show these paths, so this is how a renamed path argument
+///     gets noticed.
 ///   - No command in the tree reporting an exit code, or no background task
 ///     reporting a result.
 List<TranscriptWarning> checkTranscriptFormat(ConversationTree tree) => [
@@ -206,6 +209,7 @@ Iterable<TranscriptWarning> _checkToolConventions(ConversationTree tree) sync* {
         'A $tool call has no recognizable path argument.',
       );
     }
+    yield* _checkPathArguments(transcript);
   }
 
   final rootId = tree.root.conversationId;
@@ -221,6 +225,28 @@ Iterable<TranscriptWarning> _checkToolConventions(ConversationTree tree) sync* {
       rootId,
       'None of the ${_count(tasks, 'background task')} in the conversation or '
       'its subagents reported a result.',
+    );
+  }
+}
+
+/// Returns a warning for each tool argument in [transcript] that was taken to
+/// be a path because its value looks like one, though it isn't one of the
+/// known [pathArguments].
+Iterable<TranscriptWarning> _checkPathArguments(
+  ConversationTranscript transcript,
+) sync* {
+  final inferred = <(String tool, String argument)>{};
+  for (final pair in pairToolCalls(transcript.steps)) {
+    if (pathArgument(pair.arguments) case (:final name, path: _)
+        when !pathArguments.contains(name)) {
+      inferred.add((pair.toolName ?? unknownToolName, name));
+    }
+  }
+  for (final (tool, argument) in inferred) {
+    yield TranscriptWarning(
+      transcript.conversationId,
+      "The $argument argument of $tool looks like a path, but isn't a known "
+      'path argument.',
     );
   }
 }

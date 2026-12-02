@@ -24,13 +24,16 @@ const queryArguments = ['Query'];
 ///
 /// Other arguments are also recognized as paths when their values are
 /// absolute paths, so a renamed argument is only missed when it holds a
-/// relative path.
+/// relative path. `checkTranscriptFormat` reports those arguments, so that
+/// they get added here.
 const pathArguments = [
   'Path',
   'AbsolutePath',
   'TargetFile',
   'SearchPath',
   'DirectoryPath',
+  'SearchDirectory',
+  'ScriptPath',
 ];
 
 /// The tools that write or edit the file named by their path argument.

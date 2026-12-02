@@ -234,28 +234,35 @@ ToolCallSummary _summarizeToolCall(
     outcome: outcome,
     command: command,
     query: stringArgument(arguments, queryArguments),
-    path: _path(arguments),
+    path: pathArgument(arguments)?.path,
     failureOutput: failureOutput,
   );
 }
 
-/// Returns the file or directory that a tool call with [arguments] acts on,
-/// if it can be told.
+/// Returns the argument in [arguments] that names the file or directory a
+/// tool call acts on, if it can be told.
 ///
 /// This is the first of the known [pathArguments] that's given. Tools and
 /// their arguments get renamed, so failing that, it's the first other
 /// argument whose value looks like an absolute path. The command, the query,
 /// and the directory a call runs in aren't what a call acts on, so they are
 /// never the path.
-String? _path(Map<String, Object?> arguments) {
-  if (stringArgument(arguments, pathArguments) case final path?) return path;
+///
+/// `checkTranscriptFormat` reports the arguments found by their values, so
+/// that they get added to [pathArguments].
+({String name, String path})? pathArgument(Map<String, Object?> arguments) {
+  for (final name in pathArguments) {
+    if (arguments[name] case final String path when path.isNotEmpty) {
+      return (name: name, path: path);
+    }
+  }
   for (final MapEntry(key: name, :value) in arguments.entries) {
     if (value is String &&
         _absolutePathPattern.hasMatch(value) &&
         !commandArguments.contains(name) &&
         !queryArguments.contains(name) &&
         !_workingDirectoryArgumentPattern.hasMatch(name)) {
-      return value;
+      return (name: name, path: value);
     }
   }
   return null;

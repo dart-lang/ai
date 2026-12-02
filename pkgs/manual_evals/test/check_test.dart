@@ -204,6 +204,37 @@ void main() {
             'conv-0: save_file looks like a file-editing tool, but isn\'t a '
                 'known one.',
             'conv-0: A write_file call has no recognizable path argument.',
+            'conv-0: The FilePath argument of save_file looks like a path, '
+                "but isn't a known path argument.",
+            'conv-0: The FilePath argument of write_file looks like a path, '
+                "but isn't a known path argument.",
+          ],
+        );
+      });
+
+      test('arguments that look like paths but are not known ones', () {
+        expect(
+          problemsOf([
+            [
+              modelCall(
+                input: 1,
+                calls: [
+                  toolCall('view', {'Location': '/a/b.dart'}),
+                  // Each tool's argument is reported once.
+                  toolCall('view', {'Location': '/a/c.dart'}),
+                  // These arguments are known, or aren't what a call acts on.
+                  toolCall('view', {'Path': '/a/b.dart'}),
+                  toolCall('find', {'SearchDirectory': '/a/b'}),
+                  toolCall('run_command', {'CommandLine': 'ls', 'Cwd': '/a/b'}),
+                  // A relative path can't be told from other text.
+                  toolCall('view', {'Location': 'lib/b.dart'}),
+                ],
+              ),
+            ],
+          ]),
+          [
+            'conv-0: The Location argument of view looks like a path, but '
+                "isn't a known path argument.",
           ],
         );
       });
