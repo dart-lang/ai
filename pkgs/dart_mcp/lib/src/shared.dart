@@ -41,41 +41,86 @@ final class RequestCancelledException implements Exception {
       'RequestCancelledException${reason == null ? '' : ': $reason'}';
 }
 
-final class _OutgoingCall {
-  final String method;
-  RequestId? inFlight;
-  String? reason;
-  final _cancelled = Completer<Never>();
+/// One call to a method such as `tools/call`, covering every request it sends
+/// before it returns.
+///
+/// Most calls send once. An `input_required` call sends the original request
+/// and then one retry per round, all under this one call.
+final class OutgoingCall {
+  final MCPBase _target;
 
-  _OutgoingCall(this.method) {
-    _cancelled.future.ignore();
+  /// The method this call sends.
+  final String method;
+
+  /// The ID of the request this call is waiting on, or `null` between
+  /// requests.
+  ///
+  /// [MCPBase.sendRequestKeepingProgress] sets it when it sends a request
+  /// that [bind] returned, and clears it once the response arrives.
+  /// [MCPBase.cancelRequest] reads it to know which ID to tell the peer about.
+  RequestId? _inFlight;
+
+  String? _reason;
+
+  /// Fails with a [RequestCancelledException] once this call is cancelled.
+  ///
+  /// The call races its work against this future, so it fails right away even
+  /// while it waits on something other than the peer, such as an input
+  /// handler or a retry delay.
+  final _cancellation = Completer<Never>();
+
+  OutgoingCall._(this._target, this.method) {
+    _cancellation.future.ignore();
   }
 
-  bool get cancelled => _cancelled.isCompleted;
+  /// Whether [MCPBase.cancelRequest] cancelled this call.
+  ///
+  /// Work between requests, such as answering several input requests in one
+  /// round, checks this to stop early.
+  bool get isCancelled => _cancellation.isCompleted;
 
-  void cancel(String? reason) {
-    this.reason = reason;
-    _cancelled.completeError(RequestCancelledException(reason));
+  /// The reason given to [MCPBase.cancelRequest], once it cancels this call.
+  String? get reason => _reason;
+
+  /// Returns a copy of [request] that belongs to this call.
+  ///
+  /// Send the copy, not [request]. [MCPBase.sendRequestKeepingProgress] looks
+  /// the copy up to find this call and records the ID it goes out under,
+  /// which is how [MCPBase.cancelRequest] reaches it.
+  ///
+  /// The lookup is by identity, and the caller's object does not belong to
+  /// just one call: the same object can be sent by several calls at once, and
+  /// a `const` map is shared by every caller that writes the same literal. The
+  /// copy gives each send its own identity.
+  Request bind(Request request) {
+    final copy = {...request as Map<String, Object?>};
+    _target._callsBySentRequest[copy] = this;
+    return copy as Request;
+  }
+
+  void _cancel(String? reason) {
+    _reason = reason;
+    _cancellation.completeError(RequestCancelledException(reason));
   }
 }
 
+/// Whether [request] is a copy that [OutgoingCall.bind] returned.
 bool isTrackedRequest(MCPBase target, Request request) =>
     target._callsBySentRequest[request as Map<String, Object?>] != null;
 
+/// Runs [send] as one call of [method] that [MCPBase.cancelRequest] with
+/// [request] can cancel.
+///
+/// [send] gets the [OutgoingCall] and must send every request through
+/// [OutgoingCall.bind]. The returned future fails with a
+/// [RequestCancelledException] as soon as the call is cancelled, even while
+/// [send] is still running.
 Future<T> trackOutgoingCall<T>(
   MCPBase target,
   String method,
   Request request,
-  Future<T> Function(Request Function(Request) join) body,
-) => target._trackCall(
-  method,
-  request,
-  (call) => body((sent) {
-    final copy = {...sent as Map<String, Object?>};
-    target._callsBySentRequest[copy] = call;
-    return copy as Request;
-  }),
-);
+  Future<T> Function(OutgoingCall call) send,
+) => target._trackCall(method, request, send);
 
 void completeRequestLocally(MCPBase target, RequestId requestId) {
   if (target._local.isClosed) return;
@@ -130,9 +175,9 @@ base class MCPBase {
   /// to.
   final _inFlightRequests = <Object, _IncomingRequest>{};
 
-  final _callsByRequest = Expando<Set<_OutgoingCall>>();
+  final _callsByRequest = Expando<Set<OutgoingCall>>();
 
-  final _callsBySentRequest = Expando<_OutgoingCall>();
+  final _callsBySentRequest = Expando<OutgoingCall>();
 
   /// The active request ID for each progress token.
   final _requestsByProgressToken = <ProgressToken, Object>{};
@@ -421,10 +466,10 @@ base class MCPBase {
     }
 
     final ids = <RequestId>[];
-    for (final call in calls.where((call) => !call.cancelled)) {
-      call.cancel(reason);
-      final id = call.inFlight;
-      call.inFlight = null;
+    for (final call in calls.where((call) => !call.isCancelled)) {
+      call._cancel(reason);
+      final id = call._inFlight;
+      call._inFlight = null;
       if (id == null) continue;
       ids.add(id);
       completeRequestLocally(this, id);
@@ -446,25 +491,25 @@ base class MCPBase {
   Future<T> _trackCall<T>(
     String method,
     Request request,
-    Future<T> Function(_OutgoingCall) body,
+    Future<T> Function(OutgoingCall) send,
   ) async {
-    final call = _OutgoingCall(method);
+    final call = OutgoingCall._(this, method);
     final calls = _callsByRequest[request as Map<String, Object?>] ??= {};
     calls.add(call);
     try {
-      final result = body(call)..ignore();
-      return await Future.any([result, call._cancelled.future]);
+      final result = send(call)..ignore();
+      return await Future.any([result, call._cancellation.future]);
     } finally {
       calls.remove(call);
     }
   }
 
   Future<Object?> _sendInCall(
-    _OutgoingCall call,
+    OutgoingCall call,
     String methodName,
     Request request,
   ) async {
-    if (call.cancelled) throw RequestCancelledException(call.reason);
+    if (call.isCancelled) throw RequestCancelledException(call.reason);
 
     final captured = _CapturedRequest();
     _capturedRequest = captured;
@@ -474,16 +519,16 @@ base class MCPBase {
     } finally {
       _capturedRequest = null;
     }
-    final id = call.inFlight = captured.id;
+    final id = call._inFlight = captured.id;
     captured.forward?.call();
 
     try {
       final value = await response;
-      if (!call.cancelled) return value;
+      if (!call.isCancelled) return value;
     } on Object {
-      if (!call.cancelled) rethrow;
+      if (!call.isCancelled) rethrow;
     } finally {
-      if (call.inFlight == id) call.inFlight = null;
+      if (call._inFlight == id) call._inFlight = null;
     }
     throw RequestCancelledException(call.reason);
   }

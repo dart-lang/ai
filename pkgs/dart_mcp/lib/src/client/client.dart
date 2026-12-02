@@ -505,8 +505,8 @@ base class ServerConnection extends MCPBase {
         () => super.sendRequestKeepingProgress<T>(methodName, request: request),
       );
     }
-    return trackOutgoingCall(this, methodName, request, (join) {
-      final sent = join(request);
+    return trackOutgoingCall(this, methodName, request, (call) {
+      final sent = call.bind(request);
       return _responseCache.sendRequest<T>(
         methodName,
         sent,
@@ -923,10 +923,10 @@ base class ServerConnection extends MCPBase {
         this,
         methodName,
         request,
-        (join) => _retryWhileInputRequired<T>(
+        (call) => _retryWhileInputRequired<T>(
           methodName,
           request,
-          join,
+          call,
           handleUnrecognizedResult,
         ),
       );
@@ -940,13 +940,13 @@ base class ServerConnection extends MCPBase {
   Future<T> _retryWhileInputRequired<T extends Result>(
     String methodName,
     WithInputResponses request,
-    Request Function(Request) join,
+    OutgoingCall call,
     Future<T> Function(Result)? handleUnrecognizedResult,
   ) async {
     final originalRequest = request as Map<String, Object?>;
     var result = await sendRequestKeepingProgress<T>(
       methodName,
-      request: join(request),
+      request: call.bind(request),
       handleUnrecognizedResult: handleUnrecognizedResult,
     );
     for (
@@ -1000,7 +1000,7 @@ base class ServerConnection extends MCPBase {
               as WithInputResponses;
       result = await sendRequestKeepingProgress<T>(
         methodName,
-        request: join(retryRequest),
+        request: call.bind(retryRequest),
         handleUnrecognizedResult: handleUnrecognizedResult,
       );
     }
