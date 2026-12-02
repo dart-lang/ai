@@ -22,8 +22,9 @@
   named argument.
 - Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
   as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
-  one `multipleOf` check, which is exact for integers and scales its floating
-  point tolerance with the quotient for other numbers.
+  one exact `multipleOf` check that compares the decimal values of both
+  numbers, so `int` and `double` agree on the VM and the web, and large values
+  such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 
 ## 0.6.0-beta.0
 

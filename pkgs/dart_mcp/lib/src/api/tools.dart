@@ -2075,24 +2075,23 @@ HashSet<ValidationError> _createHashSet() {
 }
 
 bool _isMultipleOf(num value, num factor) {
-  if (!factor.isFinite) return false;
+  if (!value.isFinite || !factor.isFinite) return false;
+  final (valueDigits, valueScale) = _decimalParts(value);
+  final (factorDigits, factorScale) = _decimalParts(factor);
+  final shift = BigInt.from(10).pow((valueScale - factorScale).abs());
+  return valueScale >= factorScale
+      ? valueDigits % (factorDigits * shift) == BigInt.zero
+      : valueDigits * shift % factorDigits == BigInt.zero;
+}
 
-  if (value is int) {
-    final [mantissa, ...exponent] = factor.toString().split('e');
-    final [whole, ...fraction] = mantissa.split('.');
-    final digits = BigInt.parse(whole + fraction.join());
-    final scale =
-        fraction.join().length - int.parse(exponent.firstOrNull ?? '0');
-    final ten = BigInt.from(10);
-    return scale >= 0
-        ? BigInt.from(value) * ten.pow(scale) % digits == BigInt.zero
-        : BigInt.from(value) % (digits * ten.pow(-scale)) == BigInt.zero;
-  }
-
-  final quotient = value / factor;
-  if (!quotient.isFinite) return false;
-  final error = (quotient - quotient.roundToDouble()).abs();
-  return error <= 1e-9 || error <= quotient.abs() * 1e-15;
+(BigInt, int) _decimalParts(num number) {
+  final [mantissa, ...exponent] = number.toString().split('e');
+  final [whole, ...fraction] = mantissa.split('.');
+  final decimals = fraction.join();
+  return (
+    BigInt.parse(whole + decimals),
+    decimals.length - int.parse(exponent.firstOrNull ?? '0'),
+  );
 }
 
 /// An omitted `structuredContent`, since JSON `null` is a valid value.
