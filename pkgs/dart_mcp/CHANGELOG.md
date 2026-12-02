@@ -26,6 +26,8 @@
   too.
 - Resolve `RootsTrackingSupport.roots` to an empty list when the client did not
   declare the roots capability, instead of never completing.
+  The missing capability warning is skipped on 2026-07-28 and later, where
+  `RootsTrackingSupport` never asks for roots.
 
 ## 0.6.0-beta.0
 

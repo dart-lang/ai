@@ -45,16 +45,17 @@ base mixin RootsTrackingSupport on LoggingSupport {
   @override
   FutureOr<void> initialize(MCPServerInitialization initialization) {
     initialized.then((_) async {
-      if (!supportsRoots) {
+      if (supportsRootsChanged) {
+        rootsListChanged!.listen((event) {
+          updateRoots();
+        });
+      } else if (!supportsRoots &&
+          protocolVersion.methodIsValid(ListRootsRequest.methodName)) {
         log(
           LoggingLevel.warning,
           'Client does not support the roots capability, some functionality '
           'may be disabled.',
         );
-      } else if (supportsRootsChanged) {
-        rootsListChanged!.listen((event) {
-          updateRoots();
-        });
       }
       await updateRoots();
     });

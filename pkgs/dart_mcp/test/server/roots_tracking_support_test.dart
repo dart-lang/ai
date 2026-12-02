@@ -155,7 +155,11 @@ void main() {
                     n['params'] as Map<String, Object?>,
                   ).level,
             ),
-            [if (rootsCapability == null) LoggingLevel.warning],
+            [
+              if (rootsCapability == null &&
+                  version.methodIsValid(ListRootsRequest.methodName))
+                LoggingLevel.warning,
+            ],
           );
           expect(server.supportsRootsChanged, hasRootsList);
           expect(server.rootsListChanged != null, hasRootsList);
