@@ -7,7 +7,7 @@
 library;
 
 export 'src/check.dart' show checkTranscriptFormat;
-export 'src/command.dart' show loadConversationTreeFromArgs;
+export 'src/command.dart' show runConversationCommand;
 export 'src/loading.dart'
     show
         defaultTranscriptSources,

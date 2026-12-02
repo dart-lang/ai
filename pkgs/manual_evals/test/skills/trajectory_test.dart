@@ -5,22 +5,19 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:manual_evals/manual_evals.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
+import '../../skills/manual-evals-trajectory/scripts/trajectory.dart'
+    as trajectory;
+import '../scripts.dart';
+
 void main() {
-  /// Runs the script with transcripts read from the sandbox.
-  Future<ProcessResult> run(List<String> args) => Process.run(
-    Platform.resolvedExecutable,
-    ['skills/manual-evals-trajectory/scripts/trajectory.dart', ...args],
-    environment: {
-      AntigravityTranscriptSource.rootsEnvironmentVariable: d.sandbox,
-      Platform.isWindows ? 'USERPROFILE' : 'HOME': d.sandbox,
-    },
-    // The report is UTF-8, which isn't the system encoding on Windows.
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
+  /// Runs the script with the sandbox as the home directory.
+  Future<ScriptResult> run(List<String> args) => runScript(
+    trajectory.run,
+    args,
+    environment: {Platform.isWindows ? 'USERPROFILE' : 'HOME': d.sandbox},
   );
 
   test('prints a report', () async {
@@ -56,7 +53,7 @@ void main() {
 
     final result = await run(['conv']);
 
-    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.exitCode, 0, reason: result.stderr);
     expect(result.stdout, startsWith('# Trajectory\n'));
     expect(result.stdout, contains('- ✅ `run_command` `ls ~/x`\n'));
     expect(result.stdout, contains('| run_command | 1 | 0 | 100.0% |'));

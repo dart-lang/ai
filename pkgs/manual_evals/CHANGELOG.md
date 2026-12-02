@@ -11,7 +11,7 @@
   real transcripts for them.
 - Add the `manual-evals-token-usage` skill, which reports the recorded token
   usage of a conversation and its subagents, and the `measureTokenUsage`,
-  `formatTokenReport`, and `loadConversationTreeFromArgs` APIs behind it.
+  `formatTokenReport`, and `runConversationCommand` APIs behind it.
 - Add the `manual-evals-trajectory` skill, which summarizes what a
   conversation and its subagents did, turn by turn, and the
   `summarizeTrajectory` and `formatTrajectoryReport` APIs behind it.

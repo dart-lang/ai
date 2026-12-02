@@ -16,13 +16,29 @@ import 'dart:io';
 
 import 'package:manual_evals/manual_evals.dart';
 
-Future<void> main(List<String> args) async {
-  final loaded = await loadConversationTreeFromArgs(
+Future<void> main(List<String> args) async => exitCode = await run(args);
+
+/// Runs this script with [args] and returns its exit code.
+///
+/// Transcripts and the home directory are found using [environment], and
+/// output is written to [out] and [err]. They default to the process's.
+Future<int> run(
+  List<String> args, {
+  Map<String, String>? environment,
+  StringSink? out,
+  StringSink? err,
+}) {
+  final env = environment ?? Platform.environment;
+  return runConversationCommand(
     args,
     usage: 'Usage: dart run scripts/trajectory.dart [conversation-id]',
+    sources: defaultTranscriptSources(environment: env),
+    out: out,
+    err: err,
+    report: (tree, _, out) {
+      final home = env[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
+      out.write(formatTrajectoryReport(tree, homeDirectory: home));
+      return 0;
+    },
   );
-  if (loaded == null) return;
-  final home =
-      Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
-  stdout.write(formatTrajectoryReport(loaded.tree, homeDirectory: home));
 }
