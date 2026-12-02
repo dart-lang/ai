@@ -5,6 +5,8 @@
 import 'package:manual_evals/manual_evals.dart';
 import 'package:test/test.dart';
 
+import 'steps.dart';
+
 void main() {
   group('checkTranscriptFormat', () {
     List<String> problemsOf(
@@ -113,6 +115,150 @@ void main() {
         ]),
         ['conv-0 (step 0): Found 1 tool result for 0 tool calls.'],
       );
+    });
+
+    group('reports signs of renamed tools:', () {
+      Map<String, Object?> command([String tool = 'run_command']) =>
+          toolCall(tool, {'CommandLine': 'ls'});
+
+      /// A result that is still running.
+      Map<String, Object?> running(String content) => {
+        ...toolResult(content),
+        'status': 'RUNNING',
+      };
+
+      /// The result of a call that started the background task [taskId].
+      Map<String, Object?> started(String taskId) =>
+          running('Tool is running as a background task with task id: $taskId');
+
+      test('exit codes from calls without a command argument', () {
+        expect(
+          problemsOf([
+            [
+              modelCall(
+                input: 1,
+                calls: [
+                  toolCall('execute', {'Command': 'ls'}),
+                ],
+              ),
+              toolResult(
+                'Created At: 2026-01-01T00:00:00Z\n'
+                'Command exited with code 0.',
+              ),
+              // Quoting a command's result isn't reporting an exit code.
+              modelCall(calls: [toolCall('manage_task')]),
+              toolResult('Task output:\nCommand exited with code 0.'),
+              // This result may be the command's, not the task's.
+              modelCall(calls: [toolCall('manage_task'), command()]),
+              toolResult('Command exited with code 0.'),
+              modelCall(),
+            ],
+          ]),
+          [
+            'conv-0 (step 4): Found 1 tool result for 2 tool calls.',
+            'conv-0: execute results report an exit code, but its calls have '
+                'no recognized command argument.',
+          ],
+        );
+      });
+
+      test('running results that are not background tasks', () {
+        expect(
+          problemsOf([
+            [
+              modelCall(input: 1, calls: [command(), command()]),
+              running('Moved to the background as task 1.'),
+              started('conv/task-2'),
+              // The last model call's tools may still be running.
+              modelCall(calls: [command()]),
+              running(''),
+            ],
+          ]),
+          [
+            'conv-0: A run_command result is still running, but isn\'t a '
+                'recognized background task.',
+          ],
+        );
+      });
+
+      test('unknown file-editing tools and edits without a path', () {
+        expect(
+          problemsOf([
+            [
+              modelCall(
+                input: 1,
+                calls: [
+                  toolCall('save_file', {'FilePath': '/a/b.dart'}),
+                  toolCall('write_file', {'File': 'b.dart'}),
+                  // The path is inferred.
+                  toolCall('write_file', {'FilePath': '/a/b.dart'}),
+                  // These don't act on a file, or don't change it.
+                  toolCall('create_issue', {'Title': 'Fix /a/b.dart'}),
+                  toolCall('read_file', {'Path': '/a/b.dart'}),
+                ],
+              ),
+              for (var i = 0; i < 5; i++) toolResult('Done.'),
+            ],
+          ]),
+          [
+            'conv-0: save_file looks like a file-editing tool, but isn\'t a '
+                'known one.',
+            'conv-0: A write_file call has no recognizable path argument.',
+          ],
+        );
+      });
+
+      test('no command reporting an exit code', () {
+        List<Map<String, Object?>> commands(List<String> results) => [
+          modelCall(input: 1, calls: [for (final _ in results) command()]),
+          ...results.map(toolResult),
+        ];
+        const reworded = 'Process exited with status 0.';
+
+        expect(
+          problemsOf([
+            commands([reworded, reworded]),
+            commands([reworded]),
+          ]),
+          [
+            'conv-0: None of the 3 commands that finished in the '
+                'conversation or its subagents reported an exit code.',
+          ],
+        );
+        // A few commands, such as ones that timed out, may not report one.
+        expect(
+          problemsOf([
+            commands([reworded, reworded]),
+          ]),
+          isEmpty,
+        );
+        expect(
+          problemsOf([
+            commands([reworded, reworded, 'Command exited with code 1.']),
+          ]),
+          isEmpty,
+        );
+      });
+
+      test('no background task reporting a result', () {
+        List<Map<String, Object?>> tasks(String result) => [
+          modelCall(input: 1, calls: [command(), command(), command()]),
+          for (var i = 0; i < 3; i++) started('conv/task-$i'),
+          runtimeMessage('conv/task-0', 'Task id "conv/task-0" $result'),
+          modelCall(),
+        ];
+
+        expect(problemsOf([tasks('completed with status 0.')]), [
+          'conv-0: None of the 3 background tasks in the conversation or '
+              'its subagents reported a result.',
+        ]);
+        expect(
+          problemsOf([
+            tasks('finished with result:\nCommand exited with code 0.'),
+          ]),
+          isEmpty,
+        );
+      });
     });
 
     test('reports a tree in which no model call recorded token usage', () {

@@ -15,6 +15,9 @@
 - Add the `manual-evals-trajectory` skill, which summarizes what a
   conversation and its subagents did, turn by turn, and the
   `summarizeTrajectory` and `formatTrajectoryReport` APIs behind it.
+- `checkTranscriptFormat` also reports signs that tools, their arguments, or
+  the text of their results have been renamed, which reports on tool calls
+  rely on.
 - Add `pairToolCalls` and `PairedToolCall`, which match each tool call to its
   result, to the error message for a call that couldn't be run, or to nothing
   if the call wasn't answered.
