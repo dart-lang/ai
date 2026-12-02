@@ -101,6 +101,10 @@ abstract base class MCPServer extends MCPBase {
   ///
   /// If `null` then the client doesn't support these notifications.
   ///
+  /// Always `null` on 2026-07-28 and later, which removed
+  /// `notifications/roots/list_changed`. See
+  /// https://modelcontextprotocol.io/specification/2026-07-28/changelog#major-changes.
+  ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
   Stream<RootsListChangedNotification?>? get rootsListChanged =>
