@@ -21,6 +21,10 @@ const queryArguments = ['Query'];
 
 /// The names of the arguments that tools take for the file or directory they
 /// act on, in order of preference.
+///
+/// Other arguments are also recognized as paths when their values are
+/// absolute paths, so a renamed argument is only missed when it holds a
+/// relative path.
 const pathArguments = [
   'Path',
   'AbsolutePath',

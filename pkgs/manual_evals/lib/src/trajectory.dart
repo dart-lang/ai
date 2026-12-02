@@ -2,8 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'dart:convert';
-
 import 'sources/antigravity_runtime.dart';
 import 'text.dart';
 import 'transcript.dart';
@@ -127,7 +125,7 @@ Trajectory summarizeTrajectory(ConversationTranscript transcript) {
   for (final pair in pairToolCalls(transcript.steps)) {
     (callsByModelCall[pair.modelCall] ??= []).add(pair);
   }
-  final taskResults = _taskResults(transcript.steps);
+  final taskResults = backgroundTaskResults(transcript.steps);
 
   TrajectoryTurn summarizeTurn(TranscriptTurn turn) {
     final modelCalls = [
@@ -166,7 +164,7 @@ Trajectory summarizeTrajectory(ConversationTranscript transcript) {
 
 /// Returns the final results of the background tasks reported in the system
 /// messages in [steps], by task ID.
-Map<String, TaskResult> _taskResults(List<TranscriptStep> steps) => {
+Map<String, TaskResult> backgroundTaskResults(List<TranscriptStep> steps) => {
   for (final step in steps)
     if (step.type == StepType.systemMessage)
       for (final (:sender, :text) in runtimeMessages(step.content))
@@ -214,8 +212,8 @@ TrajectoryToolCall _summarizeToolCall(
   Map<String, TaskResult> taskResults,
 ) {
   final name = pair.toolName ?? unknownToolName;
-  final arguments = _arguments(pair.call);
-  final command = _stringArgument(arguments, commandArguments);
+  final arguments = toolCallArguments(pair.call);
+  final command = stringArgument(arguments, commandArguments);
   final (:outcome, :failureOutput) = _resolve(
     pair.answer,
     ranCommand: command != null,
@@ -235,41 +233,49 @@ TrajectoryToolCall _summarizeToolCall(
     },
     outcome: outcome,
     command: command,
-    query: _stringArgument(arguments, queryArguments),
-    path: _stringArgument(arguments, pathArguments),
+    query: stringArgument(arguments, queryArguments),
+    path: _path(arguments),
     failureOutput: failureOutput,
   );
 }
 
-/// Returns the arguments of the tool [call].
+/// Returns the file or directory that a tool call with [arguments] acts on,
+/// if it can be told.
 ///
-/// Abbreviated transcripts record the arguments JSON-encoded.
-Map<String, Object?> _arguments(Object? call) {
-  switch (call) {
-    case {'args': final Map<String, Object?> arguments}:
-      return arguments;
-    case {'args': final String encoded}:
-      try {
-        if (jsonDecode(encoded) case final Map<String, Object?> arguments) {
-          return arguments;
-        }
-      } on FormatException {
-        // Treat malformed arguments as missing.
-      }
-  }
-  return const {};
-}
-
-/// Returns the first non-empty string value in [arguments] of the arguments
-/// named [names], if any.
-String? _stringArgument(Map<String, Object?> arguments, List<String> names) {
-  for (final name in names) {
-    if (arguments[name] case final String value when value.isNotEmpty) {
+/// This is the first of the known [pathArguments] that's given. Tools and
+/// their arguments get renamed, so failing that, it's the first other
+/// argument whose value looks like an absolute path. The command, the query,
+/// and the directory a call runs in aren't what a call acts on, so they are
+/// never the path.
+String? _path(Map<String, Object?> arguments) {
+  if (stringArgument(arguments, pathArguments) case final path?) return path;
+  for (final MapEntry(key: name, :value) in arguments.entries) {
+    if (value is String &&
+        _absolutePathPattern.hasMatch(value) &&
+        !commandArguments.contains(name) &&
+        !queryArguments.contains(name) &&
+        !_workingDirectoryArgumentPattern.hasMatch(name)) {
       return value;
     }
   }
   return null;
 }
+
+/// Matches a value that looks like an absolute path: one line that starts
+/// with `/` and a directory, `~/`, or a Windows drive.
+///
+/// The directory can't contain whitespace, so that text that starts with a
+/// slash command, such as `/plan the work in lib/src`, doesn't match.
+final _absolutePathPattern = RegExp(
+  r'^(?:/[^/\s]+/|~/|[A-Za-z]:[/\\])[^\r\n]*$',
+);
+
+/// Matches the name of an argument for the directory a call runs in, such as
+/// `Cwd`.
+final _workingDirectoryArgumentPattern = RegExp(
+  'cwd|working',
+  caseSensitive: false,
+);
 
 /// How a tool call ended, and its output if it failed.
 typedef _Resolution = ({ToolCallOutcome outcome, String? failureOutput});

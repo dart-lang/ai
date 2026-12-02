@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:convert';
+
 import 'text.dart';
 
 /// The type of a [TranscriptStep].
@@ -238,6 +240,37 @@ String? _toolCallName(Object? call) => switch (call) {
 
 /// The name to report for a malformed tool call, which has no name.
 const unknownToolName = '(unknown)';
+
+/// Returns the arguments of the tool [call], or no arguments if they are
+/// missing or malformed.
+///
+/// Abbreviated transcripts record the arguments JSON-encoded.
+Map<String, Object?> toolCallArguments(Object? call) {
+  switch (call) {
+    case {'args': final Map<String, Object?> arguments}:
+      return arguments;
+    case {'args': final String encoded}:
+      try {
+        if (jsonDecode(encoded) case final Map<String, Object?> arguments) {
+          return arguments;
+        }
+      } on FormatException {
+        // Treat malformed arguments as missing.
+      }
+  }
+  return const {};
+}
+
+/// Returns the first non-empty string value in [arguments] of the arguments
+/// named [names], if any.
+String? stringArgument(Map<String, Object?> arguments, List<String> names) {
+  for (final name in names) {
+    if (arguments[name] case final String value when value.isNotEmpty) {
+      return value;
+    }
+  }
+  return null;
+}
 
 /// Types of [StepSource.model] steps that are not tool results.
 const _nonToolResultTypes = {

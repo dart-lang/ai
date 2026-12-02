@@ -414,6 +414,40 @@ void main() {
       expect(call.path, '/a/b');
     });
 
+    test('infer the path from an argument with an absolute path', () {
+      String? path(Map<String, Object?> args) =>
+          summarize(toolCall('some_tool', args), []).path;
+
+      expect(path({'FilePath': '/a/b.dart'}), '/a/b.dart');
+      expect(path({'Target': r'C:\a\b.dart'}), r'C:\a\b.dart');
+      expect(path({'Target': '~/b.dart'}), '~/b.dart');
+      // A known argument wins, and may hold a relative path.
+      expect(path({'Other': '/a/b.dart', 'Path': 'lib/c.dart'}), 'lib/c.dart');
+
+      for (final notAPath in [
+        {'File': 'lib/a.dart'},
+        {'Prompt': '/plan the work in lib/src'},
+        {'Content': '/a/b.dart\nand more'},
+        {'Content': '// A comment/with a slash'},
+        {'Url': 'file:///a/b.dart'},
+        {'Query': '/a/b.dart'},
+        {'CommandLine': '/usr/bin/ls /a', 'Cwd': '/a/b'},
+        {'WorkingDirectory': '/a/b'},
+        {'Count': 3},
+      ]) {
+        expect(path(notAPath), isNull, reason: '$notAPath');
+      }
+    });
+
+    test('modify files named by an inferred path', () {
+      expect(
+        summarize(toolCall('write_file', {'FilePath': '/a/b.dart'}), [
+          toolResult('Created file.'),
+        ]).modifiesFile,
+        isTrue,
+      );
+    });
+
     test('prefer the Path argument to other paths', () {
       expect(
         summarize(
