@@ -244,14 +244,14 @@ No tool calls.
         transcript([
           userInput('Go'),
           modelCall(calls: [toolCall('read_file')]),
-          toolResult('Error: bad\n```\nquoted\n```'),
+          {...toolResult('bad\n```\nquoted\n```'), 'status': 'ERROR'},
         ]),
       ],
     );
 
     expect(
       formatTrajectoryReport(tree),
-      contains('  ````\n  Error: bad\n  ```\n  quoted\n  ```\n  ````\n'),
+      contains('  ````\n  bad\n  ```\n  quoted\n  ```\n  ````\n'),
     );
   });
 
@@ -273,6 +273,32 @@ No tool calls.
       contains(
         "2 calls hadn't finished, so they aren't counted in success "
         'rates.',
+      ),
+    );
+  });
+
+  test('marks commands that did not report an exit code', () {
+    final command = toolCall('run_command', {'CommandLine': 'sleep 99'});
+    final tree = ConversationTree(
+      transcripts: [
+        transcript([
+          userInput('Go'),
+          modelCall(calls: [command, command, command]),
+          toolResult('Command exited with code 0.'),
+          toolResult('Command timed out: 1m0s.'),
+        ]),
+      ],
+    );
+
+    final report = formatTrajectoryReport(tree);
+    expect(report, contains('- ❔ `run_command` `sleep 99`\n'));
+    expect(report, contains('| run_command | 3 | 0 | 100.0% |\n'));
+    expect(
+      report,
+      contains(
+        "1 call hadn't finished, so it isn't counted in success rates. "
+        "1 command didn't report an exit code, so it isn't counted in "
+        'success rates.\n',
       ),
     );
   });

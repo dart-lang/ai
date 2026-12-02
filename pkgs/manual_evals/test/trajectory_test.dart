@@ -178,7 +178,7 @@ void main() {
       for (final answer in [
         {...toolResult('Not found'), 'status': 'ERROR'},
         {...toolResult(''), 'error': 'Not found'},
-        toolResult('Error: Not found'),
+        {...toolResult(''), 'status': 'INVALID', 'error': 'Not found'},
         errorMessage('Not found'),
       ]) {
         final call = summarize(toolCall('read_file'), [answer]);
@@ -260,17 +260,40 @@ void main() {
         );
       });
 
-      test('ignore exit codes in the output', () {
-        expect(
-          summarize(ls, [
-            toolResult(
-              'Created At: 2026-01-01T00:00:00Z\n'
+      test('have an unknown outcome without an exit code', () {
+        for (final result in [
+          'Created At: 2026-01-01T00:00:00Z\n'
+              'Command timed out: 1m0s.\n\nCommand output:\npartial',
+          'Created At: 2026-01-01T00:00:00Z\n'
+              'Command failed to run: argument list too long.',
+          // An exit code in the output isn't the command's.
+          'Created At: 2026-01-01T00:00:00Z\n'
               'Command output:\n'
               'Command exited with code 1.',
-            ),
-          ]).outcome,
-          ToolCallOutcome.succeeded,
-        );
+        ]) {
+          final call = summarize(ls, [toolResult(result)]);
+
+          expect(call.outcome, ToolCallOutcome.unknown, reason: result);
+          expect(call.failureOutput, isNull, reason: result);
+        }
+      });
+
+      test('read the exit code after a repeated header', () {
+        final call = summarize(ls, [
+          toolResult(
+            'Created At: 2026-01-01T00:00:00Z\n'
+            'Completed At: 2026-01-01T00:00:01Z\n'
+            'Created At: 2026-01-01T00:00:00Z\n'
+            'Completed At: 2026-01-01T00:00:01Z\n'
+            'Command exited with code 2.\n'
+            '\n'
+            'Command output:\n'
+            'ls: x: No such file\n',
+          ),
+        ]);
+
+        expect(call.outcome, ToolCallOutcome.failed);
+        expect(call.failureOutput, 'ls: x: No such file');
       });
 
       test('read the exit code of truncated output', () {
@@ -356,6 +379,19 @@ void main() {
           ToolCallOutcome.unfinished,
         );
       });
+
+      test(
+        'that run commands have an unknown outcome without an exit code',
+        () {
+          expect(
+            summarize(ls, [
+              started,
+              ended('finished', 'Command timed out: 1m0s.'),
+            ]).outcome,
+            ToolCallOutcome.unknown,
+          );
+        },
+      );
 
       test("that don't run commands succeed when they finish", () {
         expect(

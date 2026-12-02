@@ -70,6 +70,10 @@ enum ToolCallOutcome {
   /// The call has no final result, for example because it's still running or
   /// was canceled.
   unfinished,
+
+  /// The call ran a command and finished, but its result doesn't report the
+  /// command's exit code, for example because the command timed out.
+  unknown,
 }
 
 /// A tool call made by an agent.
@@ -113,9 +117,11 @@ final class const TrajectoryToolCall({
 ///
 /// Tool calls are matched to their results with [pairToolCalls]. A call fails
 /// if it couldn't be run, its result has an error or the [StepStatus.error]
-/// status or starts with `Error:`, or it ran a command that exited with a
-/// nonzero exit code. The outcome of a call that ran in a background task
-/// comes from the task's final result, reported in a later system message.
+/// status, or it ran a command that exited with a nonzero exit code. A call
+/// that ran a command whose result doesn't report an exit code has an
+/// [ToolCallOutcome.unknown] outcome. The outcome of a call that ran in a
+/// background task comes from the task's final result, reported in a later
+/// system message.
 Trajectory summarizeTrajectory(ConversationTranscript transcript) {
   final callsByModelCall = Map<TranscriptStep, List<PairedToolCall>>.identity();
   for (final pair in pairToolCalls(transcript.steps)) {
@@ -278,15 +284,22 @@ const _Resolution _unfinished = (
   failureOutput: null,
 );
 
+const _Resolution _unknown = (
+  outcome: ToolCallOutcome.unknown,
+  failureOutput: null,
+);
+
 /// The resolution of a call that failed with [result].
 _Resolution _failed(String result) =>
     (outcome: ToolCallOutcome.failed, failureOutput: toolOutput(result));
 
 /// Returns how a tool call answered by [answer] ended.
 ///
-/// If the call [ranCommand], its result is also checked for the command's
-/// exit code. If it ran in a background task, its final result is looked up
-/// in [taskResults].
+/// What the transcript records as data decides first: an error message, the
+/// [StepStatus.error] status, an error, or an exit code. The text of a result
+/// is only read for a call that ran in a background task, whose final result
+/// is looked up in [taskResults], and for a call that [ranCommand], whose
+/// exit code is otherwise only reported in its result's text.
 _Resolution _resolve(
   TranscriptStep? answer, {
   required bool ranCommand,
@@ -295,35 +308,42 @@ _Resolution _resolve(
   if (answer == null) return _unfinished;
   if (answer.type == StepType.errorMessage ||
       answer.status == StepStatus.error ||
-      answer.error != null ||
-      answer.content.startsWith(errorResultPrefix)) {
+      answer.error != null) {
     return _failed(answer.error ?? answer.content);
+  }
+  if (answer.exitCode case final exitCode?) {
+    return exitCode == 0 ? _succeeded : _failed(answer.content);
   }
 
   if (backgroundTaskId(answer.content) case final taskId?) {
     return switch (taskResults[taskId]) {
       null || (end: TaskEnd.canceled, result: _) => _unfinished,
       (end: TaskEnd.failed, :final result) => _failed(result),
-      (end: TaskEnd.finished, :final result) => _fromExitCode(
-        ranCommand ? reportedExitCode(result) : null,
+      (end: TaskEnd.finished, :final result) => _finished(
         result,
+        ranCommand: ranCommand,
       ),
     };
   }
-
-  final exitCode =
-      answer.exitCode ?? (ranCommand ? reportedExitCode(answer.content) : null);
-  if (exitCode != null) return _fromExitCode(exitCode, answer.content);
   // Results that don't record a status are taken to be complete.
   return switch (answer.status) {
-    StepStatus.done || StepStatus.unrecorded => _succeeded,
+    StepStatus.done ||
+    StepStatus.unrecorded => _finished(answer.content, ranCommand: ranCommand),
     _ => _unfinished,
   };
 }
 
-/// The resolution of a call with [result] whose command exited with
-/// [exitCode], which is `null` if the call didn't run a command.
-_Resolution _fromExitCode(int? exitCode, String result) => switch (exitCode) {
-  null || 0 => _succeeded,
-  _ => _failed(result),
-};
+/// The resolution of a call that finished with [result].
+///
+/// A call that [ranCommand] only succeeded if [result] reports that the
+/// command exited with code 0. If [result] doesn't report an exit code, for
+/// example because the command timed out or the format of results has
+/// changed, the outcome is unknown rather than taken to be a success.
+_Resolution _finished(String result, {required bool ranCommand}) {
+  if (!ranCommand) return _succeeded;
+  return switch (reportedExitCode(result)) {
+    0 => _succeeded,
+    null => _unknown,
+    _ => _failed(result),
+  };
+}

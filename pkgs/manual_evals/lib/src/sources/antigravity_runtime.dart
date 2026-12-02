@@ -52,9 +52,6 @@ const mcpToolArgument = 'ToolName';
 
 // Tool results.
 
-/// The prefix of the result of a tool call that failed.
-const errorResultPrefix = 'Error:';
-
 /// Matches a timestamp line at the start of a tool result, for example
 /// `Created At: 2026-10-29T23:48:50Z`.
 final timestampLinePattern = RegExp(

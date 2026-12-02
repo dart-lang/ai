@@ -29,6 +29,27 @@ void main() {
       isNull,
     );
     expect(reportedExitCode('no code'), isNull);
+    expect(reportedExitCode('Command timed out: 1m0s.'), isNull);
+  });
+
+  test('reportedExitCode and toolOutput read past a repeated header', () {
+    const result =
+        'Created At: 2026-01-01T00:00:00Z\n'
+        'Completed At: 2026-01-01T00:00:01Z\n'
+        'Created At: 2026-01-01T00:00:00Z\n'
+        'Completed At: 2026-01-01T00:00:01Z\n'
+        'Command exited with code 3.\n';
+
+    expect(reportedExitCode(result), 3);
+    expect(toolOutput(result), isEmpty);
+    expect(toolOutput('$result\nCommand output:\nout\n'), 'out');
+  });
+
+  test('reportedExitCode and toolOutput read the earlier result format', () {
+    const result = 'The command exited with code 1.\nOutput:\nout\n';
+
+    expect(reportedExitCode(result), 1);
+    expect(toolOutput(result), 'out');
   });
 
   test('toolOutput strips the header', () {

@@ -128,6 +128,7 @@ final class _TrajectoryReport({
       ToolCallOutcome.succeeded => '✅',
       ToolCallOutcome.failed => '❌',
       ToolCallOutcome.unfinished => '⏳',
+      ToolCallOutcome.unknown => '❔',
     };
     final subject = switch (call) {
       TrajectoryToolCall(:final command?) => _quote(command),
@@ -170,18 +171,25 @@ final class _TrajectoryReport({
         ],
       ).trimRight(),
     );
-    final unfinished = toolCalls
-        .where((call) => call.outcome == ToolCallOutcome.unfinished)
-        .length;
-    if (unfinished > 0) {
+    final unfinished = _count(toolCalls, ToolCallOutcome.unfinished);
+    final unknown = _count(toolCalls, ToolCallOutcome.unknown);
+    final notes = [
+      if (unfinished == 1)
+        "1 call hadn't finished, so it isn't counted in success rates."
+      else if (unfinished > 1)
+        "${formatNumber(unfinished)} calls hadn't finished, so they aren't "
+            'counted in success rates.',
+      if (unknown == 1)
+        "1 command didn't report an exit code, so it isn't counted in success "
+            'rates.'
+      else if (unknown > 1)
+        "${formatNumber(unknown)} commands didn't report an exit code, so "
+            "they aren't counted in success rates.",
+    ];
+    if (notes.isNotEmpty) {
       _lines
         ..add('')
-        ..add(
-          unfinished == 1
-              ? "1 call hadn't finished, so it isn't counted in success rates."
-              : "${formatNumber(unfinished)} calls hadn't finished, so they "
-                    "aren't counted in success rates.",
-        );
+        ..add(notes.join(' '));
     }
   }
 
@@ -240,16 +248,18 @@ final class _TrajectoryReport({
 /// Returns the number of [calls], how many failed, and their success rate,
 /// formatted as table cells.
 List<String> _outcomeCells(List<TrajectoryToolCall> calls) {
-  int count(ToolCallOutcome outcome) =>
-      calls.where((call) => call.outcome == outcome).length;
-  final succeeded = count(ToolCallOutcome.succeeded);
-  final failed = count(ToolCallOutcome.failed);
+  final succeeded = _count(calls, ToolCallOutcome.succeeded);
+  final failed = _count(calls, ToolCallOutcome.failed);
   return [
     formatNumber(calls.length),
     formatNumber(failed),
     formatPercent(succeeded, succeeded + failed),
   ];
 }
+
+/// Returns the number of [calls] that ended with [outcome].
+int _count(List<TrajectoryToolCall> calls, ToolCallOutcome outcome) =>
+    calls.where((call) => call.outcome == outcome).length;
 
 /// Returns the last [_maxOutputLines] non-blank lines of [output], which is
 /// where errors are usually reported.

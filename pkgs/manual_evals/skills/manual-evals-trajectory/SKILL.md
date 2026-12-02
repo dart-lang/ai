@@ -11,8 +11,9 @@ description: Summarizes what an agent conversation and its subagents did, turn b
    dart run scripts/trajectory.dart [conversation-id]
    ```
 2. Show the user the Markdown report it prints. In it, ✅ marks a tool call
-   that succeeded, ❌ one that failed, and ⏳ one that hadn't finished.
+   that succeeded, ❌ one that failed, ⏳ one that hadn't finished, and ❔ a
+   command that didn't report an exit code.
 
-Note: The report lists only the slash commands and skills that the user
-explicitly triggered. Transcripts don't record skills that the agent picked up
-on its own.
+Note: The report lists the slash commands and skills that the user explicitly
+triggered. A skill that the agent loaded on its own isn't listed with them. It
+appears as a tool call that reads the skill's `SKILL.md` file.
