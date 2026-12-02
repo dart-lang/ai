@@ -188,13 +188,13 @@ Iterable<TranscriptWarning> _checkToolConventions(ConversationTree tree) sync* {
     final unknownEditingTools = <String>{};
     final editingToolsWithoutPath = <String>{};
     for (final call in summarizeTrajectory(transcript).toolCalls) {
-      if (fileEditingTools.contains(call.tool)) {
+      if (fileEditingTools.contains(call.toolName)) {
         if (call.path == null && call.outcome != ToolCallOutcome.failed) {
-          editingToolsWithoutPath.add(call.tool);
+          editingToolsWithoutPath.add(call.toolName);
         }
       } else if (call.path != null &&
-          _editingToolNamePattern.hasMatch(call.tool)) {
-        unknownEditingTools.add(call.tool);
+          _editingToolNamePattern.hasMatch(call.toolName)) {
+        unknownEditingTools.add(call.toolName);
       }
     }
     for (final tool in unknownEditingTools) {

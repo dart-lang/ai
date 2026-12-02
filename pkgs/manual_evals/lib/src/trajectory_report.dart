@@ -139,7 +139,7 @@ final class _TrajectoryReport({
       ToolCallSummary(:final path?) => _quote(p.basename(path)),
       _ => null,
     };
-    _lines.add(['-', marker, codeSpan(call.tool), ?subject].join(' '));
+    _lines.add(['-', marker, codeSpan(call.toolName), ?subject].join(' '));
     if (call.failureOutput case final output? when output.isNotEmpty) {
       _lines.add(codeBlock(_excerpt(tidy(output)), indent: '  ').trimRight());
     }
@@ -155,7 +155,7 @@ final class _TrajectoryReport({
     }
     final byTool = <String, List<ToolCallSummary>>{};
     for (final call in toolCalls) {
-      (byTool[call.tool] ??= []).add(call);
+      (byTool[call.toolName] ??= []).add(call);
     }
     final tools = byTool.entries.toList()
       ..sort((a, b) {

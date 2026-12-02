@@ -80,7 +80,7 @@ final class const ToolCallSummary({
   ///
   /// Calls to MCP tools made through the runtime's MCP proxy tool are named
   /// `mcp_<server>_<tool>`, the way directly called MCP tools are.
-  required final String tool,
+  required final String toolName,
 
   /// How the call ended.
   required final ToolCallOutcome outcome,
@@ -104,7 +104,7 @@ final class const ToolCallSummary({
   bool get modifiesFile =>
       path != null &&
       outcome != ToolCallOutcome.failed &&
-      fileEditingTools.contains(tool);
+      fileEditingTools.contains(toolName);
 }
 
 /// Summarizes what the agent did in [transcript], turn by turn.
@@ -220,7 +220,7 @@ ToolCallSummary _summarizeToolCall(
     taskResults: taskResults,
   );
   return ToolCallSummary(
-    tool: switch ((name, arguments)) {
+    toolName: switch ((name, arguments)) {
       (
         mcpProxyTool,
         {

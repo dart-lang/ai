@@ -25,7 +25,7 @@ void main() {
         [for (final turn in trajectory.turns) turn.request],
         ['First', 'Second'],
       );
-      expect(trajectory.turns.first.toolCalls.single.tool, 'read_file');
+      expect(trajectory.turns.first.toolCalls.single.toolName, 'read_file');
       expect(trajectory.turns.last.toolCalls, isEmpty);
     });
 
@@ -163,7 +163,7 @@ void main() {
         {...toolResult('contents'), 'status': 'DONE'},
       ]);
 
-      expect(call.tool, 'read_file');
+      expect(call.toolName, 'read_file');
       expect(call.path, '/a/b.dart');
       expect(call.outcome, ToolCallOutcome.succeeded);
       expect(call.failureOutput, isNull);
@@ -471,13 +471,13 @@ void main() {
       for (final args in ['{not json', '["a list"]', 42]) {
         final call = summarize({'name': 'run_command', 'args': args}, []);
 
-        expect(call.tool, 'run_command', reason: '$args');
+        expect(call.toolName, 'run_command', reason: '$args');
         expect(call.command, isNull, reason: '$args');
       }
     });
 
     test('are named (unknown) when malformed', () {
-      expect(summarize('malformed', []).tool, '(unknown)');
+      expect(summarize('malformed', []).toolName, '(unknown)');
     });
 
     test('name MCP tools called through call_mcp_tool after the tool', () {
@@ -488,18 +488,21 @@ void main() {
             'ToolName': 'search_issues',
           }),
           [],
-        ).tool,
+        ).toolName,
         'mcp_github_search_issues',
       );
       expect(
-        summarize(toolCall('call_mcp_tool', {'ServerName': 'github'}), []).tool,
+        summarize(
+          toolCall('call_mcp_tool', {'ServerName': 'github'}),
+          [],
+        ).toolName,
         'call_mcp_tool',
       );
     });
 
     test('modify files when they edit a file and do not fail', () {
       ToolCallSummary edit(String tool, ToolCallOutcome outcome) =>
-          ToolCallSummary(tool: tool, outcome: outcome, path: 'a.dart');
+          ToolCallSummary(toolName: tool, outcome: outcome, path: 'a.dart');
 
       expect(
         edit('write_file', ToolCallOutcome.succeeded).modifiesFile,
@@ -516,7 +519,7 @@ void main() {
       );
       expect(
         const ToolCallSummary(
-          tool: 'write_file',
+          toolName: 'write_file',
           outcome: ToolCallOutcome.succeeded,
         ).modifiesFile,
         isFalse,
