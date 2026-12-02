@@ -228,6 +228,34 @@ void main() {
       expect(wire.cancellations, isEmpty);
     });
 
+    test('skips the rest of an input_required round once cancelled', () async {
+      final client = _GatedElicitationClient();
+      final wire = _ClientWire(
+        client: client,
+        protocolVersion: ProtocolVersion.v2026_07_28,
+      );
+      final request = CallToolRequest(name: 'asks');
+      final result = wire.connection.callTool(request);
+      await pumpEventQueue();
+      wire.respond(wire.requestIds.single, {
+        'resultType': 'input_required',
+        'inputRequests': {
+          'first': (_inputRequired['inputRequests'] as Map)['answer'],
+          'second': (_inputRequired['inputRequests'] as Map)['answer'],
+        },
+      });
+      await client.asked.future;
+
+      final cancelling = wire.connection.cancelRequest(request);
+      client.answer.complete();
+
+      await expectLater(result, throwsA(isA<RequestCancelledException>()));
+      await cancelling;
+      await pumpEventQueue();
+      expect(client.elicitations, 1);
+      expect(wire.requestIds, hasLength(1));
+    });
+
     test('cancels the retry an input_required call sent', () async {
       final client = _GatedElicitationClient()..answer.complete();
       final wire = _ClientWire(
@@ -429,6 +457,7 @@ final class _GatedElicitationClient extends MCPClient
     with ElicitationFormSupport {
   final asked = Completer<void>();
   final answer = Completer<void>();
+  int elicitations = 0;
 
   _GatedElicitationClient()
     : super(Implementation(name: 'client', version: '1'));
@@ -438,7 +467,7 @@ final class _GatedElicitationClient extends MCPClient
     ElicitRequest request,
     ServerConnection connection,
   ) async {
-    asked.complete();
+    if (elicitations++ == 0) asked.complete();
     await answer.future;
     return ElicitResult(action: ElicitationAction.decline);
   }

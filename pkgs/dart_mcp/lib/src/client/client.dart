@@ -980,6 +980,7 @@ base class ServerConnection extends MCPBase {
             MapEntry(entry.key, _inputRequestHandler(entry.value)),
         ];
         for (final handler in handlers) {
+          if (call.isCancelled) throw RequestCancelledException(call.reason);
           responses[handler.key] = await handler.value();
         }
       } else {
