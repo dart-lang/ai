@@ -64,9 +64,9 @@ abstract base class MCPServer extends MCPBase {
 
   /// [protocolVersion] once [initialize] has assigned it, else `null`.
   ///
-  /// The legacy input-required wrap can run for a handler registered before
-  /// [initialize], so the shim reads this instead of the late field.
-  ProtocolVersion? _inputRequiredProtocolVersion;
+  /// The legacy input-required wrap and [sendCancellation] can run before
+  /// [initialize], so they read this instead of the late field.
+  ProtocolVersion? _protocolVersion;
 
   /// The capabilities of the client.
   ///
@@ -163,7 +163,7 @@ abstract base class MCPServer extends MCPBase {
   @override
   // 2026-07-28 lets a server send notifications/cancelled only for listen.
   Future<void> sendCancellation(RequestId id, String? reason) async {
-    final version = _inputRequiredProtocolVersion;
+    final version = _protocolVersion;
     if (version != null && version >= ProtocolVersion.v2026_07_28) return;
     await super.sendCancellation(id, reason);
   }
@@ -178,7 +178,7 @@ abstract base class MCPServer extends MCPBase {
   /// request, is handled separately.
   FutureOr<void> initialize(MCPServerInitialization initialization) {
     protocolVersion = initialization.protocolVersion;
-    _inputRequiredProtocolVersion = protocolVersion;
+    _protocolVersion = protocolVersion;
     clientCapabilities = initialization.clientCapabilities;
     clientInfo = initialization.clientInfo;
     if (clientCapabilities.roots?.listChanged == true) {

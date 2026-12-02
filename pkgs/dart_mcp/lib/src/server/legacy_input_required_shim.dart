@@ -36,7 +36,7 @@ final class _LegacyInputRequiredShim {
     FutureOr<Result> Function(WithInputResponses) handler,
   ) async {
     var result = await handler(request);
-    final protocolVersion = _server._inputRequiredProtocolVersion;
+    final protocolVersion = _server._protocolVersion;
     if (protocolVersion == null ||
         protocolVersion >= ProtocolVersion.v2026_07_28) {
       return result;
