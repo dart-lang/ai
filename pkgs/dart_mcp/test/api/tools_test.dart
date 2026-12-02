@@ -1944,6 +1944,36 @@ void main() {
       );
     });
 
+    test('const compares other primitive values', () {
+      for (final (constValue, matching, other) in <(Object, Object, Object?)>[
+        ('hello', 'hello', 'Hello'),
+        (42, 42, 43),
+        (true, true, false),
+        (false, false, null),
+        (1.5, 1.5, '1.5'),
+      ]) {
+        final schema = ConstSchema(constValue: constValue);
+        expectFailuresMatch(
+          schema,
+          matching,
+          [],
+          reason: '$matching should match const $constValue',
+        );
+        expectFailuresMatch(schema, other, [
+          ValidationError(ValidationErrorType.wrongConstValue, path: const []),
+        ], reason: '$other should not match const $constValue');
+        expectFailuresMatch(
+          Schema.fromMap(
+            jsonDecode('{"const": ${jsonEncode(constValue)}}')
+                as Map<String, Object?>,
+          ),
+          jsonDecode(jsonEncode(matching)),
+          [],
+          reason: 'decoded $matching should match decoded const $constValue',
+        );
+      }
+    });
+
     group('Complex scenarios and interactions', () {
       test('allOf with type constraint on parent schema', () {
         // Schema is explicitly a string, and also has allOf constraints.
