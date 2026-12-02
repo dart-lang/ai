@@ -73,13 +73,15 @@ final class CodeAnalysis({
 
   /// The number of [diagnostics] with each [Diagnostic.code], most frequent
   /// first, then in order of the codes.
-  Map<String, int> get countsByCode =>
-      _counts(diagnostics.map((diagnostic) => diagnostic.code));
+  late final Map<String, int> countsByCode = _counts(
+    diagnostics.map((diagnostic) => diagnostic.code),
+  );
 
   /// The number of [diagnostics] in each file, by its [Diagnostic.path], the
   /// file with the most first, then in order of the paths.
-  Map<String, int> get countsByPath =>
-      _counts(diagnostics.map((diagnostic) => diagnostic.path));
+  late final Map<String, int> countsByPath = _counts(
+    diagnostics.map((diagnostic) => diagnostic.path),
+  );
 }
 
 /// A grade for the quality of analyzed code.
