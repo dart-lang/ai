@@ -154,7 +154,7 @@ void main() {
       expect(request('No tags'), 'No tags');
     });
 
-    test('reads explicit triggers outside the user request', () {
+    test('reads the items triggered outside the user request', () {
       final step = TranscriptStep({
         'type': 'USER_INPUT',
         'content':
@@ -163,11 +163,11 @@ void main() {
             '<USER_REQUEST>\nfoo is a [bar]: not a trigger\n</USER_REQUEST>',
       });
 
-      expect(step.triggers, [
-        (kind: 'Slash Command', name: '/plan'),
-        (kind: 'Skill', name: 'review'),
+      expect(step.triggeredItems, [
+        (name: '/plan', kind: 'Slash Command'),
+        (name: 'review', kind: 'Skill'),
       ]);
-      expect(TranscriptStep({}).triggers, isEmpty);
+      expect(TranscriptStep({}).triggeredItems, isEmpty);
     });
 
     test('is a tool result only for MODEL steps that are not messages or '
@@ -256,9 +256,8 @@ void main() {
     /// The calls in [steps] as (model call step index, tool name, answer
     /// content or `null`).
     List<(int?, String?, String?)> pairs(List<Map<String, Object?>> steps) => [
-      for (final (:modelCall, :toolName, :answer, call: _) in pairToolCalls(
-        transcript(steps).steps,
-      ))
+      for (final (:modelCall, :toolName, :answer, arguments: _)
+          in pairToolCalls(transcript(steps).steps))
         (modelCall.stepIndex, toolName, answer?.content),
     ];
 
@@ -286,16 +285,30 @@ void main() {
       );
     });
 
-    test('includes the call itself', () {
-      final call = toolCall('read_file', {'Path': 'a'});
+    test("includes each call's arguments, which may be JSON-encoded", () {
+      final pairs = pairToolCalls(
+        transcript([
+          modelCall(
+            calls: [
+              toolCall('read_file', {'Path': 'a'}),
+              {'name': 'read_file', 'args': '{"Path": "b"}'},
+              toolCall('read_file'),
+              {'name': 'read_file', 'args': '{not json'},
+              {'name': 'read_file', 'args': '["a list"]'},
+              {'name': 'read_file', 'args': 42},
+              'malformed',
+            ],
+          ),
+        ]).steps,
+      );
 
       expect(
-        pairToolCalls(
-          transcript([
-            modelCall(calls: [call]),
-          ]).steps,
-        ).single.call,
-        call,
+        [for (final pair in pairs) pair.arguments],
+        [
+          {'Path': 'a'},
+          {'Path': 'b'},
+          for (var i = 0; i < 5; i++) isEmpty,
+        ],
       );
     });
 

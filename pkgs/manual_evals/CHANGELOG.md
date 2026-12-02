@@ -21,6 +21,6 @@
 - Add `pairToolCalls` and `PairedToolCall`, which match each tool call to its
   result, to the error message for a call that couldn't be run, or to nothing
   if the call wasn't answered.
-- Add `TranscriptStep.userRequest` and `TranscriptStep.triggers`, which read a
-  user input's request and the items it explicitly triggered, and
+- Add `TranscriptStep.userRequest` and `TranscriptStep.triggeredItems`, which
+  read a user input's request and the items it explicitly triggered, and
   `StepStatus.unrecorded`.

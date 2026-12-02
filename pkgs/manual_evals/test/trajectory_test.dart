@@ -75,7 +75,7 @@ void main() {
     });
 
     test(
-      'records explicit triggers, the first thought, and the last reply',
+      'records the triggered items, the first thought, and the last reply',
       () {
         final trajectory = summarizeTrajectory(
           transcript([
@@ -96,24 +96,23 @@ void main() {
 
         final turn = trajectory.turns.single;
         expect(turn.request, 'Do it');
-        expect(turn.triggers, [(kind: 'Slash Command', name: '/plan')]);
-        expect(turn.thinking, 'First idea.');
+        expect(turn.triggeredItems, [(name: '/plan', kind: 'Slash Command')]);
+        expect(turn.firstThought, 'First idea.');
         expect(turn.reply, 'Done now');
       },
     );
 
     test("doesn't end the first thought at an abbreviation", () {
-      String? thinking(String text) => summarizeTrajectory(
-        transcript([userInput('Go'), modelCall(thinking: text)]),
-      ).turns.single.thinking;
+      String? firstThought(String thinking) => summarizeTrajectory(
+        transcript([userInput('Go'), modelCall(thinking: thinking)]),
+      ).turns.single.firstThought;
 
       expect(
-        thinking('Use a tool, e.g. grep. Then stop.'),
-        'Use a tool, '
-        'e.g. grep.',
+        firstThought('Use a tool, e.g. grep. Then stop.'),
+        'Use a tool, e.g. grep.',
       );
-      expect(thinking('Done? Yes.'), 'Done?');
-      expect(thinking('  '), isNull);
+      expect(firstThought('Done? Yes.'), 'Done?');
+      expect(firstThought('  '), isNull);
     });
 
     test('matches results to calls across interleaved steps', () {
@@ -146,7 +145,7 @@ void main() {
   });
 
   group('tool calls', () {
-    TrajectoryToolCall summarize(
+    ToolCallSummary summarize(
       Object? call,
       List<Map<String, Object?>> answers,
     ) => summarizeTrajectory(
@@ -499,8 +498,8 @@ void main() {
     });
 
     test('modify files when they edit a file and do not fail', () {
-      TrajectoryToolCall edit(String tool, ToolCallOutcome outcome) =>
-          TrajectoryToolCall(tool: tool, outcome: outcome, path: 'a.dart');
+      ToolCallSummary edit(String tool, ToolCallOutcome outcome) =>
+          ToolCallSummary(tool: tool, outcome: outcome, path: 'a.dart');
 
       expect(
         edit('write_file', ToolCallOutcome.succeeded).modifiesFile,
@@ -516,7 +515,7 @@ void main() {
         isFalse,
       );
       expect(
-        const TrajectoryToolCall(
+        const ToolCallSummary(
           tool: 'write_file',
           outcome: ToolCallOutcome.succeeded,
         ).modifiesFile,

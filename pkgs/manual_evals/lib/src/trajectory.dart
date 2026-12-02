@@ -12,18 +12,18 @@ import 'transcript.dart';
 final class Trajectory({
   /// The ID of the conversation.
   required final String conversationId,
-  required Iterable<TrajectoryTurn> turns,
+  required Iterable<TurnSummary> turns,
 }) {
   /// The conversation's turns, in order.
-  final List<TrajectoryTurn> turns = List.unmodifiable(turns);
+  final List<TurnSummary> turns = List.unmodifiable(turns);
 
   /// Every tool call in the conversation, in order.
-  Iterable<TrajectoryToolCall> get toolCalls =>
+  Iterable<ToolCallSummary> get toolCalls =>
       turns.expand((turn) => turn.toolCalls);
 }
 
 /// What an agent did in response to one user request.
-final class TrajectoryTurn({
+final class TurnSummary({
   /// The text of the user request that started the turn, on one line, or
   /// `null` for the steps before the first user request.
   required final String? request,
@@ -38,22 +38,22 @@ final class TrajectoryTurn({
   /// if no step recorded a time.
   final Duration? duration,
 
-  Iterable<ExplicitTrigger> triggers = const [],
+  Iterable<TriggeredItem> triggeredItems = const [],
 
   /// The first sentence of the model's first reasoning in the turn, if any.
-  final String? thinking,
+  final String? firstThought,
 
   /// The model's last message in the turn, on one line, if any.
   final String? reply,
 
-  Iterable<TrajectoryToolCall> toolCalls = const [],
+  Iterable<ToolCallSummary> toolCalls = const [],
 }) {
   /// The slash commands, skills, and other items the user explicitly
   /// triggered with the request, in order.
-  final List<ExplicitTrigger> triggers = List.unmodifiable(triggers);
+  final List<TriggeredItem> triggeredItems = List.unmodifiable(triggeredItems);
 
   /// The turn's tool calls, in order.
-  final List<TrajectoryToolCall> toolCalls = List.unmodifiable(toolCalls);
+  final List<ToolCallSummary> toolCalls = List.unmodifiable(toolCalls);
 }
 
 /// How a tool call ended.
@@ -75,7 +75,7 @@ enum ToolCallOutcome {
 }
 
 /// A tool call made by an agent.
-final class const TrajectoryToolCall({
+final class const ToolCallSummary({
   /// The name of the tool.
   ///
   /// Calls to MCP tools made through the runtime's MCP proxy tool are named
@@ -127,19 +127,19 @@ Trajectory summarizeTrajectory(ConversationTranscript transcript) {
   }
   final taskResults = backgroundTaskResults(transcript.steps);
 
-  TrajectoryTurn summarizeTurn(TranscriptTurn turn) {
+  TurnSummary summarizeTurn(TranscriptTurn turn) {
     final modelCalls = [
       for (final step in turn.steps)
         if (step.type == StepType.plannerResponse) step,
     ];
-    return TrajectoryTurn(
+    return TurnSummary(
       request: turn.userInput?.userRequest,
       initialMessage: turn.userInput == null
           ? _firstMessageContent(turn.steps)
           : null,
       duration: _duration([for (final step in turn.steps) ?step.createdAt]),
-      triggers: turn.userInput?.triggers ?? const [],
-      thinking: modelCalls
+      triggeredItems: turn.userInput?.triggeredItems ?? const [],
+      firstThought: modelCalls
           .map((step) => _firstSentence(step.thinking))
           .nonNulls
           .firstOrNull,
@@ -207,19 +207,19 @@ final _sentenceBreakPattern = RegExp(r'''(?<=[.!?])\s+(?=[A-Z0-9"'(\[`])''');
 
 /// Summarizes the tool call in [pair], resolving the final results of calls
 /// that ran in background tasks from [taskResults].
-TrajectoryToolCall _summarizeToolCall(
+ToolCallSummary _summarizeToolCall(
   PairedToolCall pair,
   Map<String, TaskResult> taskResults,
 ) {
   final name = pair.toolName ?? unknownToolName;
-  final arguments = toolCallArguments(pair.call);
+  final arguments = pair.arguments;
   final command = stringArgument(arguments, commandArguments);
   final (:outcome, :failureOutput) = _resolve(
     pair.answer,
     ranCommand: command != null,
     taskResults: taskResults,
   );
-  return TrajectoryToolCall(
+  return ToolCallSummary(
     tool: switch ((name, arguments)) {
       (
         mcpProxyTool,

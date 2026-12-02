@@ -102,7 +102,7 @@ final class _TrajectoryReport({
   }
 
   /// Writes [turn] under a heading with [title] and its duration.
-  void _writeTurn(TrajectoryTurn turn, String title) {
+  void _writeTurn(TurnSummary turn, String title) {
     final duration = switch (turn.duration) {
       final duration? => ' (${_formatDuration(duration)})',
       null => '',
@@ -111,9 +111,10 @@ final class _TrajectoryReport({
     _lines.addAll([
       if (turn.initialMessage case final message?)
         '- Message: ${_quote(message)}',
-      for (final (:kind, :name) in turn.triggers)
+      for (final (:name, :kind) in turn.triggeredItems)
         '- Triggered ${codeSpan(name)} ($kind)',
-      if (turn.thinking case final thinking?) '- Thinking: ${_quote(thinking)}',
+      if (turn.firstThought case final thought?)
+        '- Thinking: ${_quote(thought)}',
     ]);
     for (final call in turn.toolCalls) {
       _writeToolCall(call);
@@ -123,7 +124,7 @@ final class _TrajectoryReport({
 
   /// Writes [call] with its outcome, what it acted on, and the end of its
   /// output if it failed.
-  void _writeToolCall(TrajectoryToolCall call) {
+  void _writeToolCall(ToolCallSummary call) {
     final marker = switch (call.outcome) {
       ToolCallOutcome.succeeded => '✅',
       ToolCallOutcome.failed => '❌',
@@ -131,11 +132,11 @@ final class _TrajectoryReport({
       ToolCallOutcome.unknown => '❔',
     };
     final subject = switch (call) {
-      TrajectoryToolCall(:final command?) => _quote(command),
-      TrajectoryToolCall(:final query?, :final path?) =>
+      ToolCallSummary(:final command?) => _quote(command),
+      ToolCallSummary(:final query?, :final path?) =>
         '${_quote(query)} in ${_quote(p.basename(path))}',
-      TrajectoryToolCall(:final query?) => _quote(query),
-      TrajectoryToolCall(:final path?) => _quote(p.basename(path)),
+      ToolCallSummary(:final query?) => _quote(query),
+      ToolCallSummary(:final path?) => _quote(p.basename(path)),
       _ => null,
     };
     _lines.add(['-', marker, codeSpan(call.tool), ?subject].join(' '));
@@ -146,13 +147,13 @@ final class _TrajectoryReport({
 
   /// Writes a table of the calls to each tool in [toolCalls], most called
   /// first.
-  void writeToolCalls(List<TrajectoryToolCall> toolCalls) {
+  void writeToolCalls(List<ToolCallSummary> toolCalls) {
     _section('## Tool calls');
     if (toolCalls.isEmpty) {
       _lines.add('No tool calls.');
       return;
     }
-    final byTool = <String, List<TrajectoryToolCall>>{};
+    final byTool = <String, List<ToolCallSummary>>{};
     for (final call in toolCalls) {
       (byTool[call.tool] ??= []).add(call);
     }
@@ -195,10 +196,10 @@ final class _TrajectoryReport({
 
   /// Writes the files that [toolCalls] may have modified, with the number of
   /// calls that modified each one.
-  void writeModifiedFiles(List<TrajectoryToolCall> toolCalls) {
+  void writeModifiedFiles(List<ToolCallSummary> toolCalls) {
     final edits = <String, int>{};
     for (final call in toolCalls) {
-      if (call case TrajectoryToolCall(modifiesFile: true, :final path?)) {
+      if (call case ToolCallSummary(modifiesFile: true, :final path?)) {
         edits.update(tidy(path), (count) => count + 1, ifAbsent: () => 1);
       }
     }
@@ -247,7 +248,7 @@ final class _TrajectoryReport({
 
 /// Returns the number of [calls], how many failed, and their success rate,
 /// formatted as table cells.
-List<String> _outcomeCells(List<TrajectoryToolCall> calls) {
+List<String> _outcomeCells(List<ToolCallSummary> calls) {
   final succeeded = _count(calls, ToolCallOutcome.succeeded);
   final failed = _count(calls, ToolCallOutcome.failed);
   return [
@@ -258,7 +259,7 @@ List<String> _outcomeCells(List<TrajectoryToolCall> calls) {
 }
 
 /// Returns the number of [calls] that ended with [outcome].
-int _count(List<TrajectoryToolCall> calls, ToolCallOutcome outcome) =>
+int _count(List<ToolCallSummary> calls, ToolCallOutcome outcome) =>
     calls.where((call) => call.outcome == outcome).length;
 
 /// Returns the last [_maxOutputLines] non-blank lines of [output], which is

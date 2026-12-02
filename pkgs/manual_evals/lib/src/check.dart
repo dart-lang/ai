@@ -156,7 +156,7 @@ Iterable<TranscriptWarning> _checkToolConventions(ConversationTree tree) sync* {
       }
       if (result == null) continue;
 
-      final arguments = toolCallArguments(pair.call);
+      final arguments = pair.arguments;
       if (stringArgument(arguments, commandArguments) != null) {
         commands++;
         if (answer.exitCode != null || reportedExitCode(result) != null) {

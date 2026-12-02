@@ -156,11 +156,11 @@ extension type TranscriptStep(Map<String, Object?> json) {
   ///
   /// Agents built on the Antigravity runtime describe each one outside the
   /// `<USER_REQUEST>` tags, as in `/plan is a [Slash Command]:`.
-  List<ExplicitTrigger> get triggers => [
-    for (final match in _triggerPattern.allMatches(
+  List<TriggeredItem> get triggeredItems => [
+    for (final match in _triggeredItemPattern.allMatches(
       content.replaceAll(_userRequestPattern, ' '),
     ))
-      (kind: match[2]!, name: match[1]!),
+      (name: match[1]!, kind: match[2]!),
   ];
 
   /// The model's reasoning for the step (`thinking`), if any.
@@ -226,11 +226,11 @@ final _tagPattern = RegExp(r'</?[A-Z_]+>');
 
 /// Matches the description of an explicitly triggered item in a user input,
 /// as in `/plan is a [Slash Command]:`.
-final _triggerPattern = RegExp(r'([/\w-]+) is a \[([^\]\n]+)\]:');
+final _triggeredItemPattern = RegExp(r'([/\w-]+) is a \[([^\]\n]+)\]:');
 
 /// A slash command, skill, or other item that a user explicitly triggered,
-/// such as `(kind: 'Slash Command', name: '/plan')`.
-typedef ExplicitTrigger = ({String kind, String name});
+/// such as `(name: '/plan', kind: 'Slash Command')`.
+typedef TriggeredItem = ({String name, String kind});
 
 /// Returns the name of the tool [call], or `null` if the call is malformed.
 String? _toolCallName(Object? call) => switch (call) {
@@ -245,7 +245,7 @@ const unknownToolName = '(unknown)';
 /// missing or malformed.
 ///
 /// Abbreviated transcripts record the arguments JSON-encoded.
-Map<String, Object?> toolCallArguments(Object? call) {
+Map<String, Object?> _toolCallArguments(Object? call) {
   switch (call) {
     case {'args': final Map<String, Object?> arguments}:
       return arguments;
@@ -299,15 +299,16 @@ Iterable<ToolResult> pairToolResults(Iterable<TranscriptStep> steps) sync* {
 
 /// A tool call, the model call that made it, and the step that answered it.
 ///
-/// The `call` is one of the `modelCall` step's [TranscriptStep.toolCalls],
-/// normally a map with a `name` and `args`, and `toolName` is its name, or
-/// `null` if it's malformed. The `answer` is the call's tool result (see
+/// The call is one of the `modelCall` step's [TranscriptStep.toolCalls].
+/// `toolName` is its name, or `null` if the call is malformed, and
+/// `arguments` are its arguments, which are empty if they are missing or
+/// malformed. The `answer` is the call's tool result (see
 /// [TranscriptStep.isToolResult]), a [StepType.errorMessage] step if the call
 /// couldn't be run, or `null` if the call wasn't answered.
 typedef PairedToolCall = ({
   TranscriptStep modelCall,
-  Object? call,
   String? toolName,
+  Map<String, Object?> arguments,
   TranscriptStep? answer,
 });
 
@@ -334,8 +335,8 @@ Iterable<PairedToolCall> pairToolCalls(Iterable<TranscriptStep> steps) sync* {
 
   PairedToolCall pair(int index, TranscriptStep? answer) => (
     modelCall: modelCall!,
-    call: calls[index],
     toolName: _toolCallName(calls[index]),
+    arguments: _toolCallArguments(calls[index]),
     answer: answer,
   );
 

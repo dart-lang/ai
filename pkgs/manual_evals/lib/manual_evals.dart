@@ -26,16 +26,15 @@ export 'src/token_usage.dart'
 export 'src/trajectory.dart'
     show
         ToolCallOutcome,
+        ToolCallSummary,
         Trajectory,
-        TrajectoryToolCall,
-        TrajectoryTurn,
+        TurnSummary,
         summarizeTrajectory;
 export 'src/trajectory_report.dart' show formatTrajectoryReport;
 export 'src/transcript.dart'
     show
         ConversationTranscript,
         ConversationTree,
-        ExplicitTrigger,
         PairedToolCall,
         StepSource,
         StepStatus,
@@ -45,6 +44,7 @@ export 'src/transcript.dart'
         TranscriptSource,
         TranscriptStep,
         TranscriptWarning,
+        TriggeredItem,
         pairToolCalls,
         pairToolResults;
 
