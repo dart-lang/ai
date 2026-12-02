@@ -46,7 +46,7 @@ class Sdk {
   factory Sdk.find({
     String? dartSdkPath,
     String? flutterSdkPath,
-    Map<String, String>? environment,
+    @visibleForTesting Map<String, String>? environment,
     @visibleForTesting String? resolvedExecutable,
   }) {
     environment ??= Platform.environment;
@@ -93,7 +93,7 @@ class Sdk {
       } else if (cli_util.sdkPath case final resolvedSdk?
           when _hasVersionFile(resolvedSdk)) {
         dartSdkPath = resolvedSdk;
-        dartSdkSource = 'the PATH environment variable';
+        dartSdkSource = 'package:cli_util (e.g. PATH)';
       }
     }
 

@@ -59,7 +59,7 @@ void main() {
           },
         );
         expect(sdk.dartSdkPath, fakeSdkDir.io.path);
-        expect(sdk.dartSdkSource, 'the PATH environment variable');
+        expect(sdk.dartSdkSource, 'package:cli_util (e.g. PATH)');
       });
 
       test(
