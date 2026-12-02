@@ -237,7 +237,11 @@ base mixin ResourcesSupport on MCPServer {
   @mustCallSuper
   FutureOr<EmptyResult> subscribeResource(SubscribeRequest request) {
     if (!_resources.containsKey(request.uri)) {
-      throw ArgumentError.value(request.uri, 'uri', 'Resource not found');
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Resource not found',
+        data: {Keys.uri: request.uri},
+      );
     }
 
     _sendUpdatesFor(request.uri);

@@ -118,11 +118,10 @@ base mixin ToolsSupport on MCPServer {
   Future<CallToolResponse> callTool(CallToolRequest request) async {
     final impl = _registeredToolImpls[request.name];
     if (impl == null) {
-      return CallToolResult(
-        isError: true,
-        content: [
-          TextContent(text: 'No tool registered with the name ${request.name}'),
-        ],
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Tool not found',
+        data: {Keys.name: request.name},
       );
     }
 

@@ -41,7 +41,11 @@ base mixin PromptsSupport on MCPServer {
   FutureOr<GetPromptResponse> getPrompt(GetPromptRequest request) {
     final impl = _promptImpls[request.name];
     if (impl == null) {
-      throw ArgumentError.value(request.name, 'name', 'Prompt not found');
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Prompt not found',
+        data: {Keys.name: request.name},
+      );
     }
     return impl(request);
   }
