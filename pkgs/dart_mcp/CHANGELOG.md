@@ -28,6 +28,11 @@
   declare the roots capability, instead of never completing.
   The missing capability warning is skipped on 2026-07-28 and later, where
   `RootsTrackingSupport` never asks for roots.
+- Deprecate `RootsTrackingSupport`, since 2026-07-28 deprecated the roots
+  feature
+  ([SEP-2577](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577)).
+  Take directories or files through tool parameters, resource URIs or server
+  configuration instead.
 
 ## 0.6.0-beta.0
 
