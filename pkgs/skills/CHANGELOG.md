@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- Allow `package:package_config` version `2.x`.
+
 ## 1.0.5
 
 - Accept `owner/repo.git` as a git repo shorthand instead of cloning
