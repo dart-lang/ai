@@ -20,6 +20,8 @@
   one gets no response.
 - **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
   named argument.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
 
 ## 0.6.0-beta.0
 
