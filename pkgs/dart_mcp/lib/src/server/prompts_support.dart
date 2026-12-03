@@ -37,6 +37,10 @@ base mixin PromptsSupport on MCPServer {
       ListPromptsResult(prompts: _prompts.values.toList());
 
   /// Gets the response for a given prompt.
+  ///
+  /// Throws an [RpcException] with the `-32602` code if no prompt is
+  /// registered as `request.name`, carrying that name as `data.name`. See
+  /// https://modelcontextprotocol.io/specification/2026-07-28/server/prompts#error-handling.
   @mustCallSuper
   FutureOr<GetPromptResponse> getPrompt(GetPromptRequest request) {
     final impl = _promptImpls[request.name];
