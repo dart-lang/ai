@@ -5,6 +5,8 @@
 import 'dart:async';
 
 import 'package:dart_mcp/server.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
+import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/test.dart';
 
 import '../test_utils.dart';
@@ -116,6 +118,24 @@ void main() {
       await serverConnection.listTools(ListToolsRequest()),
       toolsResult,
       reason: 'can list tools with a non-null request object',
+    );
+  });
+
+  test('calling an unknown tool reports invalid params', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithTools.new,
+    );
+    await environment.initializeServer();
+
+    await expectLater(
+      environment.serverConnection.callTool(CallToolRequest(name: 'nope')),
+      throwsA(
+        isA<RpcException>()
+            .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+            .having((e) => e.message, 'message', 'Tool not found')
+            .having((e) => (e.data as Map)['name'], 'data.name', 'nope'),
+      ),
     );
   });
 

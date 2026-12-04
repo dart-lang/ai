@@ -20,6 +20,11 @@
   one gets no response.
 - **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
   named argument.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
 - Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
   as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
   one exact `multipleOf` check that compares the decimal values of both
