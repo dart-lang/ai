@@ -56,6 +56,74 @@ final class CodeAnalysis({
   /// The number of [diagnostics] with [severity].
   int count(DiagnosticSeverity severity) =>
       diagnostics.where((diagnostic) => diagnostic.severity == severity).length;
+
+  /// The grade for the code, which depends on the most serious problems in
+  /// it (see [CodeGrade]).
+  CodeGrade get grade => switch ((
+    errors: count(DiagnosticSeverity.error),
+    warnings: count(DiagnosticSeverity.warning),
+    total: diagnostics.length,
+  )) {
+    (errors: > 0, warnings: _, total: _) => CodeGrade.f,
+    (errors: _, warnings: > _maxWarningsForB, total: _) => CodeGrade.c,
+    (errors: _, warnings: > 0, total: _) => CodeGrade.b,
+    (errors: _, warnings: _, total: > 0) => CodeGrade.a,
+    _ => CodeGrade.aPlus,
+  };
+
+  /// The number of [diagnostics] with each [Diagnostic.code], most frequent
+  /// first, then in order of the codes.
+  late final Map<String, int> countsByCode = _counts(
+    diagnostics.map((diagnostic) => diagnostic.code),
+  );
+
+  /// The number of [diagnostics] in each file, by its [Diagnostic.path], the
+  /// file with the most first, then in order of the paths.
+  late final Map<String, int> countsByPath = _counts(
+    diagnostics.map((diagnostic) => diagnostic.path),
+  );
+}
+
+/// A grade for the quality of analyzed code.
+enum CodeGrade {
+  /// The analyzer reported no problems.
+  aPlus('A+'),
+
+  /// The analyzer reported only suggestions, such as lints.
+  a('A'),
+
+  /// The analyzer reported one to [_maxWarningsForB] warnings, and no errors.
+  b('B'),
+
+  /// The analyzer reported more than [_maxWarningsForB] warnings, and no
+  /// errors.
+  c('C'),
+
+  /// The analyzer reported at least one error.
+  f('F');
+
+  const CodeGrade(this.label);
+
+  /// The grade the way it's written, such as `A+`.
+  final String label;
+}
+
+/// The most warnings that code can have and still get a [CodeGrade.b].
+const _maxWarningsForB = 3;
+
+/// Returns how many times each of [keys] occurs, as an unmodifiable map with
+/// the most frequent key first, then in order of the keys.
+Map<String, int> _counts(Iterable<String> keys) {
+  final counts = <String, int>{};
+  for (final key in keys) {
+    counts.update(key, (count) => count + 1, ifAbsent: () => 1);
+  }
+  final entries = counts.entries.toList()
+    ..sort((a, b) {
+      final byCount = b.value.compareTo(a.value);
+      return byCount != 0 ? byCount : a.key.compareTo(b.key);
+    });
+  return Map.unmodifiable(Map.fromEntries(entries));
 }
 
 /// Thrown when the Dart analyzer can't be run, or its output isn't

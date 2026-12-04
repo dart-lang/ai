@@ -11,6 +11,7 @@ export 'src/code_analysis.dart'
     show
         CodeAnalysis,
         CodeAnalysisException,
+        CodeGrade,
         Diagnostic,
         DiagnosticSeverity,
         ProcessRunner,

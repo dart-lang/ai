@@ -27,3 +27,6 @@
 - Add `analyzeCode` and `parseAnalyzerOutput`, which run the Dart analyzer on a
   directory and read the problems it reports. This is groundwork for a code
   quality skill.
+- Add `CodeAnalysis.grade`, which grades analyzed code from A+ to F, and
+  `CodeAnalysis.countsByCode` and `countsByPath`, which count its diagnostics
+  by code and by file.

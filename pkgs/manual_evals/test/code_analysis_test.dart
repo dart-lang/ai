@@ -36,6 +36,67 @@ void main() {
       expect(analysis.count(DiagnosticSeverity.warning), 0);
       expect(analysis.count(DiagnosticSeverity.info), 2);
     });
+
+    const error = DiagnosticSeverity.error;
+    const warning = DiagnosticSeverity.warning;
+    const info = DiagnosticSeverity.info;
+    for (final (severities, grade, why) in [
+      (<DiagnosticSeverity>[], CodeGrade.aPlus, 'no diagnostics'),
+      ([info, info], CodeGrade.a, 'only infos'),
+      ([warning], CodeGrade.b, 'one warning'),
+      ([warning, warning, warning, info], CodeGrade.b, 'three warnings'),
+      ([warning, warning, warning, warning], CodeGrade.c, 'four warnings'),
+      ([error], CodeGrade.f, 'an error'),
+      ([info, warning, error], CodeGrade.f, 'an error among other problems'),
+    ]) {
+      test('grades code with $why ${grade.label}', () {
+        final analysis = CodeAnalysis(
+          directory: directory,
+          diagnostics: severities.map(_diagnostic),
+        );
+
+        expect(analysis.grade, grade);
+      });
+    }
+
+    test('counts the diagnostics with each code, most frequent first', () {
+      final analysis = CodeAnalysis(
+        directory: directory,
+        diagnostics: [
+          for (final code in ['unused_import', 'dead_code', 'todo', 'todo'])
+            _diagnostic(info, code: code),
+        ],
+      );
+
+      expect(analysis.countsByCode.entries.map((e) => (e.key, e.value)), [
+        ('todo', 2),
+        ('dead_code', 1),
+        ('unused_import', 1),
+      ]);
+    });
+
+    test('counts the diagnostics in each file, the one with most first', () {
+      final analysis = CodeAnalysis(
+        directory: directory,
+        diagnostics: [
+          for (final path in ['b.dart', 'a.dart', 'c.dart', 'c.dart'])
+            _diagnostic(info, path: path),
+        ],
+      );
+
+      expect(analysis.countsByPath.entries.map((e) => (e.key, e.value)), [
+        ('c.dart', 2),
+        ('a.dart', 1),
+        ('b.dart', 1),
+      ]);
+    });
+  });
+
+  test('CodeGrade labels run from A+ to F', () {
+    expect(
+      [for (final grade in CodeGrade.values) grade.label],
+      ['A+', 'A', 'B', 'C', 'F'],
+    );
   });
 
   group('parseAnalyzerOutput', () {
