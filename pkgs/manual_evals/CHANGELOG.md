@@ -30,3 +30,5 @@
 - Add `CodeAnalysis.grade`, which grades analyzed code from A+ to F, and
   `CodeAnalysis.countsByCode` and `countsByPath`, which count its diagnostics
   by code and by file.
+- Add `formatCodeQualityReport`, which reports the grade of analyzed code and
+  the problems in it as Markdown.

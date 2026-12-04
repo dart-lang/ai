@@ -43,6 +43,21 @@ void main() {
     );
   });
 
+  test('escapeMarkdown escapes inline formatting', () {
+    for (final (text, escaped) in [
+      ("A 'List<int>'", r"A 'List\<int>'"),
+      ('*not* _this_', r'\*not\* \_this\_'),
+      ('a `code` span', r'a \`code\` span'),
+      ('~struck~', r'\~struck\~'),
+      ('[a link](x)', r'\[a link\](x)'),
+      ('x &lt; y', r'x \&lt; y'),
+      (r'C:\x', r'C:\\x'),
+      ("It's plain: 1 + 2 > 0.", "It's plain: 1 + 2 > 0."),
+    ]) {
+      expect(escapeMarkdown(text), escaped, reason: text);
+    }
+  });
+
   test('codeSpan fences backticks in the text', () {
     expect(codeSpan('a'), '`a`');
     expect(codeSpan('a `b` c'), '``a `b` c``');

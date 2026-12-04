@@ -17,6 +17,7 @@ export 'src/code_analysis.dart'
         ProcessRunner,
         analyzeCode,
         parseAnalyzerOutput;
+export 'src/code_quality_report.dart' show formatCodeQualityReport;
 export 'src/command.dart' show runConversationCommand;
 export 'src/loading.dart'
     show
