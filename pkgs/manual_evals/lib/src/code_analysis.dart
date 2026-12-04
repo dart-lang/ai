@@ -92,10 +92,11 @@ enum CodeGrade {
   /// The analyzer reported only suggestions, such as lints.
   a('A'),
 
-  /// The analyzer reported one to three warnings, and no errors.
+  /// The analyzer reported one to [_maxWarningsForB] warnings, and no errors.
   b('B'),
 
-  /// The analyzer reported more than three warnings, and no errors.
+  /// The analyzer reported more than [_maxWarningsForB] warnings, and no
+  /// errors.
   c('C'),
 
   /// The analyzer reported at least one error.
