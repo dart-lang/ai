@@ -27,10 +27,8 @@ Future<ScriptResult> runScript(
   Script script,
   List<String> args, {
   Map<String, String> environment = const {},
-}) async {
-  final out = StringBuffer();
-  final err = StringBuffer();
-  final exitCode = await script(
+}) => captureOutput(
+  (out, err) => script(
     args,
     environment: {
       AntigravityTranscriptSource.rootsEnvironmentVariable: d.sandbox,
@@ -38,6 +36,16 @@ Future<ScriptResult> runScript(
     },
     out: out,
     err: err,
-  );
+  ),
+);
+
+/// Runs [run] with sinks that capture what it writes, and returns that with
+/// the exit code it returns.
+Future<ScriptResult> captureOutput(
+  Future<int> Function(StringSink out, StringSink err) run,
+) async {
+  final out = StringBuffer();
+  final err = StringBuffer();
+  final exitCode = await run(out, err);
   return (exitCode: exitCode, stdout: '$out', stderr: '$err');
 }
