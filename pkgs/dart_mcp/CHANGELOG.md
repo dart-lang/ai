@@ -25,6 +25,8 @@
   one exact `multipleOf` check that compares the decimal values of both
   numbers, so `int` and `double` agree on the VM and the web, and large values
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
 
 ## 0.6.0-beta.0
 

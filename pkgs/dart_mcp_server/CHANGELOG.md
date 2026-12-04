@@ -1,5 +1,8 @@
 ## 1.2.3-wip
 
+- Resolve the Dart SDK via `package:cli_util` (`^0.6.0`) when `--dart-sdk`,
+  `DART_ROOT`, and `DART_SDK` are unset, fixing startup crashes when running as
+  a standalone AOT executable (such as via `dart install dart_mcp_server`).
 - Verify the SHA-256 checksum of the ripgrep archive downloaded by
   `rip_grep_packages` before extracting it.
 - When the ripgrep binary is missing after extraction, the error now includes
