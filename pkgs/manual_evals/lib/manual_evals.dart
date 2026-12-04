@@ -7,6 +7,15 @@
 library;
 
 export 'src/check.dart' show checkTranscriptFormat;
+export 'src/code_analysis.dart'
+    show
+        CodeAnalysis,
+        CodeAnalysisException,
+        Diagnostic,
+        DiagnosticSeverity,
+        ProcessRunner,
+        analyzeCode,
+        parseAnalyzerOutput;
 export 'src/command.dart' show runConversationCommand;
 export 'src/loading.dart'
     show

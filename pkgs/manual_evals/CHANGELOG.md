@@ -24,3 +24,6 @@
 - Add `TranscriptStep.userRequest` and `TranscriptStep.triggeredItems`, which
   read a user input's request and the items it explicitly triggered, and
   `StepStatus.unrecorded`.
+- Add `analyzeCode` and `parseAnalyzerOutput`, which run the Dart analyzer on a
+  directory and read the problems it reports. This is groundwork for a code
+  quality skill.
