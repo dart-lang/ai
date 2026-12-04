@@ -1,0 +1,223 @@
+// Copyright (c) 2026, the Dart project authors.  Please see the AUTHORS file
+// for details. All rights reserved. Use of this source code is governed by a
+// BSD-style license that can be found in the LICENSE file.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// How serious a [Diagnostic] is.
+enum DiagnosticSeverity {
+  /// The code is invalid, for example because it doesn't compile.
+  error,
+
+  /// The code is valid, but is probably a mistake.
+  warning,
+
+  /// A suggestion, such as a lint.
+  info,
+}
+
+/// A problem that the Dart analyzer reported in a file.
+final class const Diagnostic({
+  /// How serious the problem is.
+  required final DiagnosticSeverity severity,
+
+  /// The analyzer's code for the problem, such as `unused_local_variable`.
+  required final String code,
+
+  /// The path of the file with the problem, relative to the analyzed
+  /// directory if the file is in it.
+  required final String path,
+
+  /// The line the problem starts on, counting from 1.
+  required final int line,
+
+  /// The column the problem starts at, counting from 1.
+  required final int column,
+
+  /// The analyzer's description of the problem.
+  required final String message,
+
+  /// The page that documents [code], if it has one.
+  final Uri? documentation,
+});
+
+/// The problems that the Dart analyzer reported in the code in a directory.
+final class CodeAnalysis({
+  /// The directory that was analyzed, as an absolute path.
+  required final String directory,
+  required Iterable<Diagnostic> diagnostics,
+}) {
+  /// The problems, in the order the analyzer reported them.
+  final List<Diagnostic> diagnostics = List.unmodifiable(diagnostics);
+
+  /// The number of [diagnostics] with [severity].
+  int count(DiagnosticSeverity severity) =>
+      diagnostics.where((diagnostic) => diagnostic.severity == severity).length;
+}
+
+/// Thrown when the Dart analyzer can't be run, or its output isn't
+/// understood.
+final class CodeAnalysisException(
+  /// What went wrong.
+  final String message,
+) implements Exception {
+  @override
+  String toString() => message;
+}
+
+/// Runs [executable] with [arguments] and returns its result, the way
+/// `Process.run` does.
+typedef ProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// Analyzes the Dart code in [directory] with `dart analyze`.
+///
+/// The analyzer is run with [runProcess], which defaults to starting a
+/// process. It's the analyzer of the Dart SDK that is running this program,
+/// if that can be found, and otherwise the `dart` on the path.
+///
+/// Throws a [CodeAnalysisException] if the analyzer can't be run, if it
+/// reports no results, for example because [directory] doesn't exist, or if
+/// its results aren't understood.
+Future<CodeAnalysis> analyzeCode(
+  String directory, {
+  ProcessRunner? runProcess,
+}) async {
+  // The analyzer reports the canonical paths of files, so analyze the
+  // canonical path of the directory, to tell which files are in it.
+  final canonicalDirectory = _canonicalPath(directory);
+  final ProcessResult result;
+  try {
+    result = await (runProcess ?? _runProcess)(_dartExecutable, [
+      'analyze',
+      '--format=json',
+      canonicalDirectory,
+    ]);
+  } on ProcessException catch (e) {
+    throw CodeAnalysisException("Can't run the Dart analyzer: ${e.message}");
+  }
+
+  // The analyzer's exit code says whether it found problems, not whether it
+  // ran, so tell that from its output.
+  final output = '${result.stdout}';
+  if (output.trim().isEmpty) {
+    final reason = LineSplitter.split('${result.stderr}')
+        .firstWhere((line) => line.trim().isNotEmpty, orElse: () => '');
+    throw CodeAnalysisException(
+      'The Dart analyzer reported no results (exit code ${result.exitCode})'
+      '${reason.isEmpty ? '.' : ': $reason'}',
+    );
+  }
+  return parseAnalyzerOutput(output, directory: canonicalDirectory);
+}
+
+/// Reads the [output] of `dart analyze --format=json`.
+///
+/// The files in [directory] get paths relative to it. The analyzer reports
+/// absolute paths with symbolic links resolved, so [directory] must be one
+/// too.
+///
+/// Throws a [CodeAnalysisException] if [output] isn't understood. A
+/// diagnostic in an unexpected format isn't skipped, because leaving out
+/// problems would make code look better than it is.
+CodeAnalysis parseAnalyzerOutput(String output, {required String directory}) {
+  final Object? json;
+  try {
+    json = jsonDecode(output);
+  } on FormatException catch (e) {
+    throw CodeAnalysisException(
+      "The Dart analyzer's output isn't JSON: ${e.message}",
+    );
+  }
+  if (json case {'diagnostics': final List<Object?> diagnostics}) {
+    return CodeAnalysis(
+      directory: directory,
+      diagnostics: [
+        for (final diagnostic in diagnostics)
+          _parseDiagnostic(diagnostic, directory),
+      ],
+    );
+  }
+  throw CodeAnalysisException(
+    "The Dart analyzer's output has no list of diagnostics.",
+  );
+}
+
+Diagnostic _parseDiagnostic(Object? json, String directory) => switch (json) {
+  {
+    'code': final String code,
+    'severity': final String severity,
+    'problemMessage': final String message,
+    'location': {
+      'file': final String file,
+      'range': {'start': {'line': final int line, 'column': final int column}},
+    },
+  } =>
+    Diagnostic(
+      // Any other severity is one this package doesn't know, so it can't be
+      // one of the two that lower a grade.
+      severity: _severities[severity] ?? DiagnosticSeverity.info,
+      code: code,
+      path: p.isWithin(directory, file)
+          ? p.relative(file, from: directory)
+          : file,
+      line: line,
+      column: column,
+      message: message,
+      documentation: switch (json['documentation']) {
+        final String url => Uri.tryParse(url),
+        _ => null,
+      },
+    ),
+  _ => throw CodeAnalysisException(
+    'The Dart analyzer reported a diagnostic in an unexpected format: '
+    '${jsonEncode(json)}',
+  ),
+};
+
+/// The analyzer's names for the severities.
+const _severities = {
+  'ERROR': DiagnosticSeverity.error,
+  'WARNING': DiagnosticSeverity.warning,
+  'INFO': DiagnosticSeverity.info,
+};
+
+/// Returns [path] as an absolute path with symbolic links resolved, or just
+/// as an absolute path if it doesn't exist.
+String _canonicalPath(String path) {
+  try {
+    return Directory(path).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    return p.canonicalize(path);
+  }
+}
+
+/// The `dart` executable of the SDK that is running this program, or the
+/// `dart` on the path if it can't be found.
+///
+/// [Platform.resolvedExecutable] isn't `dart` when this program has been
+/// compiled, but the SDK's `dart` is beside the runtime that runs it.
+String get _dartExecutable {
+  final dart = p.join(
+    p.dirname(Platform.resolvedExecutable),
+    Platform.isWindows ? 'dart.exe' : 'dart',
+  );
+  return File(dart).existsSync() ? dart : 'dart';
+}
+
+/// Runs a process, reading its output as UTF-8, which is what the analyzer
+/// writes even where it isn't the system encoding, as on Windows.
+Future<ProcessResult> _runProcess(String executable, List<String> arguments) =>
+    Process.run(
+      executable,
+      arguments,
+      stdoutEncoding: _utf8,
+      stderrEncoding: _utf8,
+    );
+
+const _utf8 = Utf8Codec(allowMalformed: true);

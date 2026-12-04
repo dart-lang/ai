@@ -20,28 +20,42 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:manual_evals/manual_evals.dart';
 
-Future<void> main(List<String> args) async {
-  final loaded = await loadConversationTreeFromArgs(
-    args,
-    usage:
-        'Usage: dart run tool/check_transcript_format.dart [options] '
-        '[conversation-id]',
-    parser: ArgParser()
-      ..addFlag(
-        'all',
-        negatable: false,
-        help: 'Print every problem, not just the first $_maxProblems.',
-      ),
-  );
-  if (loaded == null) return;
-  final (:tree, :options) = loaded;
+Future<void> main(List<String> args) async => exitCode = await run(args);
+
+/// Runs this tool with [args] and returns its exit code.
+///
+/// Transcripts are found using [environment], and output is written to [out]
+/// and [err]. They default to the process's.
+Future<int> run(
+  List<String> args, {
+  Map<String, String>? environment,
+  StringSink? out,
+  StringSink? err,
+}) => runConversationCommand(
+  args,
+  usage:
+      'Usage: dart run tool/check_transcript_format.dart [options] '
+      '[conversation-id]',
+  parser: ArgParser()
+    ..addFlag(
+      'all',
+      negatable: false,
+      help: 'Print every problem, not just the first $_maxProblems.',
+    ),
+  sources: defaultTranscriptSources(environment: environment),
+  out: out,
+  err: err,
+  report: _check,
+);
+
+int _check(ConversationTree tree, ArgResults options, StringSink out) {
   final showAll = options.flag('all');
 
   for (final transcript in tree.transcripts) {
     final modelCalls = transcript.steps
         .where((step) => step.type == StepType.plannerResponse)
         .length;
-    stdout.writeln(
+    out.writeln(
       '${transcript.conversationId}: '
       '${_count(transcript.steps.length, 'step')}, '
       '${_count(modelCalls, 'model call')}, '
@@ -49,27 +63,27 @@ Future<void> main(List<String> args) async {
     );
   }
   if (tree.root.subagentIds.isEmpty) {
-    stdout.writeln(
+    out.writeln(
       '\nNote: no subagents were found, so subagent detection was not checked.',
     );
   }
 
   final problems = checkTranscriptFormat(tree);
   if (problems.isEmpty) {
-    stdout.writeln('\nOK: all transcripts were understood.');
-    return;
+    out.writeln('\nOK: all transcripts were understood.');
+    return 0;
   }
-  stdout.writeln('\n${_count(problems.length, 'problem')} found:');
+  out.writeln('\n${_count(problems.length, 'problem')} found:');
   final shown = showAll ? problems : problems.take(_maxProblems);
   for (final problem in shown) {
-    stdout.writeln('- $problem');
+    out.writeln('- $problem');
   }
   if (!showAll && problems.length > _maxProblems) {
-    stdout.writeln(
+    out.writeln(
       '- ...and ${problems.length - _maxProblems} more. Use --all to see them.',
     );
   }
-  exitCode = 1;
+  return 1;
 }
 
 /// The maximum number of problems to print without `--all`.

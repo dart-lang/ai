@@ -3,21 +3,17 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:manual_evals/manual_evals.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
+import '../../skills/manual-evals-token-usage/scripts/token_usage.dart'
+    as token_usage;
+import '../scripts.dart';
+
 void main() {
-  /// Runs the script with transcripts read from the sandbox.
-  Future<ProcessResult> run(List<String> args) => Process.run(
-    Platform.resolvedExecutable,
-    ['skills/manual-evals-token-usage/scripts/token_usage.dart', ...args],
-    environment: {
-      AntigravityTranscriptSource.rootsEnvironmentVariable: d.sandbox,
-    },
-  );
+  Future<ScriptResult> run(List<String> args) =>
+      runScript(token_usage.run, args);
 
   test('prints a report', () async {
     await d.dir('conv', [
@@ -40,7 +36,7 @@ void main() {
 
     final result = await run(['conv']);
 
-    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.exitCode, 0, reason: result.stderr);
     expect(result.stdout, startsWith('# Token usage\n'));
     expect(result.stdout, contains('| `conv` (root) | 1 | 1,200 | 0 | 34 |'));
   });

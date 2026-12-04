@@ -567,7 +567,11 @@ extension SchemaValidation on Schema {
           }
       }
     }
-    if (_value[Keys.const_] case final constValue? when data != constValue) {
+    // A `null` const is still a constraint, and JSON Schema compares arrays
+    // and objects structurally, so `==` is not enough for decoded JSON.
+    if (_value case {
+      Keys.const_: final constValue,
+    } when !const DeepCollectionEquality().equals(data, constValue)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1605,18 +1609,16 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (multipleOf case final multOf? when multOf != 0) {
-      final remainder = data / multOf;
-      if ((remainder - remainder.round()).abs() > 1e-9) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.multipleOfInvalid,
-            path: currentPath,
-            details: 'Value $data is not a multiple of $multipleOf',
-          ),
-        );
-      }
+    if (multipleOf case final multOf?
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
+      isValid = false;
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.multipleOfInvalid,
+          path: currentPath,
+          details: 'Value $data is not a multiple of $multipleOf',
+        ),
+      );
     }
     return isValid;
   }
@@ -1737,7 +1739,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
     }
     if (multipleOf case final multOf?
-        when multOf != 0 && (data % multOf != 0)) {
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -2073,6 +2075,26 @@ HashSet<ValidationError> _createHashSet() {
     hashCode: (ValidationError error) {
       return Object.hashAll([...error.path, error.details, error.error]);
     },
+  );
+}
+
+bool _isMultipleOf(num value, num factor) {
+  if (!value.isFinite || !factor.isFinite) return false;
+  final (valueDigits, valueScale) = _decimalParts(value);
+  final (factorDigits, factorScale) = _decimalParts(factor);
+  final shift = BigInt.from(10).pow((valueScale - factorScale).abs());
+  return valueScale >= factorScale
+      ? valueDigits % (factorDigits * shift) == BigInt.zero
+      : valueDigits * shift % factorDigits == BigInt.zero;
+}
+
+(BigInt, int) _decimalParts(num number) {
+  final [mantissa, ...exponent] = number.toString().split('e');
+  final [whole, ...fraction] = mantissa.split('.');
+  final decimals = fraction.join();
+  return (
+    BigInt.parse(whole + decimals),
+    decimals.length - int.parse(exponent.firstOrNull ?? '0'),
   );
 }
 
