@@ -34,3 +34,6 @@
   the problems in it as Markdown.
 - `analyzeCode` now fails when its directory doesn't exist or has no Dart
   files, instead of reporting that the code has no problems.
+- Add the `manual-evals-code-quality` skill, which grades the Dart code in a
+  directory and reports the problems in it, and `runCodeAnalysisCommand`,
+  which runs a command-line tool that reports on the code in a directory.

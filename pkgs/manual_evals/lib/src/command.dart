@@ -7,8 +7,20 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 
+import 'code_analysis.dart';
 import 'loading.dart';
 import 'transcript.dart';
+
+/// The exit code of a tool that did what it was asked to.
+const _exitSuccess = 0;
+
+/// The exit code of a tool that couldn't load what it reports on.
+const _exitFailure = 1;
+
+/// The exit code of a tool that was given arguments it can't use.
+///
+/// This is `EX_USAGE` in BSD's `sysexits.h`.
+const _exitUsage = 64;
 
 /// Runs a command-line tool that reports on a conversation tree, and returns
 /// its exit code.
@@ -22,10 +34,11 @@ import 'transcript.dart';
 /// and [out], and [report]'s result is returned. If there is no tree to
 /// report on, this returns:
 ///
-/// - 0 after writing the usage to [out] for `--help`.
-/// - 64 after writing a message and the usage to [err] if [args] are invalid,
-///   or a message if there is no conversation ID.
-/// - 1 after writing a message to [err] if the tree can't be loaded.
+/// - [_exitSuccess] after writing the usage to [out] for `--help`.
+/// - [_exitUsage] after writing a message and the usage to [err] if [args]
+///   are invalid, or a message if there is no conversation ID.
+/// - [_exitFailure] after writing a message to [err] if the tree can't be
+///   loaded.
 ///
 /// The usage is [usage] followed by the help for each option. [out] and [err]
 /// default to [stdout] and [stderr].
@@ -45,10 +58,119 @@ Future<int> runConversationCommand(
     StringSink out,
   )
   report,
+}) => _runCommand(
+  args,
+  usage: usage,
+  parser: parser,
+  out: out,
+  err: err,
+  command: (options, out, err, usageError) async {
+    if (options.rest.length > 1) {
+      return usageError(
+        'Expected at most one conversation ID: ${options.rest}',
+      );
+    }
+    final searched = sources ?? defaultTranscriptSources();
+    final conversationId = resolveConversationId(
+      options.rest.firstOrNull,
+      sources: searched,
+    );
+    if (conversationId == null) {
+      err.writeln(
+        'No conversation ID given, and no current conversation detected.',
+      );
+      return _exitUsage;
+    }
+
+    final ConversationTree tree;
+    try {
+      tree = await loadConversationTree(conversationId, sources: searched);
+    } on TranscriptNotFoundException catch (e) {
+      err.writeln(e);
+      return _exitFailure;
+    } on FileSystemException catch (e) {
+      err.writeln("Can't read the transcript of $conversationId: $e");
+      return _exitFailure;
+    }
+    return report(tree, options, out);
+  },
+);
+
+/// Runs a command-line tool that reports on the Dart code in a directory, and
+/// returns its exit code.
+///
+/// [args] must contain one directory, unless they ask for help. The code in
+/// it is analyzed with [analyzeCode], which runs the Dart analyzer with
+/// [runProcess], and the analysis is passed to [report] with the parsed
+/// [args] and [out]. [report]'s result is returned.
+///
+/// The options, [usage], [out], and [err] are as for
+/// [runConversationCommand], and so are the exit codes when there is no
+/// analysis to report on. The code not being analyzed, for example because
+/// the directory has no Dart files, is a failure to load it.
+Future<int> runCodeAnalysisCommand(
+  List<String> args, {
+  required String usage,
+  ArgParser? parser,
+  ProcessRunner? runProcess,
+  StringSink? out,
+  StringSink? err,
+  required FutureOr<int> Function(
+    CodeAnalysis analysis,
+    ArgResults options,
+    StringSink out,
+  )
+  report,
+}) => _runCommand(
+  args,
+  usage: usage,
+  parser: parser,
+  out: out,
+  err: err,
+  command: (options, out, err, usageError) async {
+    final String directory;
+    switch (options.rest) {
+      case [final only]:
+        directory = only;
+      case []:
+        return usageError('No directory given.');
+      case final several:
+        return usageError('Expected one directory: $several');
+    }
+
+    final CodeAnalysis analysis;
+    try {
+      analysis = await analyzeCode(directory, runProcess: runProcess);
+    } on CodeAnalysisException catch (e) {
+      err.writeln(e.message);
+      return _exitFailure;
+    }
+    return report(analysis, options, out);
+  },
+);
+
+/// Parses [args] and runs [command] with the options, the sinks to write to,
+/// and a function that reports a mistake in [args] and returns the exit code
+/// for one.
+///
+/// Returns [command]'s result, unless [args] ask for help or can't be parsed
+/// (see [runConversationCommand]).
+Future<int> _runCommand(
+  List<String> args, {
+  required String usage,
+  required ArgParser? parser,
+  required StringSink? out,
+  required StringSink? err,
+  required FutureOr<int> Function(
+    ArgResults options,
+    StringSink out,
+    StringSink err,
+    int Function(String message) usageError,
+  )
+  command,
 }) async {
   final output = out ?? stdout;
   final errors = err ?? stderr;
-  final searched = sources ?? defaultTranscriptSources();
   // This parses [args] itself, rather than taking `ArgResults`, so that parse
   // errors are reported in one place, and so that skill scripts without
   // options of their own don't need to depend on `package:args`.
@@ -66,7 +188,7 @@ Future<int> runConversationCommand(
       ..writeln(message)
       ..writeln()
       ..writeln(fullUsage);
-    return 64;
+    return _exitUsage;
   }
 
   final ArgResults options;
@@ -77,32 +199,7 @@ Future<int> runConversationCommand(
   }
   if (options.flag('help')) {
     output.writeln(fullUsage);
-    return 0;
+    return _exitSuccess;
   }
-  if (options.rest.length > 1) {
-    return usageError('Expected at most one conversation ID: ${options.rest}');
-  }
-
-  final conversationId = resolveConversationId(
-    options.rest.firstOrNull,
-    sources: searched,
-  );
-  if (conversationId == null) {
-    errors.writeln(
-      'No conversation ID given, and no current conversation detected.',
-    );
-    return 64;
-  }
-
-  final ConversationTree tree;
-  try {
-    tree = await loadConversationTree(conversationId, sources: searched);
-  } on TranscriptNotFoundException catch (e) {
-    errors.writeln(e);
-    return 1;
-  } on FileSystemException catch (e) {
-    errors.writeln("Can't read the transcript of $conversationId: $e");
-    return 1;
-  }
-  return report(tree, options, output);
+  return command(options, output, errors, usageError);
 }
