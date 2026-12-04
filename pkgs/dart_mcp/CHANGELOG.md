@@ -32,6 +32,16 @@
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 - Compare `const` values structurally in `Schema.validate`, so an equal JSON
   object or array matches, and make a `null` const accept only `null`.
+- Fix several `Schema.validate` edge cases:
+  - Reject `NaN` and `±Infinity` with `typeMismatch` in `IntegerSchema`
+    instead of throwing, accept large whole doubles, and reject `NaN` against
+    numeric bounds in `NumberSchema`.
+  - Validate `allOf`, `anyOf`, `oneOf`, and `not` sub-schemas independently of
+    sibling keywords (inheriting only `type` if omitted) so constraints like
+    `additionalProperties: false` do not leak into them.
+  - Evaluate `unevaluatedProperties` and `unevaluatedItems` after combinators,
+    using evaluated annotations from passing `allOf`, `anyOf`, and `oneOf`
+    branches.
 
 ## 0.6.0-beta.0
 

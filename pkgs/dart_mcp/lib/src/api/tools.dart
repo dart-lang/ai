@@ -506,22 +506,27 @@ extension SchemaValidation on Schema {
   bool _performDirectValidation(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    JsonType? effectiveType,
+    Set<String>? evaluatedProperties,
+    Set<int>? evaluatedItems,
+  }) {
     var isValid = true;
-    if (type case final schemaType?) {
+    if (effectiveType case final schemaType?) {
       switch (schemaType) {
         case JsonType.object:
           isValid = (this as ObjectSchema)._validateObject(
             data,
             currentPath,
             accumulatedFailures,
+            evaluatedProperties: evaluatedProperties,
           );
         case JsonType.list:
           isValid = (this as ListSchema)._validateList(
             data,
             currentPath,
             accumulatedFailures,
+            evaluatedItems: evaluatedItems,
           );
         case JsonType.string:
         case JsonType
@@ -590,56 +595,59 @@ extension SchemaValidation on Schema {
   bool _validateSchema(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    JsonType? inheritedType,
+    Set<String>? evaluatedProperties,
+    Set<int>? evaluatedItems,
+  }) {
     var isValid = true;
+    final effectiveType = type ?? inheritedType;
+    final localEvaluatedProperties =
+        data is Map<String, Object?> ? <String>{} : null;
+    final localEvaluatedItems = data is List<dynamic> ? <int>{} : null;
 
     // Validate data against the non-combinator keywords of the current schema
     // ('this').
     isValid =
-        _performDirectValidation(data, currentPath, accumulatedFailures) &&
+        _performDirectValidation(
+          data,
+          currentPath,
+          accumulatedFailures,
+          effectiveType: effectiveType,
+          evaluatedProperties: localEvaluatedProperties,
+          evaluatedItems: localEvaluatedItems,
+        ) &&
         isValid;
 
-    // Handle combinator keywords. Create the "base schema" from 'this' schema,
-    // excluding combinator keywords. This base schema's constraints are
-    // effectively ANDed with each sub-schema in combinators.
-    final baseSchemaMapForCombinators = Map<String, Object?>.from(_value);
-    baseSchemaMapForCombinators.remove(Keys.allOf);
-    baseSchemaMapForCombinators.remove(Keys.anyOf);
-    baseSchemaMapForCombinators.remove(Keys.oneOf);
-    baseSchemaMapForCombinators.remove(Keys.not);
-    final baseSchemaForCombinators = Schema.fromMap(
-      baseSchemaMapForCombinators,
-    );
-
-    // Helper to merge a sub-schema with the baseSchemaForCombinators.
-    Schema mergeWithBase(Schema subSchema) {
-      final mergedMap = Map<String, Object?>.from(
-        baseSchemaForCombinators._value,
-      );
-      // Sub-schema's values override base's if keys conflict. This is generally
-      // correct; if sub-schema specifies a conflicting 'type', the merged
-      // schema will use sub-schema's type, and validation will proceed. If this
-      // makes the schema unsatisfiable with base constraints, validation will
-      // fail.
-      mergedMap.addAll(subSchema._value);
-      return Schema.fromMap(mergedMap);
-    }
-
+    // Validate combinator sub-schemas independently, inheriting `type` if
+    // omitted. Collect evaluated properties and items from passing branches for
+    // `unevaluatedProperties` and `unevaluatedItems` below.
     if (allOf case final allOfList?) {
       var allSubSchemasAreValid = true;
 
       for (final subSchemaMember in allOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
-        allSubSchemasAreValid =
-            effectiveSubSchema._validateSchema(
-              data,
-              currentPath,
-              accumulatedFailures,
-            ) &&
-            allSubSchemasAreValid;
+        final subEvaluatedProperties =
+            localEvaluatedProperties != null ? <String>{} : null;
+        final subEvaluatedItems = localEvaluatedItems != null ? <int>{} : null;
+        final subValid = subSchemaMember._validateSchema(
+          data,
+          currentPath,
+          accumulatedFailures,
+          inheritedType: effectiveType,
+          evaluatedProperties: subEvaluatedProperties,
+          evaluatedItems: subEvaluatedItems,
+        );
+        if (subValid) {
+          if (subEvaluatedProperties != null) {
+            localEvaluatedProperties!.addAll(subEvaluatedProperties);
+          }
+          if (subEvaluatedItems != null) {
+            localEvaluatedItems!.addAll(subEvaluatedItems);
+          }
+        } else {
+          allSubSchemasAreValid = false;
+        }
       }
-      // `allOf` fails if any effective sub-schema (Base AND SubMember) failed.
       if (!allSubSchemasAreValid) {
         isValid = false;
         accumulatedFailures.add(
@@ -649,18 +657,27 @@ extension SchemaValidation on Schema {
     }
     if (anyOf case final anyOfList?) {
       var oneSubSchemaPassed = false;
-      anyOfList.any((element) {
-        final effectiveSubSchema = mergeWithBase(element);
-        if (effectiveSubSchema._validateSchema(
+      for (final element in anyOfList) {
+        final subEvaluatedProperties =
+            localEvaluatedProperties != null ? <String>{} : null;
+        final subEvaluatedItems = localEvaluatedItems != null ? <int>{} : null;
+        if (element._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
+          evaluatedProperties: subEvaluatedProperties,
+          evaluatedItems: subEvaluatedItems,
         )) {
           oneSubSchemaPassed = true;
-          return true;
+          if (subEvaluatedProperties != null) {
+            localEvaluatedProperties!.addAll(subEvaluatedProperties);
+          }
+          if (subEvaluatedItems != null) {
+            localEvaluatedItems!.addAll(subEvaluatedItems);
+          }
         }
-        return false;
-      });
+      }
       if (!oneSubSchemaPassed) {
         isValid = false;
         accumulatedFailures.add(
@@ -674,17 +691,33 @@ extension SchemaValidation on Schema {
     }
     if (oneOf case final oneOfList?) {
       var matchingSubSchemaCount = 0;
+      Set<String>? matchedProperties;
+      Set<int>? matchedItems;
       for (final subSchemaMember in oneOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
-        if (effectiveSubSchema._validateSchema(
+        final subEvaluatedProperties =
+            localEvaluatedProperties != null ? <String>{} : null;
+        final subEvaluatedItems = localEvaluatedItems != null ? <int>{} : null;
+        if (subSchemaMember._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
+          evaluatedProperties: subEvaluatedProperties,
+          evaluatedItems: subEvaluatedItems,
         )) {
           matchingSubSchemaCount++;
+          matchedProperties = subEvaluatedProperties;
+          matchedItems = subEvaluatedItems;
         }
       }
-      if (matchingSubSchemaCount != 1) {
+      if (matchingSubSchemaCount == 1) {
+        if (matchedProperties != null) {
+          localEvaluatedProperties!.addAll(matchedProperties);
+        }
+        if (matchedItems != null) {
+          localEvaluatedItems!.addAll(matchedItems);
+        }
+      } else {
         isValid = false;
         accumulatedFailures.add(
           ValidationError(
@@ -699,13 +732,12 @@ extension SchemaValidation on Schema {
     }
     if (not case final notList?) {
       for (final subSchemaInNot in notList) {
-        final effectiveSubSchemaForNot = mergeWithBase(subSchemaInNot);
-        // 'not' is violated if data *validates* against the (Base AND
-        // NotSubSchema).
-        if (effectiveSubSchemaForNot._validateSchema(
+        // Drop annotations from `not` sub-schemas.
+        if (subSchemaInNot._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
         )) {
           isValid = false;
           accumulatedFailures.add(
@@ -716,6 +748,64 @@ extension SchemaValidation on Schema {
             ),
           );
         }
+      }
+    }
+
+    if (data is Map<String, Object?> && localEvaluatedProperties != null) {
+      if (_value[Keys.unevaluatedProperties] case final bool unevalProps) {
+        if (!unevalProps) {
+          for (final dataKey in data.keys) {
+            if (localEvaluatedProperties.contains(dataKey)) continue;
+            isValid = false;
+            currentPath.add(dataKey);
+            accumulatedFailures.add(
+              ValidationError(
+                ValidationErrorType.unevaluatedPropertyNotAllowed,
+                path: currentPath,
+                details: 'Unevaluated property "$dataKey" is not allowed',
+              ),
+            );
+            currentPath.removeLast();
+          }
+        } else {
+          localEvaluatedProperties.addAll(data.keys);
+        }
+      }
+    }
+
+    if (data is List<dynamic> && localEvaluatedItems != null) {
+      if (_value[Keys.unevaluatedItems] case final bool unevalItems) {
+        if (!unevalItems) {
+          for (var i = 0; i < data.length; i++) {
+            if (!localEvaluatedItems.contains(i)) {
+              currentPath.add(i.toString());
+              isValid = false;
+              accumulatedFailures.add(
+                ValidationError(
+                  ValidationErrorType.unevaluatedItemNotAllowed,
+                  path: currentPath,
+                  details: 'Unevaluated item in list at index $i',
+                ),
+              );
+              currentPath.removeLast();
+              // Report only the first unevaluated item.
+              break;
+            }
+          }
+        } else {
+          for (var i = 0; i < data.length; i++) {
+            localEvaluatedItems.add(i);
+          }
+        }
+      }
+    }
+
+    if (isValid) {
+      if (evaluatedProperties != null && localEvaluatedProperties != null) {
+        evaluatedProperties.addAll(localEvaluatedProperties);
+      }
+      if (evaluatedItems != null && localEvaluatedItems != null) {
+        evaluatedItems.addAll(localEvaluatedItems);
       }
     }
 
@@ -966,8 +1056,9 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
   bool _validateObject(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    Set<String>? evaluatedProperties,
+  }) {
     if (data is! Map<String, Object?>) {
       accumulatedFailures.add(
         ValidationError.typeMismatch(
@@ -1024,7 +1115,7 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
     // `properties` map. If a property name exists in the `properties` map, the
     // value of that property is validated against the schema associated with
     // that property.
-    final evaluatedKeys = <String>{};
+    final evaluatedKeys = evaluatedProperties ?? <String>{};
     if (properties case final props?) {
       for (final entry in props.entries) {
         if (data.containsKey(entry.key)) {
@@ -1084,15 +1175,14 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
       }
     }
 
-    // If additionalProperties is defined, check if unevaluated properties
-    // (properties not in `properties` or `patternProperties`) are allowed. If
-    // additionalProperties is not defined, check if unevaluated properties are
-    // allowed based on the value of unevaluatedProperties.
-    for (final dataKey in data.keys) {
-      if (evaluatedKeys.contains(dataKey)) continue;
-
-      if (additionalProperties != null) {
-        final ap = additionalProperties;
+    // Validate remaining properties against `additionalProperties` and mark
+    // them evaluated. `unevaluatedProperties` runs later in `_validateSchema`
+    // after combinators finish.
+    if (additionalProperties != null) {
+      final ap = additionalProperties;
+      for (final dataKey in data.keys) {
+        if (evaluatedKeys.contains(dataKey)) continue;
+        evaluatedKeys.add(dataKey);
         currentPath.add(dataKey);
         if (ap is bool && !ap) {
           isValid = false;
@@ -1112,18 +1202,6 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
               ) &&
               isValid;
         }
-        currentPath.removeLast();
-      } else if (unevaluatedProperties == false) {
-        isValid = false;
-        // Only applies if additionalProperties is not defined
-        currentPath.add(dataKey);
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.unevaluatedPropertyNotAllowed,
-            path: currentPath,
-            details: 'Unevaluated property "$dataKey" is not allowed',
-          ),
-        );
         currentPath.removeLast();
       }
     }
@@ -1568,7 +1646,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
     }
 
     var isValid = true;
-    if (minimum case final min? when data < min) {
+    if (minimum case final min? when !(data >= min)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1578,7 +1656,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (maximum case final max? when data > max) {
+    if (maximum case final max? when !(data <= max)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1588,7 +1666,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
+    if (exclusiveMinimum case final exclusiveMin? when !(data > exclusiveMin)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1599,7 +1677,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
+    if (exclusiveMaximum case final exclusiveMax? when !(data < exclusiveMax)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1671,7 +1749,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
     List<String> currentPath,
     HashSet<ValidationError> accumulatedFailures,
   ) {
-    if (data == null || (data is! int && data is! num)) {
+    if (data is! num) {
       accumulatedFailures.add(
         ValidationError.typeMismatch(
           path: currentPath,
@@ -1681,24 +1759,18 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
       return false;
     }
-    if (data is num) {
-      final intData = data.toInt();
-      if (data != intData) {
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.typeMismatch,
-            path: currentPath,
-            details: 'Value $data is a number, but is not an integer',
-          ),
-        );
-        return false;
-      }
-      data = intData;
-    } else {
-      data = data as int;
+    if (data is! int && (!data.isFinite || data.truncateToDouble() != data)) {
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.typeMismatch,
+          path: currentPath,
+          details: 'Value $data is a number, but is not an integer',
+        ),
+      );
+      return false;
     }
     var isValid = true;
-    if (minimum case final min? when data < min) {
+    if (minimum case final min? when !(data >= min)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1708,7 +1780,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (maximum case final max? when data > max) {
+    if (maximum case final max? when !(data <= max)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1718,7 +1790,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
+    if (exclusiveMinimum case final exclusiveMin? when !(data > exclusiveMin)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1728,7 +1800,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
+    if (exclusiveMaximum case final exclusiveMax? when !(data < exclusiveMax)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1914,8 +1986,9 @@ extension type ListSchema.fromMap(Map<String, Object?> _value)
   bool _validateList(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    Set<int>? evaluatedItems,
+  }) {
     if (data is! List<dynamic>) {
       accumulatedFailures.add(
         ValidationError.typeMismatch(
@@ -1982,10 +2055,9 @@ extension type ListSchema.fromMap(Map<String, Object?> _value)
       }
     }
 
-    final evaluatedItems = List<bool>.filled(data.length, false);
     if (prefixItems case final pItems?) {
       for (var i = 0; i < pItems.length && i < data.length; i++) {
-        evaluatedItems[i] = true;
+        evaluatedItems?.add(i);
         currentPath.add(i.toString());
         isValid =
             pItems[i]._validateSchema(
@@ -2000,7 +2072,7 @@ extension type ListSchema.fromMap(Map<String, Object?> _value)
     if (items case final itemSchema?) {
       final startIndex = prefixItems?.length ?? 0;
       for (var i = startIndex; i < data.length; i++) {
-        evaluatedItems[i] = true;
+        evaluatedItems?.add(i);
         currentPath.add(i.toString());
         isValid =
             itemSchema._validateSchema(
@@ -2010,27 +2082,6 @@ extension type ListSchema.fromMap(Map<String, Object?> _value)
             ) &&
             isValid;
         currentPath.removeLast();
-      }
-    }
-    if (unevaluatedItems == false) {
-      for (var i = 0; i < data.length; i++) {
-        if (!evaluatedItems[i]) {
-          currentPath.add(i.toString());
-
-          isValid = false;
-          accumulatedFailures.add(
-            ValidationError(
-              ValidationErrorType.unevaluatedItemNotAllowed,
-              path: currentPath,
-              details: 'Unevaluated item in list at index $i',
-            ),
-          );
-          currentPath.removeLast();
-          // Only report the first unevaluated item to avoid excessive errors.
-          // If we want all, remove the break. For now, keeping existing
-          // behavior of early exit.
-          break;
-        }
       }
     }
     return isValid;
