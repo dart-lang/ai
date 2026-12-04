@@ -1659,6 +1659,70 @@ void main() {
         expectFailuresMatch(schema, 0.3, []);
       });
 
+      test('multipleOf - exact decimal', () {
+        final invalid = [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ];
+        for (final (factor, value, valid) in <(num, num, bool)>[
+          (0.1, 0.1 + 0.2, false),
+          (1.1, 26306324.0, true),
+          (1.1, 26306326.2, true),
+          (1.1, 26306324.5, false),
+          (0.2, 100000000000000.2, true),
+          (0.2, 100000000000000.1, false),
+          (3e-15, 2.0, false),
+          (3e-15, 3e-14, true),
+          (0.1, -0.3, true),
+          (0.1, -0.25, false),
+          (-0.1, 0.3, true),
+          (0.1, -0.0, true),
+          (1e20, 1e21, true),
+          (3, 1e21, false),
+          (1e-8, 1e-7, true),
+          (1e-7, 1.5e-7, false),
+          (1e-7, 3e-7, true),
+          (1e-300, 1e308, true),
+          (7, double.maxFinite, false),
+          (double.minPositive, double.minPositive * 4, true),
+          (0.1, double.nan, false),
+          (0.1, double.infinity, false),
+          (0.1, double.negativeInfinity, false),
+          (double.nan, 1.0, false),
+          (double.infinity, 1.0, false),
+        ]) {
+          expectFailuresMatch(
+            NumberSchema(multipleOf: factor),
+            value,
+            valid ? [] : invalid,
+            reason: '$value multipleOf $factor should be valid: $valid',
+          );
+        }
+      });
+
+      test('multipleOf - int and whole double agree', () {
+        for (final (factor, value) in <(num, int)>[
+          (0.3, 676364197218315),
+          (0.3, 676364197218314),
+          (1.1, 26306324),
+          (1.1, 26306325),
+          (2.5, -5),
+          (2.5, 7),
+          (1e-7, 1),
+          (1e21, 7),
+        ]) {
+          final schema = NumberSchema(multipleOf: factor);
+          expectFailuresMatch(
+            schema,
+            value.toDouble(),
+            schema.validate(value),
+            reason: '$value multipleOf $factor',
+          );
+        }
+      });
+
       test('multipleOf zero is ignored (NumberSchema)', () {
         // JSON Schema spec says multipleOf MUST be > 0.
         // Current implementation ignores multipleOf if it's 0.
@@ -1729,6 +1793,56 @@ void main() {
       test('multipleOfInvalid', () {
         final schema = IntegerSchema(multipleOf: 3);
         expectFailuresMatch(schema, 10, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+      });
+
+      test('multipleOf - fractional', () {
+        final schema = IntegerSchema(multipleOf: 0.1);
+        for (final value in [0, 1, 3, 7, 10, -7]) {
+          expectFailuresMatch(schema, value, []);
+        }
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 9, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 10, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 2.5), -5, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 2.5), 7, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e-7), 1, []);
+      });
+
+      test('multipleOf - large values', () {
+        expectFailuresMatch(IntegerSchema(multipleOf: 1), 9007199254740991, []);
+        expectFailuresMatch(
+          IntegerSchema(multipleOf: 0.3),
+          676364197218315,
+          [],
+        );
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 676364197218314, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e21), 0, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e21), 7, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: double.infinity), 1, [
           ValidationError(
             ValidationErrorType.multipleOfInvalid,
             path: const [],
