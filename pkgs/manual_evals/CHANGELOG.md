@@ -32,3 +32,5 @@
   by code and by file.
 - Add `formatCodeQualityReport`, which reports the grade of analyzed code and
   the problems in it as Markdown.
+- `analyzeCode` now fails when its directory doesn't exist or has no Dart
+  files, instead of reporting that the code has no problems.
