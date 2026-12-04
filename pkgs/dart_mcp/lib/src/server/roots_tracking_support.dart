@@ -8,11 +8,6 @@ part of 'server.dart';
 /// by the client in an opinionated way.
 ///
 /// Listens to change events and updates the set of [roots].
-///
-/// Deprecated along with the roots feature in 2026-07-28, which asks servers
-/// to take directories or files through tool parameters, resource URIs or
-/// server configuration instead. See
-/// https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577.
 @Deprecated(
   'Roots are deprecated as of 2026-07-28, see '
   'https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577',
