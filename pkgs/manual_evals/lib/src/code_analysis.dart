@@ -151,9 +151,9 @@ typedef ProcessRunner = Future<ProcessResult> Function(
 /// process. It's the analyzer of the Dart SDK that is running this program,
 /// if that can be found, and otherwise the `dart` on the path.
 ///
-/// Throws a [CodeAnalysisException] if the analyzer can't be run, if it
-/// reports no results, for example because [directory] doesn't exist, or if
-/// its results aren't understood.
+/// Throws a [CodeAnalysisException] if [directory] isn't a directory or has
+/// no Dart files to analyze, if the analyzer can't be run or reports no
+/// results, or if its results aren't understood.
 Future<CodeAnalysis> analyzeCode(
   String directory, {
   ProcessRunner? runProcess,
@@ -161,6 +161,15 @@ Future<CodeAnalysis> analyzeCode(
   // The analyzer reports the canonical paths of files, so analyze the
   // canonical path of the directory, to tell which files are in it.
   final canonicalDirectory = _canonicalPath(directory);
+  if (!Directory(canonicalDirectory).existsSync()) {
+    throw CodeAnalysisException('Directory not found: $canonicalDirectory');
+  }
+  // The analyzer reports no problems in a directory without code, which
+  // would make it look like the best code there can be.
+  if (!await _hasDartFiles(canonicalDirectory)) {
+    throw CodeAnalysisException('No Dart files in $canonicalDirectory');
+  }
+
   final ProcessResult result;
   try {
     result = await (runProcess ?? _runProcess)(_dartExecutable, [
@@ -256,6 +265,28 @@ const _severities = {
   'WARNING': DiagnosticSeverity.warning,
   'INFO': DiagnosticSeverity.info,
 };
+
+/// Whether [directory] has a Dart file that the analyzer analyzes.
+///
+/// The analyzer skips directories whose names start with a dot, such as
+/// `.dart_tool`.
+Future<bool> _hasDartFiles(String directory) async {
+  try {
+    final entities = Directory(directory).list(recursive: true);
+    await for (final entity in entities) {
+      if (entity is File &&
+          p.extension(entity.path) == '.dart' &&
+          !p
+              .split(p.relative(entity.path, from: directory))
+              .any((part) => part.startsWith('.'))) {
+        return true;
+      }
+    }
+    return false;
+  } on FileSystemException catch (e) {
+    throw CodeAnalysisException("Can't read $directory: ${e.message}");
+  }
+}
 
 /// Returns [path] as an absolute path with symbolic links resolved, or just
 /// as an absolute path if it doesn't exist.
