@@ -3,8 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:manual_evals/manual_evals.dart';
-import 'package:manual_evals/src/code_quality_report.dart'
-    show maxListedProblems, maxRankedItems;
 import 'package:test/test.dart';
 
 import 'diagnostics.dart';
@@ -117,20 +115,30 @@ Problems that the Dart analyzer reported in `/work/project`:
   });
 
   group('lists', () {
-    /// The report on code with [codes] different codes in [files] different
-    /// files, one problem each, and enough of them for [problems] in all.
+    const maxRankedItems = 2;
+    const maxListedProblems = 3;
+
+    /// The report, with the limits above, on code with [codes] different
+    /// codes in [files] different files, and [problems] problems in all.
     String reportWith({
       required int codes,
       required int files,
       required int problems,
-    }) => report([
-      for (var i = 0; i < problems; i++)
-        problem(
-          info,
-          code: 'code_${i % codes}',
-          path: 'file_${i % files}.dart',
-        ),
-    ]);
+    }) => formatCodeQualityReport(
+      CodeAnalysis(
+        directory: '/work/project',
+        diagnostics: [
+          for (var i = 0; i < problems; i++)
+            problem(
+              info,
+              code: 'code_${i % codes}',
+              path: 'file_${i % files}.dart',
+            ),
+        ],
+      ),
+      maxRankedItems: maxRankedItems,
+      maxListedProblems: maxListedProblems,
+    );
 
     test('that are at their limit are shown in full', () {
       final text = reportWith(
@@ -155,18 +163,37 @@ Problems that the Dart analyzer reported in `/work/project`:
       final text = reportWith(
         codes: maxRankedItems + 3,
         files: maxRankedItems + 2,
-        problems: maxListedProblems + 1000,
+        problems: maxListedProblems + 4,
       );
 
       for (final (heading, limit, leftOut) in [
-        ('Most frequent problems', maxRankedItems, '3'),
-        ('Files with the most problems', maxRankedItems, '2'),
-        ('Problems', maxListedProblems, '1,000'),
+        ('Most frequent problems', maxRankedItems, 3),
+        ('Files with the most problems', maxRankedItems, 2),
+        ('Problems', maxListedProblems, 4),
       ]) {
         final items = section(text, heading);
 
         expect(items, hasLength(limit + 1), reason: heading);
         expect(items.last, '- …and $leftOut more', reason: heading);
+      }
+    });
+
+    test('are cut short by default', () {
+      const count = 1000;
+      final text = report([
+        for (var i = 0; i < count; i++)
+          problem(info, code: 'code_$i', path: 'file_$i.dart'),
+      ]);
+
+      for (final heading in [
+        'Most frequent problems',
+        'Files with the most problems',
+        'Problems',
+      ]) {
+        final items = section(text, heading);
+
+        expect(items.length, lessThan(count), reason: heading);
+        expect(items.last, matches(r'^- …and [\d,]+ more$'), reason: heading);
       }
     });
   });

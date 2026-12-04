@@ -5,19 +5,28 @@
 import 'code_analysis.dart';
 import 'text.dart';
 
-/// The most codes, and the most files, that [formatCodeQualityReport] lists.
-const maxRankedItems = 10;
+/// The most codes, and the most files, that [formatCodeQualityReport] lists
+/// by default.
+const _defaultMaxRankedItems = 10;
 
-/// The most problems that [formatCodeQualityReport] lists.
-const maxListedProblems = 20;
+/// The most problems that [formatCodeQualityReport] lists by default.
+const _defaultMaxListedProblems = 20;
 
 /// Returns a Markdown report of the quality of the code in [analysis].
 ///
 /// The report has the code's grade and the number of problems with each
 /// severity. If there are problems, it then lists the most frequent ones, the
 /// files with the most, and the problems themselves, the most serious first.
-/// Long lists are cut short, and say how much was left out.
-String formatCodeQualityReport(CodeAnalysis analysis) {
+///
+/// Long lists are cut short, and say how much was left out. At most
+/// [maxRankedItems] codes and as many files are listed, and at most
+/// [maxListedProblems] problems. Neither limit can be negative.
+String formatCodeQualityReport(
+  CodeAnalysis analysis, {
+  int maxRankedItems = _defaultMaxRankedItems,
+  int maxListedProblems = _defaultMaxListedProblems,
+}) {
+  assert(maxRankedItems >= 0 && maxListedProblems >= 0);
   final mostSeriousFirst = [...analysis.diagnostics]
     ..sort(_bySeverityThenLocation);
   final lines = [
