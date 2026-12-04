@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
 import 'analyzer_output.dart';
+import 'diagnostics.dart';
 
 void main() {
   /// The analyzed directory: an absolute path in the platform's style.
@@ -28,7 +29,7 @@ void main() {
             DiagnosticSeverity.info,
             DiagnosticSeverity.info,
           ])
-            _diagnostic(severity),
+            problem(severity),
         ],
       );
 
@@ -52,7 +53,7 @@ void main() {
       test('grades code with $why ${grade.label}', () {
         final analysis = CodeAnalysis(
           directory: directory,
-          diagnostics: severities.map(_diagnostic),
+          diagnostics: severities.map(problem),
         );
 
         expect(analysis.grade, grade);
@@ -64,7 +65,7 @@ void main() {
         directory: directory,
         diagnostics: [
           for (final code in ['unused_import', 'dead_code', 'todo', 'todo'])
-            _diagnostic(info, code: code),
+            problem(info, code: code),
         ],
       );
 
@@ -80,7 +81,7 @@ void main() {
         directory: directory,
         diagnostics: [
           for (final path in ['b.dart', 'a.dart', 'c.dart', 'c.dart'])
-            _diagnostic(info, path: path),
+            problem(info, path: path),
         ],
       );
 
@@ -213,20 +214,35 @@ void main() {
       return result;
     };
 
+    /// Creates a directory with a Dart file in the sandbox, and returns its
+    /// path with symbolic links resolved, which is how the analyzer reports
+    /// paths.
+    Future<String> createProject() async {
+      await d.dir('project', [d.file('a.dart', '')]).create();
+      return Directory(d.path('project')).resolveSymbolicLinksSync();
+    }
+
+    Matcher throwsAnalysisException(Object? message) => throwsA(
+      isA<CodeAnalysisException>().having((e) => e.message, 'message', message),
+    );
+
+    /// A process runner that fails the test: the analyzer shouldn't be run.
+    Future<ProcessResult> neverRun(String executable, List<String> arguments) =>
+        fail('Ran $executable $arguments');
+
     test('runs dart analyze on the directory and reads its output', () async {
-      // The analyzer reports paths with symbolic links resolved.
-      final sandbox = Directory(d.sandbox).resolveSymbolicLinksSync();
+      final project = await createProject();
       final ranWith = <String>[];
 
       final analysis = await analyzeCode(
-        d.sandbox,
+        d.path('project'),
         runProcess: runnerReporting(
           // The analyzer exits with a code other than 0 when it finds
           // problems.
           ProcessResult(
             0,
             3,
-            analyzerOutput([diagnostic(file: p.join(sandbox, 'a.dart'))]),
+            analyzerOutput([diagnostic(file: p.join(project, 'a.dart'))]),
             '',
           ),
           ranWith: ranWith,
@@ -234,41 +250,90 @@ void main() {
       );
 
       expect(p.basenameWithoutExtension(ranWith.first), 'dart');
-      expect(ranWith.skip(1), ['analyze', '--format=json', sandbox]);
-      expect(analysis.directory, sandbox);
+      expect(ranWith.skip(1), ['analyze', '--format=json', project]);
+      expect(analysis.directory, project);
       expect(analysis.diagnostics.single.path, 'a.dart');
     });
 
-    test('throws with the reason when the analyzer reports nothing', () {
-      expect(
+    test('throws when the directory is missing or is a file', () async {
+      await d.file('a.dart', '').create();
+
+      for (final path in [d.path('missing'), d.path('a.dart')]) {
+        await expectLater(
+          analyzeCode(path, runProcess: neverRun),
+          throwsAnalysisException(
+            allOf(
+              startsWith('Directory not found: '),
+              endsWith(p.basename(path)),
+            ),
+          ),
+          reason: path,
+        );
+      }
+    });
+
+    test('throws when the directory has no Dart files to analyze', () async {
+      await d.dir('project', [
+        d.file('README.md', ''),
+        // The analyzer skips directories whose names start with a dot.
+        d.dir('.dart_tool', [d.file('generated.dart', '')]),
+      ]).create();
+
+      await expectLater(
+        analyzeCode(d.path('project'), runProcess: neverRun),
+        throwsAnalysisException(
+          allOf(startsWith('No Dart files in '), endsWith('project')),
+        ),
+      );
+    });
+
+    test('finds Dart files in subdirectories', () async {
+      await d.dir('project', [
+        d.dir('lib', [
+          d.dir('src', [d.file('a.dart', '')]),
+        ]),
+      ]).create();
+
+      final analysis = await analyzeCode(
+        d.path('project'),
+        runProcess: runnerReporting(
+          ProcessResult(0, 0, analyzerOutput([]), ''),
+        ),
+      );
+
+      expect(analysis.diagnostics, isEmpty);
+    });
+
+    test('throws with the reason when the analyzer reports nothing', () async {
+      await createProject();
+
+      await expectLater(
         analyzeCode(
-          'missing',
+          d.path('project'),
           runProcess: runnerReporting(
             ProcessResult(
               0,
               64,
               '',
-              "\nDirectory or file doesn't exist: missing\n"
+              '\nCould not start the analyzer.\n'
                   '\n'
                   'Usage: dart analyze',
             ),
           ),
         ),
-        throwsA(
-          isA<CodeAnalysisException>().having(
-            (e) => e.message,
-            'message',
-            'The Dart analyzer reported no results (exit code 64): '
-                "Directory or file doesn't exist: missing",
-          ),
+        throwsAnalysisException(
+          'The Dart analyzer reported no results (exit code 64): '
+          'Could not start the analyzer.',
         ),
       );
     });
 
-    test('throws when the analyzer cannot be run', () {
-      expect(
+    test('throws when the analyzer cannot be run', () async {
+      await createProject();
+
+      await expectLater(
         analyzeCode(
-          'project',
+          d.path('project'),
           runProcess: (executable, arguments) =>
               throw ProcessException(executable, arguments, 'No such file'),
         ),
@@ -334,17 +399,3 @@ void main() {
     });
   });
 }
-
-/// A diagnostic with [severity] and [code], in the file at [path].
-Diagnostic _diagnostic(
-  DiagnosticSeverity severity, {
-  String code = 'some_code',
-  String path = 'a.dart',
-}) => Diagnostic(
-  severity: severity,
-  code: code,
-  path: path,
-  line: 1,
-  column: 1,
-  message: 'A problem.',
-);
