@@ -7,7 +7,7 @@
 library;
 
 export 'src/check.dart' show checkTranscriptFormat;
-export 'src/command.dart' show loadConversationTreeFromArgs;
+export 'src/command.dart' show runConversationCommand;
 export 'src/loading.dart'
     show
         defaultTranscriptSources,
@@ -23,10 +23,19 @@ export 'src/token_usage.dart'
         ToolUsage,
         TurnUsage,
         measureTokenUsage;
+export 'src/trajectory.dart'
+    show
+        ToolCallOutcome,
+        ToolCallSummary,
+        Trajectory,
+        TurnSummary,
+        summarizeTrajectory;
+export 'src/trajectory_report.dart' show formatTrajectoryReport;
 export 'src/transcript.dart'
     show
         ConversationTranscript,
         ConversationTree,
+        PairedToolCall,
         StepSource,
         StepStatus,
         StepType,
@@ -35,6 +44,8 @@ export 'src/transcript.dart'
         TranscriptSource,
         TranscriptStep,
         TranscriptWarning,
+        TriggeredItem,
+        pairToolCalls,
         pairToolResults;
 
 /// Placeholder function for manual evaluations.
