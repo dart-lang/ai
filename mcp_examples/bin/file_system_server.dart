@@ -2,8 +2,6 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-// ignore_for_file: deprecated_member_use
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -22,7 +20,11 @@ void main() {
 ///
 /// Only allows reading/writing to the tracked [roots], and only by utf8 string.
 final class SimpleFileSystemServer extends MCPServer
-    with LoggingSupport, RootsTrackingSupport, ToolsSupport {
+    with
+        LoggingSupport,
+        // ignore: deprecated_member_use
+        RootsTrackingSupport,
+        ToolsSupport {
   SimpleFileSystemServer.fromStreamChannel(super.channel)
     : super.fromStreamChannel(
         implementation: Implementation(name: 'file system', version: '0.0.1'),
