@@ -1,7 +1,37 @@
 ## 0.6.0-wip
 
+- **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
+  `structuredContent` on `CallToolResult` and `ToolResultContent` from
+  `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in
+  2026-07-28 (SEP-2106). Add `hasStructuredContent` to tell an explicit JSON
+  `null` from an omitted field, and send an explicit `null` passed to the
+  `CallToolResult` and `ToolResultContent` factories instead of dropping it.
 - Make `elicitationId` optional on `ElicitRequest.url`, since 2026-07-28
   removed it. A 2025-11-25 client still gets one, filled in when left out.
+- Throw an `ArgumentError` for a 2026-07-28 result whose `resultType` is
+  anything other than `complete` or `input_required`. Pass
+  `handleUnrecognizedResult` to `callTool`, `sendRequestWithInputs` or
+  `ServerConnection.sendRequestKeepingProgress` to answer such a result
+  yourself instead. An absent `resultType` still means `complete`, and earlier
+  revisions are unchanged.
+- Answer a method the negotiated revision does not accept, such as `ping` or
+  `resources/subscribe` on 2026-07-28, with `-32601` from
+  `handleRequestScopedMessage` instead of dispatching it. A notification for
+  one gets no response.
+- **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
+  named argument.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
+- Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
+  as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
+  one exact `multipleOf` check that compares the decimal values of both
+  numbers, so `int` and `double` agree on the VM and the web, and large values
+  such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
 
 ## 0.6.0-beta.0
 

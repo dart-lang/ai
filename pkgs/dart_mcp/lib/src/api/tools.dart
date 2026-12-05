@@ -76,11 +76,12 @@ extension type CallToolResult.fromMap(Map<String, Object?> _value)
   factory CallToolResult({
     Meta? meta,
     required List<Content> content,
-    Map<String, Object?>? structuredContent,
+    Object? structuredContent = _omitted,
     bool? isError,
   }) => CallToolResult.fromMap({
     Keys.content: content,
-    if (structuredContent != null) Keys.structuredContent: structuredContent,
+    if (!identical(structuredContent, _omitted))
+      Keys.structuredContent: structuredContent,
     if (isError != null) Keys.isError: isError,
     if (meta != null) Keys.meta: meta,
   });
@@ -95,10 +96,16 @@ extension type CallToolResult.fromMap(Map<String, Object?> _value)
     return content;
   }
 
-  /// The content as structured output, if the [Tool] declared an
-  /// `outputSchema`.
-  Map<String, Object?>? get structuredContent =>
-      _value[Keys.structuredContent] as Map<String, Object?>?;
+  /// The structured output, which can be any JSON value.
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content.
+  ///
+  /// Use [hasStructuredContent] to tell an explicit JSON `null` from an
+  /// omitted field.
+  Object? get structuredContent => _value[Keys.structuredContent];
+
+  /// Whether [structuredContent] is present, even when it is JSON `null`.
+  bool get hasStructuredContent => _value.containsKey(Keys.structuredContent);
 
   /// Whether the tool call ended in an error.
   ///
@@ -161,7 +168,7 @@ extension type Tool.fromMap(Map<String, Object?> _value)
     String? description,
     required ObjectSchema inputSchema,
     // Only supported since version `ProtocolVersion.v2025_06_18`.
-    ObjectSchema? outputSchema,
+    Schema? outputSchema,
     // Only supported since version `ProtocolVersion.v2025_03_26`.
     ToolAnnotations? annotations,
     // Only supported since version `ProtocolVersion.v2025_03_26`.
@@ -202,12 +209,14 @@ extension type Tool.fromMap(Map<String, Object?> _value)
     return inputSchema;
   }
 
-  /// An optional JSON [ObjectSchema] object defining the expected schema of the
-  /// tool output.
+  /// An optional JSON [Schema] defining the expected schema of the tool
+  /// output.
   ///
   /// If the `outputSchema` is specified, then the output from the tool must
   /// conform to the schema.
-  ObjectSchema? get outputSchema => _value[Keys.outputSchema] as ObjectSchema?;
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/server/tools#output-schema.
+  Schema? get outputSchema => _value[Keys.outputSchema] as Schema?;
 }
 
 /// Additional properties describing a Tool to clients.
@@ -558,7 +567,11 @@ extension SchemaValidation on Schema {
           }
       }
     }
-    if (_value[Keys.const_] case final constValue? when data != constValue) {
+    // A `null` const is still a constraint, and JSON Schema compares arrays
+    // and objects structurally, so `==` is not enough for decoded JSON.
+    if (_value case {
+      Keys.const_: final constValue,
+    } when !const DeepCollectionEquality().equals(data, constValue)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1596,18 +1609,16 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (multipleOf case final multOf? when multOf != 0) {
-      final remainder = data / multOf;
-      if ((remainder - remainder.round()).abs() > 1e-9) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.multipleOfInvalid,
-            path: currentPath,
-            details: 'Value $data is not a multiple of $multipleOf',
-          ),
-        );
-      }
+    if (multipleOf case final multOf?
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
+      isValid = false;
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.multipleOfInvalid,
+          path: currentPath,
+          details: 'Value $data is not a multiple of $multipleOf',
+        ),
+      );
     }
     return isValid;
   }
@@ -1728,7 +1739,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
     }
     if (multipleOf case final multOf?
-        when multOf != 0 && (data % multOf != 0)) {
+        when multOf != 0 && !_isMultipleOf(data, multOf)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -2066,3 +2077,26 @@ HashSet<ValidationError> _createHashSet() {
     },
   );
 }
+
+bool _isMultipleOf(num value, num factor) {
+  if (!value.isFinite || !factor.isFinite) return false;
+  final (valueDigits, valueScale) = _decimalParts(value);
+  final (factorDigits, factorScale) = _decimalParts(factor);
+  final shift = BigInt.from(10).pow((valueScale - factorScale).abs());
+  return valueScale >= factorScale
+      ? valueDigits % (factorDigits * shift) == BigInt.zero
+      : valueDigits * shift % factorDigits == BigInt.zero;
+}
+
+(BigInt, int) _decimalParts(num number) {
+  final [mantissa, ...exponent] = number.toString().split('e');
+  final [whole, ...fraction] = mantissa.split('.');
+  final decimals = fraction.join();
+  return (
+    BigInt.parse(whole + decimals),
+    decimals.length - int.parse(exponent.firstOrNull ?? '0'),
+  );
+}
+
+/// An omitted `structuredContent`, since JSON `null` is a valid value.
+const _omitted = Object();

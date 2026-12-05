@@ -4,7 +4,7 @@ description: >
   so Antigravity, Claude, Codex, Cursor, and other agents
   know how to use your stack.
 # Must be kept in sync with lib/src/core/version.dart
-version: 1.0.5-wip
+version: 1.0.6
 repository: https://github.com/dart-lang/ai/tree/main/pkgs/skills
 issue_tracker: https://github.com/dart-lang/ai/issues?q=is%3Aissue+is%3Aopen+label%3Apackage%3Askills
 
@@ -16,15 +16,15 @@ environment:
 
 dependencies:
   args: ^2.7.0
-  cli_util: '>=0.5.1 <0.7.0'
+  cli_util: ">=0.6.2 <0.7.0"
   collection: ^1.19.1
   crypto: ^3.0.7
   glob: ^2.1.0
   http: ^1.6.0
   io: ^1.0.5
   logging: ^1.3.0
-  meta: ^1.18.2
-  package_config: ^3.0.0
+  meta: ^1.18.0
+  package_config: ">=2.0.0 <4.0.0"
   path: ^1.9.0
   unified_analytics: ^8.4.0
   yaml: ^3.1.0
