@@ -102,6 +102,9 @@ class SkillInstaller {
   ///
   /// If [selectedSkills] is provided, only skills with these names will be
   /// modified. This includes deleting of existing skills.
+  ///
+  /// Skills in [heldSkills] are left as they are: not installed, not removed,
+  /// and without a new manifest entry.
   Future<SkillInstallResult?> installSkillsForAgent({
     required Agent agent,
     required String rootPath,
@@ -110,6 +113,7 @@ class SkillInstaller {
     required GlobalConfig globalConfig,
     Set<String>? selectedSkills,
     Set<String> sourceUris = const {},
+    Set<ScannedSkill> heldSkills = const {},
   }) async {
     final adapter = createAgentAdapter(agent, rootPath, _dialogSupport);
     if (adapter is AgentSkillsAdapter) {
@@ -130,17 +134,30 @@ class SkillInstaller {
 
       final existingPkgs = updatedManifest.sourceUrisForAgent(agent.cliName);
       final existingEntry = existingPkgs[sourceUri];
+      final heldSourceSkills = {
+        for (final skill in heldSkills)
+          if (skill.sourceUri == sourceUri) skill.skillName,
+      };
+
+      final sharedSkills = _skillsInstalledByOtherSources(
+        manifest: updatedManifest,
+        agent: agent,
+        sourceUri: sourceUri,
+      );
 
       final skippedSkills = await _uninstallExistingSkills(
         existingEntry: existingEntry,
         selectedSkills: selectedSkills,
+        heldSkills: heldSourceSkills,
         adapter: adapter,
+        sharedSkills: sharedSkills,
       );
 
       final result = await _installSkills(
         skills: sourceSkills,
         skippedSkills: skippedSkills,
         selectedSkills: selectedSkills,
+        heldSkills: heldSourceSkills,
         existingEntry: existingEntry,
         agent: agent,
         rootPath: rootPath,
@@ -155,11 +172,14 @@ class SkillInstaller {
 
       _logOrphanedSkills(skippedSkills, adapter, rootPath);
 
-      updatedManifest = updatedManifest.withSourceUri(
-        agent.cliName,
-        sourceUri,
-        SkillsEntry(skills: result.updatedSkillEntries),
-      );
+      // A new source whose skills are all held gets no entry.
+      if (existingEntry != null || result.updatedSkillEntries.isNotEmpty) {
+        updatedManifest = updatedManifest.withSourceUri(
+          agent.cliName,
+          sourceUri,
+          SkillsEntry(skills: result.updatedSkillEntries),
+        );
+      }
     }
 
     updatedManifest = await _cleanupMissingPackages(
@@ -192,21 +212,42 @@ class SkillInstaller {
     return skillsBySource;
   }
 
+  Set<String> _skillsInstalledByOtherSources({
+    required SkillManifest manifest,
+    required Agent agent,
+    required String sourceUri,
+  }) => {
+    for (final MapEntry(key: otherSourceUri, value: entry)
+        in manifest.sourceUrisForAgent(agent.cliName).entries)
+      if (otherSourceUri != sourceUri)
+        for (final skill in entry.skills)
+          if (skill.isInstalled) skill.name,
+  };
+
   /// Uninstalls the [selectedSkills] (or all if not given) in [existingEntry].
   ///
+  /// Skills in [sharedSkills] are dropped without deleting their directory,
+  /// because another source has a skill with the same name installed there.
+  ///
   /// Returns a list of skills in [existingEntry] that were not uninstalled,
-  /// either because it failed or they were not in [selectedSkills].
+  /// either because it failed, they were not in [selectedSkills] or they are
+  /// held.
   Future<Set<String>> _uninstallExistingSkills({
     required SkillsEntry? existingEntry,
     required Set<String>? selectedSkills,
+    required Set<String> heldSkills,
     required AgentAdapter adapter,
+    required Set<String> sharedSkills,
   }) async {
     final skippedSkills = <String>{};
     if (existingEntry != null) {
       for (final existing in existingEntry.skills) {
-        if (selectedSkills != null && !selectedSkills.contains(existing.name)) {
+        if (heldSkills.contains(existing.name) ||
+            (selectedSkills != null &&
+                !selectedSkills.contains(existing.name))) {
           skippedSkills.add(existing.name);
         } else if (existing.isInstalled &&
+            !sharedSkills.contains(existing.name) &&
             !await adapter.removeSkill(existing.name)) {
           skippedSkills.add(existing.name);
         }
@@ -251,6 +292,7 @@ class SkillInstaller {
     required Iterable<ScannedSkill> skills,
     required Set<String> skippedSkills,
     required Set<String>? selectedSkills,
+    required Set<String> heldSkills,
     required SkillsEntry? existingEntry,
     required Agent agent,
     required String rootPath,
@@ -272,6 +314,8 @@ class SkillInstaller {
         updatedSkillEntries.add(existing);
         continue;
       }
+
+      if (heldSkills.contains(skill.skillName)) continue;
 
       // New skill, but not in the selected skills to install.
       if (selectedSkills != null && !selectedSkills.contains(skill.skillName)) {
@@ -376,12 +420,17 @@ class SkillInstaller {
         agent.cliName,
       )[pkgName]!;
       final skippedSkills = <String>{};
+      final sharedSkills = _skillsInstalledByOtherSources(
+        manifest: updatedManifest,
+        agent: agent,
+        sourceUri: pkgName,
+      );
 
       for (final existing in existingEntry.skills) {
         if (!existing.isInstalled) continue;
         if (selectedSkills != null && !selectedSkills.contains(existing.name)) {
           skippedSkills.add(existing.name);
-        } else {
+        } else if (!sharedSkills.contains(existing.name)) {
           if (!await adapter.removeSkill(existing.name)) {
             skippedSkills.add(existing.name);
           }
@@ -412,6 +461,9 @@ class SkillInstaller {
   ///
   /// If [sourceUris] is not empty, only those sources skills are removed.
   /// If [skillNames] is not empty, only those specific skills are removed.
+  ///
+  /// A skill's directory is deleted only if its source has the skill installed
+  /// and no other source has a skill with the same name installed there.
   Future<SkillRemoveResult> removeSkillsForAgent({
     required Agent agent,
     required String rootPath,
@@ -430,9 +482,19 @@ class SkillInstaller {
         continue;
       }
 
+      // Read from the manifest as updated so far: once the other sources of a
+      // skill are removed, the last one deletes its directory.
+      final sharedSkills = _skillsInstalledByOtherSources(
+        manifest: manifest,
+        agent: agent,
+        sourceUri: sourceUri,
+      );
+      bool ownsDirectory(InstalledSkillEntry skill) =>
+          skill.isInstalled && !sharedSkills.contains(skill.name);
+
       if (skillNames.isEmpty) {
         manifest = manifest.withoutSourceUri(agent.cliName, sourceUri);
-        for (final skill in skills) {
+        for (final skill in skills.where(ownsDirectory)) {
           await adapter.removeSkill(skill.name);
           removed.add(
             RemovedSkillInfo(agentName: agent.cliName, skillName: skill.name),
@@ -447,7 +509,7 @@ class SkillInstaller {
             .toList();
 
         if (skillsToRemove.isNotEmpty) {
-          for (final skill in skillsToRemove) {
+          for (final skill in skillsToRemove.where(ownsDirectory)) {
             await adapter.removeSkill(skill.name);
             removed.add(
               RemovedSkillInfo(agentName: agent.cliName, skillName: skill.name),
