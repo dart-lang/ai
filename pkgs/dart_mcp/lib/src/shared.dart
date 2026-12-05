@@ -17,6 +17,8 @@ import 'api/api.dart';
 import 'utils/constants.dart';
 import 'utils/json_rpc_2_object.dart';
 
+part 'cancellation.dart';
+
 /// Cancels one request without closing its channel.
 abstract interface class RequestCancellation {
   /// Cancels the request named by [requestId].
@@ -28,99 +30,6 @@ final class _CapturedRequest {
   RequestId? id;
   void Function()? forward;
 }
-
-/// Thrown by a request that [MCPBase.cancelRequest] cancelled.
-final class RequestCancelledException implements Exception {
-  /// The reason given to [MCPBase.cancelRequest], if any.
-  final String? reason;
-
-  RequestCancelledException([this.reason]);
-
-  @override
-  String toString() =>
-      'RequestCancelledException${reason == null ? '' : ': $reason'}';
-}
-
-/// One call to a method such as `tools/call`, covering every request it sends
-/// before it returns.
-///
-/// Most calls send once. An `input_required` call sends the original request
-/// and then one retry per round, all under this one call.
-final class OutgoingCall {
-  final MCPBase _target;
-
-  /// The method this call sends.
-  final String method;
-
-  /// The ID of the request this call is waiting on, or `null` between
-  /// requests.
-  ///
-  /// [MCPBase.sendRequestKeepingProgress] sets it when it sends a request
-  /// that [bind] returned, and clears it once the response arrives.
-  /// [MCPBase.cancelRequest] reads it to know which ID to tell the peer about.
-  RequestId? _inFlight;
-
-  String? _reason;
-
-  /// Fails with a [RequestCancelledException] once this call is cancelled.
-  ///
-  /// The call races its work against this future, so it fails right away even
-  /// while it waits on something other than the peer, such as an input
-  /// handler or a retry delay.
-  final _cancellation = Completer<Never>();
-
-  OutgoingCall._(this._target, this.method) {
-    _cancellation.future.ignore();
-  }
-
-  /// Whether [MCPBase.cancelRequest] cancelled this call.
-  ///
-  /// Work between requests, such as answering several input requests in one
-  /// round, checks this to stop early.
-  bool get isCancelled => _cancellation.isCompleted;
-
-  /// The reason given to [MCPBase.cancelRequest], once it cancels this call.
-  String? get reason => _reason;
-
-  /// Returns a copy of [request] that belongs to this call.
-  ///
-  /// Send the copy, not [request]. [MCPBase.sendRequestKeepingProgress] looks
-  /// the copy up to find this call and records the ID it goes out under,
-  /// which is how [MCPBase.cancelRequest] reaches it.
-  ///
-  /// The lookup is by identity, and the caller's object does not belong to
-  /// just one call: the same object can be sent by several calls at once, and
-  /// a `const` map is shared by every caller that writes the same literal. The
-  /// copy gives each send its own identity.
-  Request bind(Request request) {
-    final copy = {...request as Map<String, Object?>};
-    _target._callsBySentRequest[copy] = this;
-    return copy as Request;
-  }
-
-  void _cancel(String? reason) {
-    _reason = reason;
-    _cancellation.completeError(RequestCancelledException(reason));
-  }
-}
-
-/// Whether [request] is a copy that [OutgoingCall.bind] returned.
-bool isTrackedRequest(MCPBase target, Request request) =>
-    target._callsBySentRequest[request as Map<String, Object?>] != null;
-
-/// Runs [send] as one call of [method] that [MCPBase.cancelRequest] with
-/// [request] can cancel.
-///
-/// [send] gets the [OutgoingCall] and must send every request through
-/// [OutgoingCall.bind]. The returned future fails with a
-/// [RequestCancelledException] as soon as the call is cancelled, even while
-/// [send] is still running.
-Future<T> trackOutgoingCall<T>(
-  MCPBase target,
-  String method,
-  Request request,
-  Future<T> Function(OutgoingCall call) send,
-) => target._trackCall(method, request, send);
 
 void completeRequestLocally(MCPBase target, RequestId requestId) {
   if (target._local.isClosed) return;
@@ -174,10 +83,6 @@ base class MCPBase {
   /// leaves, so this holds exactly the requests a cancellation may still refer
   /// to.
   final _inFlightRequests = <Object, _IncomingRequest>{};
-
-  final _callsByRequest = Expando<Set<OutgoingCall>>();
-
-  final _callsBySentRequest = Expando<OutgoingCall>();
 
   /// The active request ID for each progress token.
   final _requestsByProgressToken = <ProgressToken, Object>{};
@@ -365,16 +270,23 @@ base class MCPBase {
   ///
   /// Closes any progress streams for [request] once the response has been
   /// received.
+  ///
+  /// [cancellationToken] cancels the request, see [CancellationToken].
   Future<T> sendRequest<T extends Result?>(
     String methodName, [
     Request? request,
-  ]) async {
+    CancellationToken? cancellationToken,
+  ]) => runWithCancellation(cancellationToken, () async {
     try {
-      return await sendRequestKeepingProgress<T>(methodName, request: request);
+      return await sendRequestKeepingProgress<T>(
+        methodName,
+        request: request,
+        cancellationToken: cancellationToken,
+      );
     } finally {
       await closeProgress(request);
     }
-  }
+  });
 
   /// Sends [methodName] and hands back the JSON-RPC ID it goes out under.
   ///
@@ -420,10 +332,14 @@ base class MCPBase {
   /// hands it back with [closeProgress] once it stops sending.
   /// Throws a [StateError] after the handler's request is cancelled, since
   /// nothing it sends can reach the peer any more.
+  ///
+  /// When [cancellationToken] is cancelled while the request is in flight, the
+  /// peer is told and this throws a [RequestCancelledException].
   @protected
   Future<T> sendRequestKeepingProgress<T extends Result?>(
     String methodName, {
     Request? request,
+    CancellationToken? cancellationToken,
   }) async {
     final currentRequest = Zone.current[_currentRequestKey];
     if (currentRequest is _IncomingRequest && currentRequest.cancelled) {
@@ -431,54 +347,41 @@ base class MCPBase {
         'The request that started this operation was cancelled.',
       );
     }
-    if (request == null) {
-      return ((await _peer.sendRequest(methodName)) as Map?)
+    if (cancellationToken == null) {
+      return ((await _peer.sendRequest(methodName, request)) as Map?)
               ?.cast<String, Object?>()
           as T;
     }
-    final call = _callsBySentRequest[request as Map<String, Object?>];
-    final value =
-        call == null
-            ? await _trackCall(
-              methodName,
-              request,
-              (call) => _sendInCall(call, methodName, request),
-            )
-            : await _sendInCall(call, methodName, request);
-    return (value as Map?)?.cast<String, Object?>() as T;
-  }
-
-  /// Cancels every unfinished call sent with [request], the object passed to
-  /// the method that sent it.
-  ///
-  /// Each call fails with a [RequestCancelledException] and ignores a later
-  /// response. Does nothing for a request never sent or already finished.
-  /// Throws an [ArgumentError] for `initialize`, which must not be cancelled.
-  Future<void> cancelRequest(Request request, {String? reason}) async {
-    final calls =
-        _callsByRequest[request as Map<String, Object?>]?.toList() ?? const [];
-    if (calls.any((call) => call.method == InitializeRequest.methodName)) {
+    if (methodName == InitializeRequest.methodName) {
       throw ArgumentError.value(
-        InitializeRequest.methodName,
-        'request',
+        cancellationToken,
+        'cancellationToken',
         'An initialize request must not be cancelled.',
       );
     }
+    cancellationToken._throwIfCancelled();
 
-    final ids = <RequestId>[];
-    for (final call in calls.where((call) => !call.isCancelled)) {
-      call._cancel(reason);
-      final id = call._inFlight;
-      call._inFlight = null;
-      if (id == null) continue;
-      ids.add(id);
-      completeRequestLocally(this, id);
+    final sent = sendRequestWithId<T>(methodName, request: request);
+    cancellationToken._abortInFlight = () {
+      completeRequestLocally(this, sent.id);
+      sent.sent
+          .then((_) => sendCancellation(sent.id, cancellationToken.reason))
+          .ignore();
+    };
+    final T result;
+    try {
+      result = await sent.result;
+    } on Object {
+      cancellationToken._throwIfCancelled();
+      rethrow;
+    } finally {
+      cancellationToken._abortInFlight = null;
     }
-
-    await Future.wait([for (final id in ids) sendCancellation(id, reason)]);
+    cancellationToken._throwIfCancelled();
+    return result;
   }
 
-  /// Tells the peer that this side cancelled the request [id].
+  /// Tells the peer this side cancelled the request [id].
   @protected
   Future<void> sendCancellation(RequestId id, String? reason) async =>
       runOutsideRequest(
@@ -487,51 +390,6 @@ base class MCPBase {
           CancelledNotification(requestId: id, reason: reason),
         ),
       );
-
-  Future<T> _trackCall<T>(
-    String method,
-    Request request,
-    Future<T> Function(OutgoingCall) send,
-  ) async {
-    final call = OutgoingCall._(this, method);
-    final calls = _callsByRequest[request as Map<String, Object?>] ??= {};
-    calls.add(call);
-    try {
-      final result = send(call)..ignore();
-      return await Future.any([result, call._cancellation.future]);
-    } finally {
-      calls.remove(call);
-    }
-  }
-
-  Future<Object?> _sendInCall(
-    OutgoingCall call,
-    String methodName,
-    Request request,
-  ) async {
-    if (call.isCancelled) throw RequestCancelledException(call.reason);
-
-    final captured = _CapturedRequest();
-    _capturedRequest = captured;
-    final Future<Object?> response;
-    try {
-      response = _peer.sendRequest(methodName, request);
-    } finally {
-      _capturedRequest = null;
-    }
-    final id = call._inFlight = captured.id;
-    captured.forward?.call();
-
-    try {
-      final value = await response;
-      if (!call.isCancelled) return value;
-    } on Object {
-      if (!call.isCancelled) rethrow;
-    } finally {
-      if (call._inFlight == id) call._inFlight = null;
-    }
-    throw RequestCancelledException(call.reason);
-  }
 
   /// The peer may ping us at any time, and we should respond with an empty
   /// response.

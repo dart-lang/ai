@@ -1213,7 +1213,7 @@ void main() {
       );
 
       await expectLater(
-        harness.connection.listTools(ListToolsRequest()),
+        harness.connection.listTools(request: ListToolsRequest()),
         throwsA(isA<ArgumentError>()),
       );
     });

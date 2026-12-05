@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/server.dart';
-import 'package:dart_mcp/src/shared.dart';
+import 'package:dart_mcp/src/shared.dart' show RequestCancellation;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
@@ -14,14 +14,14 @@ void main() {
   group('a client', () {
     test('cancels a call with a notification and stops waiting', () async {
       final wire = _ClientWire();
-      final request = CallToolRequest(name: 'slow');
-      final result = wire.connection.callTool(request);
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'slow'),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
 
-      final cancelling = wire.connection.cancelRequest(
-        request,
-        reason: 'user said so',
-      );
+      token.cancel('user said so');
 
       await expectLater(
         result,
@@ -33,7 +33,8 @@ void main() {
           ),
         ),
       );
-      await cancelling;
+      await pumpEventQueue();
+      expect(token.isCancelled, isTrue);
       expect(wire.cancellations, [
         {'requestId': wire.requestIds.single, 'reason': 'user said so'},
       ]);
@@ -41,12 +42,14 @@ void main() {
 
     test('ignores a response that arrives after the cancellation', () async {
       final wire = _ClientWire();
-      final request = CallToolRequest(name: 'slow');
-      final result = wire.connection.callTool(request);
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'slow'),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
-      final cancelling = wire.connection.cancelRequest(request);
+      token.cancel();
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
 
       wire.respond(wire.requestIds.single, {'content': <Object?>[]});
       await pumpEventQueue();
@@ -60,133 +63,154 @@ void main() {
 
     test('fails the call when the response raced the cancellation', () async {
       final wire = _ClientWire();
-      final request = CallToolRequest(name: 'slow');
-      final result = wire.connection.callTool(request);
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'slow'),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
 
       wire.respond(wire.requestIds.single, {'content': <Object?>[]});
-      final cancelling = wire.connection.cancelRequest(request);
+      token.cancel();
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
     });
 
-    test('does nothing for a request never sent or already done', () async {
+    test('sends nothing for a token cancelled before the call', () async {
       final wire = _ClientWire();
-      await wire.connection.cancelRequest(CallToolRequest(name: 'unsent'));
+      final token = CancellationToken()..cancel('never mind');
 
-      final request = CallToolRequest(name: 'done');
-      final result = wire.connection.callTool(request);
-      await pumpEventQueue();
-      wire.respond(wire.requestIds.single, {'content': <Object?>[]});
-      await result;
-      await wire.connection.cancelRequest(request);
-
-      expect(wire.cancellations, isEmpty);
-      expect((await result).content, isEmpty);
-    });
-
-    test('can send a request again after cancelling it', () async {
-      final wire = _ClientWire();
-      final request = CallToolRequest(name: 'again');
-      final first = wire.connection.callTool(request);
-      await pumpEventQueue();
-      final cancelling = wire.connection.cancelRequest(request);
-      await expectLater(first, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
-
-      final second = wire.connection.callTool(request);
-      await pumpEventQueue();
-      wire.respond(wire.requestIds.last, {'content': <Object?>[]});
-
-      expect((await second).content, isEmpty);
-    });
-
-    test('cancels every call in flight with the same request', () async {
-      final wire = _ClientWire();
-      final request = CallToolRequest(name: 'twice');
-      final calls = [
-        for (var i = 0; i < 2; i++)
-          expectLater(
-            wire.connection.callTool(request),
-            throwsA(isA<RequestCancelledException>()),
+      await expectLater(
+        wire.connection.callTool(
+          CallToolRequest(name: 'slow'),
+          cancellationToken: token,
+        ),
+        throwsA(
+          isA<RequestCancelledException>().having(
+            (e) => e.reason,
+            'reason',
+            'never mind',
           ),
-      ];
-      await pumpEventQueue();
-
-      await wire.connection.cancelRequest(request);
-
-      await Future.wait(calls);
-      expect(
-        wire.cancellations.map((params) => params['requestId']),
-        unorderedEquals(wire.requestIds),
+        ),
       );
-    });
-
-    test('cancels a call sent with a constant request', () async {
-      final wire = _ClientWire(protocolVersion: ProtocolVersion.v2026_07_28);
-      final request = ListToolsRequest.fromMap(const {});
-      final result = wire.connection.listTools(request);
       await pumpEventQueue();
-
-      final cancelling = wire.connection.cancelRequest(request);
-
-      await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
-      expect(wire.requestIds, hasLength(1));
-      final next = wire.connection.listTools(request);
-      await pumpEventQueue();
-      wire.respond(wire.requestIds.last, {
-        'tools': <Object?>[],
-        'resultType': 'complete',
-        'ttlMs': 0,
-        'cacheScope': 'private',
-      });
-      expect((await next).tools, isEmpty);
-    });
-
-    test('refuses to cancel initialize', () async {
-      final wire = _ClientWire(protocolVersion: null);
-      final request = InitializeRequest(
-        protocolVersion: ProtocolVersion.v2025_11_25,
-        capabilities: ClientCapabilities(),
-        clientInfo: Implementation(name: 'client', version: '1'),
-      );
-      // ignore: deprecated_member_use_from_same_package
-      final result = wire.connection.initialize(request);
-      await pumpEventQueue();
-
-      expect(() => wire.connection.cancelRequest(request), throwsArgumentError);
-      wire.respond(wire.requestIds.single, {
-        'protocolVersion': '2025-11-25',
-        'capabilities': <String, Object?>{},
-        'serverInfo': {'name': 'server', 'version': '1'},
-      });
-      expect((await result).protocolVersion, ProtocolVersion.v2025_11_25);
+      expect(wire.requestIds, isEmpty);
       expect(wire.cancellations, isEmpty);
+    });
+
+    test('disposes the token once the call finishes', () async {
+      final wire = _ClientWire();
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'done'),
+        cancellationToken: token,
+      );
+      await pumpEventQueue();
+      wire.respond(wire.requestIds.single, {'content': <Object?>[]});
+      expect((await result).content, isEmpty);
+
+      token.cancel();
+      await pumpEventQueue();
+
+      expect(token.isCancelled, isFalse);
+      expect(wire.cancellations, isEmpty);
+    });
+
+    test('cancels once when cancelled twice', () async {
+      final wire = _ClientWire();
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'slow'),
+        cancellationToken: token,
+      );
+      await pumpEventQueue();
+
+      token
+        ..cancel('first')
+        ..cancel('second');
+
+      await expectLater(
+        result,
+        throwsA(
+          isA<RequestCancelledException>().having(
+            (e) => e.reason,
+            'reason',
+            'first',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(token.reason, 'first');
+      expect(wire.cancellations, hasLength(1));
+    });
+
+    test('rejects a token passed to a second request', () async {
+      final wire = _ClientWire();
+      final token = CancellationToken();
+      final first = wire.connection.callTool(
+        CallToolRequest(name: 'first'),
+        cancellationToken: token,
+      );
+      await pumpEventQueue();
+
+      await expectLater(
+        wire.connection.callTool(
+          CallToolRequest(name: 'second'),
+          cancellationToken: token,
+        ),
+        throwsStateError,
+      );
+      wire.respond(wire.requestIds.single, {'content': <Object?>[]});
+      await first;
+      await expectLater(
+        wire.connection.listTools(cancellationToken: token),
+        throwsStateError,
+      );
+      expect(wire.requestIds, hasLength(1));
+    });
+
+    test('refuses a token on initialize', () async {
+      final wire = _ClientWire(protocolVersion: null);
+
+      await expectLater(
+        wire.connection.sendRequest<InitializeResult>(
+          InitializeRequest.methodName,
+          InitializeRequest(
+            protocolVersion: ProtocolVersion.v2025_11_25,
+            capabilities: ClientCapabilities(),
+            clientInfo: Implementation(name: 'client', version: '1'),
+          ),
+          CancellationToken(),
+        ),
+        throwsArgumentError,
+      );
+      expect(wire.requestIds, isEmpty);
     });
 
     test('cancels a list call waiting on an identical one', () async {
       final wire = _ClientWire(protocolVersion: ProtocolVersion.v2026_07_28);
-      final first = wire.connection.listTools(ListToolsRequest());
+      final first = wire.connection.listTools(request: ListToolsRequest());
       await pumpEventQueue();
-      final request = ListToolsRequest();
-      final second = wire.connection.listTools(request);
+      final token = CancellationToken();
+      final second = wire.connection.listTools(
+        request: ListToolsRequest(),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
 
-      final cancelling = wire.connection.cancelRequest(request);
+      token.cancel();
 
       await expectLater(second, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
       wire.respond(wire.requestIds.single, {
         'tools': <Object?>[],
         'resultType': 'complete',
         'ttlMs': 0,
         'cacheScope': 'private',
       });
-      await first;
+      expect((await first).tools, isEmpty);
       await pumpEventQueue();
       expect(wire.requestIds, hasLength(1));
+      expect(wire.cancellations, isEmpty);
     });
 
     test('cancels through a channel that closes the request', () async {
@@ -195,65 +219,47 @@ void main() {
         protocolVersion: ProtocolVersion.v2026_07_28,
         wrap: (channel) => _CancellingChannel(channel, cancelled.add),
       );
-      final request = CallToolRequest(name: 'slow');
-      final result = wire.connection.callTool(request);
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'slow'),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
 
-      final cancelling = wire.connection.cancelRequest(request);
+      token.cancel();
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
+      await pumpEventQueue();
       expect(cancelled, [wire.requestIds.single]);
       expect(wire.cancellations, isEmpty);
     });
 
-    test('stops an input_required call between rounds', () async {
+    test('fails an input_required call while its handler runs', () async {
       final client = _GatedElicitationClient();
       final wire = _ClientWire(
         client: client,
         protocolVersion: ProtocolVersion.v2026_07_28,
       );
-      final request = CallToolRequest(name: 'asks');
-      final result = wire.connection.callTool(request);
-      await pumpEventQueue();
-      wire.respond(wire.requestIds.single, _inputRequired);
-      await client.asked.future;
-
-      final cancelling = wire.connection.cancelRequest(request);
-      client.answer.complete();
-
-      await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
-      expect(wire.requestIds, hasLength(1));
-      expect(wire.cancellations, isEmpty);
-    });
-
-    test('skips the rest of an input_required round once cancelled', () async {
-      final client = _GatedElicitationClient();
-      final wire = _ClientWire(
-        client: client,
-        protocolVersion: ProtocolVersion.v2026_07_28,
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'asks'),
+        cancellationToken: token,
       );
-      final request = CallToolRequest(name: 'asks');
-      final result = wire.connection.callTool(request);
       await pumpEventQueue();
       wire.respond(wire.requestIds.single, {
         'resultType': 'input_required',
-        'inputRequests': {
-          'first': (_inputRequired['inputRequests'] as Map)['answer'],
-          'second': (_inputRequired['inputRequests'] as Map)['answer'],
-        },
+        'inputRequests': {'first': _elicitation, 'second': _elicitation},
       });
       await client.asked.future;
 
-      final cancelling = wire.connection.cancelRequest(request);
-      client.answer.complete();
+      token.cancel();
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
+      client.answer.complete();
       await pumpEventQueue();
       expect(client.elicitations, 1);
       expect(wire.requestIds, hasLength(1));
+      expect(wire.cancellations, isEmpty);
     });
 
     test('cancels the retry an input_required call sent', () async {
@@ -262,17 +268,23 @@ void main() {
         client: client,
         protocolVersion: ProtocolVersion.v2026_07_28,
       );
-      final request = CallToolRequest(name: 'asks');
-      final result = wire.connection.callTool(request);
+      final token = CancellationToken();
+      final result = wire.connection.callTool(
+        CallToolRequest(name: 'asks'),
+        cancellationToken: token,
+      );
       await pumpEventQueue();
-      wire.respond(wire.requestIds.single, _inputRequired);
+      wire.respond(wire.requestIds.single, {
+        'resultType': 'input_required',
+        'inputRequests': {'answer': _elicitation},
+      });
       await pumpEventQueue();
       expect(wire.requestIds, hasLength(2));
 
-      final cancelling = wire.connection.cancelRequest(request);
+      token.cancel();
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
+      await pumpEventQueue();
       expect(wire.cancellations, [
         {'requestId': wire.requestIds.last},
       ]);
@@ -280,57 +292,40 @@ void main() {
   });
 
   group('a server', () {
-    test('cancels its request with a notification before 2026-07-28', () async {
-      final wire = await _ServerWire.start(ProtocolVersion.v2025_11_25);
-      final request = PingRequest();
+    test('cancels its request with a notification', () async {
+      final wire = await _ServerWire.start();
+      final token = CancellationToken();
       final result = wire.server.sendRequest<EmptyResult>(
         PingRequest.methodName,
-        request,
+        PingRequest(),
+        token,
       );
+      await pumpEventQueue();
 
-      final cancelling = wire.server.cancelRequest(request, reason: 'too slow');
+      token.cancel('too slow');
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
       await pumpEventQueue();
       expect(wire.cancellations, [
         {'requestId': wire.requestIds.single, 'reason': 'too slow'},
       ]);
     });
 
-    test(
-      'fails the call when an error response raced the cancellation',
-      () async {
-        final wire = await _ServerWire.start(ProtocolVersion.v2025_11_25);
-        final request = PingRequest();
-        final result = expectLater(
-          wire.server.sendRequest<EmptyResult>(PingRequest.methodName, request),
-          throwsA(isA<RequestCancelledException>()),
-        );
-        await pumpEventQueue();
-
-        wire.toPeer.add({
-          'jsonrpc': '2.0',
-          'id': wire.requestIds.single,
-          'error': {'code': -32603, 'message': 'failed'},
-        });
-        await wire.server.cancelRequest(request);
-
-        await result;
-      },
-    );
-
     test('notifies from a handler whose own request was cancelled', () async {
-      final wire = await _ServerWire.start(ProtocolVersion.v2025_11_25);
-      final ping = PingRequest();
+      final wire = await _ServerWire.start();
       final cancelled = Completer<void>();
       wire.server.registerRequestHandler('test/slow', (Request? _) async {
+        final token = CancellationToken();
         final pong = expectLater(
-          wire.server.sendRequest<EmptyResult>(PingRequest.methodName, ping),
+          wire.server.sendRequest<EmptyResult>(
+            PingRequest.methodName,
+            PingRequest(),
+            token,
+          ),
           throwsA(isA<RequestCancelledException>()),
         );
         await cancelled.future;
-        await wire.server.cancelRequest(ping);
+        token.cancel();
         await pong;
         return EmptyResult();
       });
@@ -350,36 +345,15 @@ void main() {
         {'requestId': wire.requestIds.single},
       ]);
     });
-
-    test('sends no notification on 2026-07-28', () async {
-      final wire = await _ServerWire.start(ProtocolVersion.v2026_07_28);
-      final request = PingRequest();
-      final result = wire.server.sendRequest<EmptyResult>(
-        PingRequest.methodName,
-        request,
-      );
-
-      final cancelling = wire.server.cancelRequest(request);
-
-      await expectLater(result, throwsA(isA<RequestCancelledException>()));
-      await cancelling;
-      expect(wire.requestIds, hasLength(1));
-      expect(wire.cancellations, isEmpty);
-    });
   });
 }
 
-final _inputRequired = {
-  'resultType': 'input_required',
-  'inputRequests': {
-    'answer': {
-      'method': ElicitRequest.methodName,
-      'params': ElicitRequest.form(
-        message: 'Which one?',
-        requestedSchema: ObjectSchema(),
-      ),
-    },
-  },
+final _elicitation = {
+  'method': ElicitRequest.methodName,
+  'params': ElicitRequest.form(
+    message: 'Which one?',
+    requestedSchema: ObjectSchema(),
+  ),
 };
 
 mixin _Frames {
@@ -432,13 +406,13 @@ final class _ClientWire with _Frames {
 final class _ServerWire with _Frames {
   late final _Server server;
 
-  static Future<_ServerWire> start(ProtocolVersion protocolVersion) async {
+  static Future<_ServerWire> start() async {
     final wire = _ServerWire();
     wire.server = _Server(wire.channel);
     addTearDown(wire.server.shutdown);
     await wire.server.initialize(
       MCPServerInitialization(
-        protocolVersion: protocolVersion,
+        protocolVersion: ProtocolVersion.v2025_11_25,
         clientCapabilities: ClientCapabilities(),
       ),
     );

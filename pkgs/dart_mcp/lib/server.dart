@@ -5,4 +5,4 @@
 export 'src/api/api.dart';
 export 'src/server/server.dart';
 export 'src/shared.dart'
-    show MCPServerInitialization, RequestCancelledException;
+    show CancellationToken, MCPServerInitialization, RequestCancelledException;

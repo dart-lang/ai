@@ -31,7 +31,7 @@ void main() {
     );
 
     expect(
-      environment.serverConnection.listTools(ListToolsRequest()),
+      environment.serverConnection.listTools(request: ListToolsRequest()),
       throwsA(
         isA<RpcException>().having((e) => e.code, 'code', METHOD_NOT_FOUND),
       ),

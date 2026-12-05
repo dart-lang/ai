@@ -1,10 +1,13 @@
 ## 0.6.0-wip
 
-- Add `MCPBase.cancelRequest` to cancel an outgoing request by the request
-  object it was sent with. The call fails with a `RequestCancelledException`
-  and a later response is ignored. The peer gets `notifications/cancelled`,
-  or on 2026-07-28 Streamable HTTP the response stream closes. A server on
-  2026-07-28 sends nothing, and `initialize` cannot be cancelled.
+- Add `CancellationToken` to cancel an outgoing request. Pass one to a request
+  method such as `callTool` and call `cancel`. The call fails with a
+  `RequestCancelledException` and the peer gets `notifications/cancelled`, or
+  on 2026-07-28 Streamable HTTP the response stream closes. A token belongs to
+  one request and is disposed once it finishes.
+- **Breaking**: The request of `listTools`, `listResources`,
+  `listResourceTemplates` and `listPrompts` is now the named `request`
+  parameter, next to `cancellationToken`.
 - **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
   `structuredContent` on `CallToolResult` and `ToolResultContent` from
   `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in
