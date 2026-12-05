@@ -907,7 +907,8 @@ void _warnAboutConflicts(
     final sources = collision.candidates.map((c) => c.sourceUri).join(' and ');
     logger.warning(
       'Warning: Skill $skillName comes from $sources and was left as it is. '
-      'Run `get` in a terminal to choose a copy.',
+      'Run `get` in a terminal to choose a copy, or rerun with '
+      '`--skill $skillName` and either `--package <pkg>` or `--git <repo>`.',
     );
   }
 }
