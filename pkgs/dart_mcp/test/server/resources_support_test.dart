@@ -260,6 +260,30 @@ void main() {
     );
   });
 
+  test('subscribing to an unknown resource reports invalid params', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithResources.new,
+    );
+    await environment.initializeServer();
+
+    await expectLater(
+      environment.serverConnection.subscribeResource(
+        SubscribeRequest(uri: 'file:///NoSuchResource.txt'),
+      ),
+      throwsA(
+        isA<RpcException>()
+            .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+            .having((e) => e.message, 'message', 'Resource not found')
+            .having(
+              (e) => (e.data as Map)['uri'],
+              'data.uri',
+              'file:///NoSuchResource.txt',
+            ),
+      ),
+    );
+  });
+
   test('a resource handler can answer with an input-required result', () async {
     final environment = TestEnvironment(
       TestMCPClient(),

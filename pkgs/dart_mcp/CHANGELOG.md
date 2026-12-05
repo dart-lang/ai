@@ -20,6 +20,11 @@
   one gets no response.
 - **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
   named argument.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
 - Stop `RootsTrackingSupport` from sending `roots/list` on 2026-07-28, which
   removed it. `roots` resolves to an empty list there without logging an
   error, and `rootsListChanged` stays `null` since the notification is gone
