@@ -231,6 +231,8 @@ void main() {
         expect(warnings(), hasLength(1));
         expect(installedContent(), 'git content');
         expect(await recordedCopies(), {repoUrl: true});
+        final manifest = await SkillManifest.loadOrEmptyFromRoot(projectPath);
+        expect(manifest.sourceUrisForAgent('generic').keys, [repoUrl]);
       },
     );
 

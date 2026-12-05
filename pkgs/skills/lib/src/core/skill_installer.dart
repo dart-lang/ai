@@ -172,11 +172,14 @@ class SkillInstaller {
 
       _logOrphanedSkills(skippedSkills, adapter, rootPath);
 
-      updatedManifest = updatedManifest.withSourceUri(
-        agent.cliName,
-        sourceUri,
-        SkillsEntry(skills: result.updatedSkillEntries),
-      );
+      // A new source whose skills are all held gets no entry.
+      if (existingEntry != null || result.updatedSkillEntries.isNotEmpty) {
+        updatedManifest = updatedManifest.withSourceUri(
+          agent.cliName,
+          sourceUri,
+          SkillsEntry(skills: result.updatedSkillEntries),
+        );
+      }
     }
 
     updatedManifest = await _cleanupMissingPackages(
