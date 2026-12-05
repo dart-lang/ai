@@ -170,6 +170,22 @@ void main() {
       expect(await recordedCopies(), {repoUrl: true, _package: false});
     });
 
+    test('when interactive get is answered with the git repo and every source '
+        'with changes is unticked then the package copy is skipped', () async {
+      await d.dir('pkg_a', [
+        d.dir('skills', [
+          d.dir('pkg_a-other', [_skillFile('pkg_a-other', 'other content')]),
+        ]),
+      ]).create();
+      dialogs.singleSelectResults.add(1);
+      dialogs.multiSelectResults.add({});
+
+      await run(['get'], interactive: true);
+
+      expect(dialogs.allMultiSelectOptions.single, [_package]);
+      expect(await recordedCopies(), {repoUrl: true, _package: false});
+    });
+
     test('when the question is cancelled then nothing changes', () async {
       dialogs.singleSelectResults.add(null);
 

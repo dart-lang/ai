@@ -245,12 +245,6 @@ Future<bool> getSkills({
   final sourceIdsWithDiff = skillStatesResult.sourceIdsWithDiff;
 
   if (userChoosesInDialogs) {
-    final choiceIsTheOnlyChange =
-        chosenSkills.isNotEmpty && sourceIdsWithDiff.isEmpty;
-    if (choiceIsTheOnlyChange) {
-      manifest = withInstalledChoices(manifest, chosenSkills);
-      await manifest.save(manifestFile(rootPath));
-    }
     final continueInstall = await _promptForSourcesWithDiffs(
       sourceIdsWithDiff: sourceIdsWithDiff,
       skillsBySource: skillsBySource,
@@ -262,6 +256,13 @@ Future<bool> getSkills({
     );
     if (!continueInstall) {
       return false;
+    }
+    // The prompt drops the sources that the user unticked.
+    final choiceIsTheOnlyChange =
+        chosenSkills.isNotEmpty && sourceIdsWithDiff.isEmpty;
+    if (choiceIsTheOnlyChange) {
+      manifest = withInstalledChoices(manifest, chosenSkills);
+      await manifest.save(manifestFile(rootPath));
     }
   }
 
