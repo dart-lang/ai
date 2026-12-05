@@ -255,6 +255,17 @@ void main() {
         skill.name,
     ];
 
+    Future<SkillRemoveResult> remove({
+      Set<String> sourceUris = const {},
+      Set<String> skillNames = const {},
+    }) => SkillInstaller(null).removeSkillsForAgent(
+      agent: Agent.generic,
+      rootPath: d.path('project'),
+      manifest: manifest,
+      sourceUris: sourceUris,
+      skillNames: skillNames,
+    );
+
     test('when only the git repo is updated and it stops shipping it then the '
         'directory stays', () async {
       final newManifest = await install([entrySkill], sourceUris: {gitUrl});
@@ -289,5 +300,59 @@ void main() {
       final skillPath = d.path('project/.agents/skills/pkg_a-skill');
       expect(Directory(skillPath).existsSync(), isFalse);
     });
+
+    test('when the package is removed then the directory stays', () async {
+      final result = await remove(sourceUris: {'package:pkg_a'});
+
+      expect(installedContent(), 'git content');
+      expect(result.removed, isEmpty);
+      expect(result.manifest.sourceUrisForAgent('generic').keys, [gitUrl]);
+    });
+
+    test('when the skill is removed from both sources then the directory is '
+        'removed once', () async {
+      final result = await remove(skillNames: {'pkg_a-skill'});
+
+      final skillPath = d.path('project/.agents/skills/pkg_a-skill');
+      expect(Directory(skillPath).existsSync(), isFalse);
+      expect(result.removedCount, 1);
+      expect(skillNames(result.manifest, gitUrl), ['pkg_a']);
+    });
+  });
+
+  test('Given a directory with the name of a skipped skill when its package '
+      'is removed then the directory stays', () async {
+    await d.dir('project', [
+      d.dir('.agents', [
+        d.dir('skills', [
+          d.dir('pkg_a-skill', [d.file('SKILL.md', 'own content')]),
+        ]),
+      ]),
+    ]).create();
+    final manifest = const SkillManifest().withSourceUri(
+      'generic',
+      'package:pkg_a',
+      SkillsEntry(
+        skills: [
+          InstalledSkillEntry(
+            name: 'pkg_a-skill',
+            installedAt: DateTime.utc(2026),
+            isInstalled: false,
+          ),
+        ],
+      ),
+    );
+
+    final result = await SkillInstaller(null).removeSkillsForAgent(
+      agent: Agent.generic,
+      rootPath: d.path('project'),
+      manifest: manifest,
+      sourceUris: {'package:pkg_a'},
+    );
+
+    final skillPath = d.path('project/.agents/skills/pkg_a-skill');
+    expect(Directory(skillPath).existsSync(), isTrue);
+    expect(result.removed, isEmpty);
+    expect(result.manifest.isEmpty, isTrue);
   });
 }

@@ -458,6 +458,9 @@ class SkillInstaller {
   ///
   /// If [sourceUris] is not empty, only those sources skills are removed.
   /// If [skillNames] is not empty, only those specific skills are removed.
+  ///
+  /// A skill's directory is deleted only if its source has the skill installed
+  /// and no other source has a skill with the same name installed there.
   Future<SkillRemoveResult> removeSkillsForAgent({
     required Agent agent,
     required String rootPath,
@@ -476,9 +479,19 @@ class SkillInstaller {
         continue;
       }
 
+      // Read from the manifest as updated so far: once the other sources of a
+      // skill are removed, the last one deletes its directory.
+      final sharedSkills = _skillsInstalledByOtherSources(
+        manifest: manifest,
+        agent: agent,
+        sourceUri: sourceUri,
+      );
+      bool ownsDirectory(InstalledSkillEntry skill) =>
+          skill.isInstalled && !sharedSkills.contains(skill.name);
+
       if (skillNames.isEmpty) {
         manifest = manifest.withoutSourceUri(agent.cliName, sourceUri);
-        for (final skill in skills) {
+        for (final skill in skills.where(ownsDirectory)) {
           await adapter.removeSkill(skill.name);
           removed.add(
             RemovedSkillInfo(agentName: agent.cliName, skillName: skill.name),
@@ -493,7 +506,7 @@ class SkillInstaller {
             .toList();
 
         if (skillsToRemove.isNotEmpty) {
-          for (final skill in skillsToRemove) {
+          for (final skill in skillsToRemove.where(ownsDirectory)) {
             await adapter.removeSkill(skill.name);
             removed.add(
               RemovedSkillInfo(agentName: agent.cliName, skillName: skill.name),
