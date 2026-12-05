@@ -11,4 +11,22 @@
   real transcripts for them.
 - Add the `manual-evals-token-usage` skill, which reports the recorded token
   usage of a conversation and its subagents, and the `measureTokenUsage`,
-  `formatTokenReport`, and `loadConversationTreeFromArgs` APIs behind it.
+  `formatTokenReport`, and `runConversationCommand` APIs behind it.
+- Add the `manual-evals-trajectory` skill, which summarizes what a
+  conversation and its subagents did, turn by turn, and the
+  `summarizeTrajectory` and `formatTrajectoryReport` APIs behind it.
+- `checkTranscriptFormat` also reports signs that tools, their arguments, or
+  the text of their results have been renamed, which reports on tool calls
+  rely on.
+- Add `pairToolCalls` and `PairedToolCall`, which match each tool call to its
+  result, to the error message for a call that couldn't be run, or to nothing
+  if the call wasn't answered.
+- Add `TranscriptStep.userRequest` and `TranscriptStep.triggeredItems`, which
+  read a user input's request and the items it explicitly triggered, and
+  `StepStatus.unrecorded`.
+- Add `analyzeCode` and `parseAnalyzerOutput`, which run the Dart analyzer on a
+  directory and read the problems it reports. This is groundwork for a code
+  quality skill.
+- Add `CodeAnalysis.grade`, which grades analyzed code from A+ to F, and
+  `CodeAnalysis.countsByCode` and `countsByPath`, which count its diagnostics
+  by code and by file.

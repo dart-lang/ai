@@ -25,6 +25,18 @@
   one gets no response.
 - **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
   named argument.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
+- Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
+  as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
+  one exact `multipleOf` check that compares the decimal values of both
+  numbers, so `int` and `double` agree on the VM and the web, and large values
+  such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
 
 ## 0.6.0-beta.0
 
