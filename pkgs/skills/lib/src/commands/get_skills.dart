@@ -21,6 +21,7 @@ import 'package:skills/src/core/git_sync.dart';
 import 'package:skills/src/core/git_repos.dart';
 import 'package:skills/src/core/skill_installer.dart';
 import 'package:skills/src/core/skill_scanner.dart';
+import 'package:skills/src/core/terminal_text.dart';
 import 'package:skills/src/core/workspace_resolver.dart';
 import 'package:skills/src/agent/agent.dart';
 import 'package:skills/src/core/dialog_support.dart';
@@ -797,7 +798,9 @@ Future<_PromptResult> _promptForSkillsToInstall({
       options.add(
         SelectOption(
           dialogOptions[i].label,
-          description: dialogOptions[i].skill.description,
+          description: stripTerminalControls(
+            dialogOptions[i].skill.description,
+          ),
         ),
       );
       if (dialogOptions[i].isSelected) {
