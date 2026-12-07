@@ -42,4 +42,29 @@ void main() {
       expect(stripTerminalControls('a\r\nb\rc\td\x07\x00e'), 'a\nb\nc de');
     });
   });
+
+  group('toPrintableAscii', () {
+    test('leaves printable ASCII and SGR sequences alone', () {
+      expect(
+        toPrintableAscii('plain \x1b[1mbold\x1b[22m \x1b[0m'),
+        'plain \x1b[1mbold\x1b[22m \x1b[0m',
+      );
+    });
+
+    test('replaces common punctuation with ASCII equivalents', () {
+      expect(
+        toPrintableAscii('“a” ‘b’ c–d e—f g… •\u00a0h'),
+        '"a" \'b\' c-d e--f g... * h',
+      );
+    });
+
+    test('replaces other non-ASCII characters with ?', () {
+      expect(toPrintableAscii('café 🎉'), 'caf? ?');
+    });
+
+    test('handles newlines, tabs, and other control characters', () {
+      expect(toPrintableAscii('a\r\nb\nc\td\x07\x1b[2Je'), 'a b c d[2Je');
+      expect(toPrintableAscii('a\r\nb\rc', keepNewlines: true), 'a\nb\nc');
+    });
+  });
 }

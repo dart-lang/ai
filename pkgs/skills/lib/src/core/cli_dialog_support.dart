@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:cli_util/cli_components.dart' as cli;
 import 'package:io/io.dart';
 import 'dialog_support.dart';
+import 'terminal_text.dart';
 
 /// Implementation of [EnhancedDialogSupport] using `package:cli_util` for
 /// basic CLI integrations.
@@ -74,7 +75,15 @@ class CliUtilDialogSupport implements EnhancedDialogSupport {
   }
 }
 
+/// Converts [options] to `cli_util` options, which only support printable
+/// ASCII, newlines in descriptions, and ANSI SGR styling.
 List<cli.SelectOption> _toCliOptions(List<SelectOption> options) => [
   for (final o in options)
-    cli.SelectOption(o.label, description: o.description),
+    cli.SelectOption(
+      toPrintableAscii(o.label),
+      description: switch (o.description) {
+        final description? => toPrintableAscii(description, keepNewlines: true),
+        null => null,
+      },
+    ),
 ];
