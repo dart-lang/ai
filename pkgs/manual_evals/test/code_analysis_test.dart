@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
 import 'analyzer_output.dart';
+import 'diagnostics.dart';
 
 void main() {
   /// The analyzed directory: an absolute path in the platform's style.
@@ -28,7 +29,7 @@ void main() {
             DiagnosticSeverity.info,
             DiagnosticSeverity.info,
           ])
-            _diagnostic(severity),
+            problem(severity),
         ],
       );
 
@@ -52,7 +53,7 @@ void main() {
       test('grades code with $why ${grade.label}', () {
         final analysis = CodeAnalysis(
           directory: directory,
-          diagnostics: severities.map(_diagnostic),
+          diagnostics: severities.map(problem),
         );
 
         expect(analysis.grade, grade);
@@ -64,7 +65,7 @@ void main() {
         directory: directory,
         diagnostics: [
           for (final code in ['unused_import', 'dead_code', 'todo', 'todo'])
-            _diagnostic(info, code: code),
+            problem(info, code: code),
         ],
       );
 
@@ -80,7 +81,7 @@ void main() {
         directory: directory,
         diagnostics: [
           for (final path in ['b.dart', 'a.dart', 'c.dart', 'c.dart'])
-            _diagnostic(info, path: path),
+            problem(info, path: path),
         ],
       );
 
@@ -334,17 +335,3 @@ void main() {
     });
   });
 }
-
-/// A diagnostic with [severity] and [code], in the file at [path].
-Diagnostic _diagnostic(
-  DiagnosticSeverity severity, {
-  String code = 'some_code',
-  String path = 'a.dart',
-}) => Diagnostic(
-  severity: severity,
-  code: code,
-  path: path,
-  line: 1,
-  column: 1,
-  message: 'A problem.',
-);

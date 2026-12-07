@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 /// How serious a [Diagnostic] is.
+///
+/// The severities are in order, with the most serious first.
 enum DiagnosticSeverity {
   /// The code is invalid, for example because it doesn't compile.
   error,

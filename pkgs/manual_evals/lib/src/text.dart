@@ -67,6 +67,19 @@ String markdownTable(
 String _escapeCell(String text) =>
     oneLine(text).replaceAll(r'\', r'\\').replaceAll('|', r'\|');
 
+/// Returns [text] with Markdown's inline formatting escaped, so that it's
+/// shown as written within a line of a paragraph or a list item.
+///
+/// This isn't for the start of a line, where Markdown reads more characters
+/// as formatting, or for a [markdownTable] cell, which is escaped again.
+String escapeMarkdown(String text) =>
+    text.replaceAllMapped(_inlineFormattingPattern, (match) => '\\${match[0]}');
+
+/// Matches a character that can start or end Markdown formatting within a
+/// line: an escape, code, emphasis, strikethrough, a link, an HTML tag, or a
+/// character reference.
+final _inlineFormattingPattern = RegExp(r'[\\`*_~\[\]<&]');
+
 /// Returns [text], which must not be empty, as a Markdown code span.
 ///
 /// The span is fenced with more backticks than any run of backticks in
