@@ -70,6 +70,37 @@ metadata:
     });
   });
 
+  group('Given a description', () {
+    String? description(String yaml) => SkillFrontmatter.fromSkillContent(
+      '---\nname: my_package-skill\n$yaml---\n',
+    ).description;
+
+    test('when it is absent then it is null', () {
+      expect(description(''), isNull);
+    });
+
+    test('when it is a string then it is trimmed', () {
+      expect(description('description: "  Does things.  "\n'), 'Does things.');
+    });
+
+    test('when it is a block scalar then its line breaks are kept', () {
+      expect(
+        description('description: |\n  Line 1.\n  Line 2.\n'),
+        'Line 1.\nLine 2.',
+      );
+    });
+
+    test('when it is empty or whitespace then it is null', () {
+      expect(description('description: ""\n'), isNull);
+      expect(description('description: "   "\n'), isNull);
+    });
+
+    test('when it is not a string then parsing throws', () {
+      expect(() => description('description: 42\n'), throwsFormatException);
+      expect(() => description('description: [a, b]\n'), throwsFormatException);
+    });
+  });
+
   group('Given metadata.install-from', () {
     Set<InstallSource> installFrom(String metadata) =>
         SkillFrontmatter.fromSkillContent(

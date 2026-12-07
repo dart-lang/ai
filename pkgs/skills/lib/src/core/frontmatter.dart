@@ -49,8 +49,15 @@ class SkillFrontmatter {
     }
 
     final description = switch (mapContent['description']) {
-      final String d when d.trim().isNotEmpty => d.trim(),
-      _ => null,
+      null => null,
+      final String d => switch (d.trim()) {
+        '' => null,
+        final trimmed => trimmed,
+      },
+      _ => throw FormatException(
+        'Expected a String description property',
+        mapContent,
+      ),
     };
 
     final YamlMap? metadata;
