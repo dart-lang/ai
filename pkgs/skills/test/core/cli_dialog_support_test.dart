@@ -9,8 +9,7 @@ import 'package:test/test.dart';
 
 void main() {
   group('CliUtilDialogSupport', () {
-    // Without a terminal attached, the dialogs return null after validating
-    // their options, which is enough to check that the options are accepted.
+    // Without a terminal, dialogs validate options and return null.
     test('accepts non-ASCII labels and descriptions', () async {
       final dialogSupport = CliUtilDialogSupport(
         SharedStdIn(const Stream.empty()),

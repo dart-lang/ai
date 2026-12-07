@@ -2,9 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-/// Matches terminal escape sequences: CSI (e.g. `\x1b[2J`), OSC (e.g.
-/// hyperlinks, terminated by BEL or ST), DCS/SOS/PM/APC strings, other
-/// two-byte ESC sequences, and their 8-bit C1 forms.
+/// Matches terminal escape sequences (CSI, OSC, DCS/SOS/PM/APC, two-byte ESC,
+/// and 8-bit C1 forms).
 final _escapeSequence = RegExp(
   r'\x1b\[[0-?]*[ -/]*[@-~]'
   r'|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?'
@@ -18,12 +17,11 @@ final _escapeSequence = RegExp(
 /// Matches control characters other than `\n`.
 final _controlCharacter = RegExp(r'[\x00-\x09\x0b-\x1f\x7f-\x9f]');
 
-/// Removes terminal escape sequences and control characters from untrusted
-/// [text], so printing it can't restyle, move, or otherwise take over the
-/// terminal.
+/// Strips terminal escape sequences and control characters from untrusted
+/// [text].
 ///
-/// Line breaks are normalized to `\n` and tabs become spaces. Returns `null`
-/// if [text] is `null` or nothing visible is left.
+/// Normalizes line breaks to `\n` and tabs to spaces. Returns `null` if [text]
+/// is `null` or empty after stripping.
 String? stripTerminalControls(String? text) {
   if (text == null) return null;
   final stripped = text
@@ -51,12 +49,11 @@ const _asciiReplacements = {
   0x2026: '...', // Ellipsis.
 };
 
-/// Converts [text] to printable ASCII, keeping ANSI SGR styling sequences.
+/// Converts [text] to printable ASCII while preserving ANSI SGR styling.
 ///
-/// Common punctuation such as curly quotes and dashes is replaced with ASCII
-/// equivalents, and any other non-ASCII character becomes `?`. Tabs become
-/// spaces, and newlines are kept only if [keepNewlines] is true (otherwise
-/// they become spaces). Other control characters are dropped.
+/// Replaces common Unicode punctuation with ASCII equivalents, other non-ASCII
+/// characters with `?`, and tabs (and newlines unless [keepNewlines] is true)
+/// with spaces. Drops other control characters.
 String toPrintableAscii(String text, {bool keepNewlines = false}) =>
     text.splitMapJoin(
       _sgrSequence,
