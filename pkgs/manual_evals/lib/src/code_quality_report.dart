@@ -14,9 +14,10 @@ const _defaultMaxListedProblems = 20;
 
 /// Returns a Markdown report of the quality of the code in [analysis].
 ///
-/// The report has the code's grade and the number of problems with each
-/// severity. If there are problems, it then lists the most frequent ones, the
-/// files with the most, and the problems themselves, the most serious first.
+/// The report starts with the code's grade. For code without problems, it
+/// then only says that there are none. Otherwise it has the number of
+/// problems with each severity, and lists the most frequent ones, the files
+/// with the most, and the problems themselves, the most serious first.
 ///
 /// Long lists are cut short, and say how much was left out. At most
 /// [maxRankedItems] codes and as many files are listed, and at most
@@ -27,25 +28,29 @@ String formatCodeQualityReport(
   int maxListedProblems = _defaultMaxListedProblems,
 }) {
   assert(maxRankedItems >= 0 && maxListedProblems >= 0);
-  final mostSeriousFirst = [...analysis.diagnostics]
-    ..sort(_bySeverityThenLocation);
+  final directory = codeSpan(analysis.directory);
   final lines = [
     '# Code quality',
     '',
     'Grade: **${analysis.grade.label}**',
     '',
-    'Problems that the Dart analyzer reported in '
-        '${codeSpan(analysis.directory)}:',
-    '',
-    markdownTable(
-      ['Severity', 'Problems'],
-      [
-        for (final severity in DiagnosticSeverity.values)
-          [_rowLabel(severity), formatNumber(analysis.count(severity))],
-        ['**Total**', formatNumber(analysis.diagnostics.length)],
-      ],
-    ).trimRight(),
-    if (mostSeriousFirst.isNotEmpty) ...[
+  ];
+  if (analysis.diagnostics.isEmpty) {
+    lines.add('The Dart analyzer reported no problems in $directory.');
+  } else {
+    final mostSeriousFirst = [...analysis.diagnostics]
+      ..sort(_bySeverityThenLocation);
+    lines.addAll([
+      'Problems that the Dart analyzer reported in $directory:',
+      '',
+      markdownTable(
+        ['Severity', 'Problems'],
+        [
+          for (final severity in DiagnosticSeverity.values)
+            [_rowLabel(severity), formatNumber(analysis.count(severity))],
+          ['**Total**', formatNumber(analysis.diagnostics.length)],
+        ],
+      ).trimRight(),
       ..._listSection('Most frequent problems', [
         ...analysis.countsByCode.entries.map(_formatCount),
       ], limit: maxRankedItems),
@@ -55,8 +60,8 @@ String formatCodeQualityReport(
       ..._listSection('Problems', [
         ...mostSeriousFirst.map(_formatDiagnostic),
       ], limit: maxListedProblems),
-    ],
-  ];
+    ]);
+  }
   return '${lines.join('\n')}\n';
 }
 

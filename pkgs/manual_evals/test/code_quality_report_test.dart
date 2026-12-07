@@ -72,20 +72,13 @@ Problems that the Dart analyzer reported in `/work/project`:
 ''');
   });
 
-  test('reports code without problems', () {
+  test('reports code without problems in a line', () {
     expect(report([]), '''
 # Code quality
 
 Grade: **A+**
 
-Problems that the Dart analyzer reported in `/work/project`:
-
-| Severity | Problems |
-| :-- | --: |
-| Errors | 0 |
-| Warnings | 0 |
-| Infos | 0 |
-| **Total** | 0 |
+The Dart analyzer reported no problems in `/work/project`.
 ''');
   });
 
