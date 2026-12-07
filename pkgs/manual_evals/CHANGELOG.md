@@ -32,3 +32,7 @@
   by code and by file.
 - Add `formatCodeQualityReport`, which reports the grade of analyzed code and
   the problems in it as Markdown.
+- Fix the trajectory and token usage reports: a turn now has the same number
+  in both, the trajectory report says "Last message" for text the model may
+  have written before calling tools (`TurnSummary.reply` is now
+  `lastMessage`), and it says that canceled calls "didn't finish".
