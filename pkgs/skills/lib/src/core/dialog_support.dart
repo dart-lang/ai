@@ -41,7 +41,7 @@ final class SelectOption {
 
   /// Optional details about this option (e.g. shown on hover).
   ///
-  /// May contain newlines and ANSI styling.
+  /// May contain newlines and ANSI SGR styling sequences (e.g. `\x1b[1m`).
   final String? description;
 
   const SelectOption(this.label, {this.description});
@@ -66,19 +66,6 @@ abstract interface class EnhancedDialogSupport extends DialogSupport {
 /// Helpers to show [SelectOption] dialogs on any [DialogSupport], falling back
 /// to plain labels when [EnhancedDialogSupport] is not implemented.
 extension SelectOptionDialogs on DialogSupport {
-  /// Uses [EnhancedDialogSupport.showEnhancedSingleSelectDialog] when
-  /// supported, falling back to [showSingleSelectDialog].
-  Future<int?> showSingleSelectOptionsDialog(
-    List<SelectOption> options, {
-    String? title,
-  }) => switch (this) {
-    final EnhancedDialogSupport enhanced =>
-      enhanced.showEnhancedSingleSelectDialog(options, title: title),
-    _ => showSingleSelectDialog([
-      for (final o in options) o.label,
-    ], title: title),
-  };
-
   /// Uses [EnhancedDialogSupport.showEnhancedMultiSelectDialog] when
   /// supported, falling back to [showMultiSelectDialog].
   Future<Set<int>?> showMultiSelectOptionsDialog(

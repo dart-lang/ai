@@ -2,7 +2,8 @@
 
 ## 1.1.0-wip
 
-- Show each skill's `description` on hover in the `skills get` selection dialog.
+- Show each skill's `description` on hover in the `skills get` and `skills add`
+  selection dialogs.
 - Add `EnhancedDialogSupport` (implemented by `CliUtilDialogSupport`) for
   dialogs with `SelectOption` descriptions.
 - Add `metadata.install-from` to `SKILL.md`. `install-from: package` installs
