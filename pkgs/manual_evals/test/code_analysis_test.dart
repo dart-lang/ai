@@ -275,7 +275,9 @@ void main() {
     test('throws when the directory has no Dart files to analyze', () async {
       await d.dir('project', [
         d.file('README.md', ''),
-        // The analyzer skips directories whose names start with a dot.
+        // The analyzer skips files and directories whose names start with a
+        // dot.
+        d.file('.hidden.dart', ''),
         d.dir('.dart_tool', [d.file('generated.dart', '')]),
       ]).create();
 
@@ -287,22 +289,41 @@ void main() {
       );
     });
 
+    /// Analyzes the `project` directory in the sandbox with an analyzer
+    /// that reports no problems. This throws if no Dart files are found.
+    Future<CodeAnalysis> analyzeProject() => analyzeCode(
+      d.path('project'),
+      runProcess: runnerReporting(ProcessResult(0, 0, analyzerOutput([]), '')),
+    );
+
     test('finds Dart files in subdirectories', () async {
       await d.dir('project', [
-        d.dir('lib', [
-          d.dir('src', [d.file('a.dart', '')]),
+        // The analyzer doesn't skip directories of third-party code.
+        d.dir('third_party', [
+          d.dir('lib', [d.file('a.dart', '')]),
         ]),
       ]).create();
 
-      final analysis = await analyzeCode(
-        d.path('project'),
-        runProcess: runnerReporting(
-          ProcessResult(0, 0, analyzerOutput([]), ''),
-        ),
-      );
-
-      expect(analysis.diagnostics, isEmpty);
+      expect((await analyzeProject()).diagnostics, isEmpty);
     });
+
+    test('finds Dart files in linked directories', () async {
+      await d.dir('elsewhere', [d.file('a.dart', '')]).create();
+      await d.dir('project').create();
+      await Link(d.path('project/linked')).create(d.path('elsewhere'));
+
+      expect((await analyzeProject()).diagnostics, isEmpty);
+    }, skip: Platform.isWindows ? 'Creates a link' : false);
+
+    test("doesn't follow links that loop forever", () async {
+      await d.dir('project', [d.dir('lib')]).create();
+      await Link(d.path('project/lib/loop')).create(d.path('project'));
+
+      await expectLater(
+        analyzeProject(),
+        throwsAnalysisException(startsWith('No Dart files in ')),
+      );
+    }, skip: Platform.isWindows ? 'Creates a link' : false);
 
     test('throws with the reason when the analyzer reports nothing', () async {
       await createProject();

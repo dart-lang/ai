@@ -268,18 +268,24 @@ const _severities = {
 
 /// Whether [directory] has a Dart file that the analyzer analyzes.
 ///
-/// The analyzer skips directories whose names start with a dot, such as
-/// `.dart_tool`.
+/// Like the analyzer, this follows links, and skips files and directories
+/// whose names start with a dot, such as `.dart_tool`.
 Future<bool> _hasDartFiles(String directory) async {
+  // The directories that were listed, by their paths with links resolved, so
+  // that links that loop aren't followed forever.
+  final listed = <String>{};
+  final toList = [Directory(directory)];
   try {
-    final entities = Directory(directory).list(recursive: true);
-    await for (final entity in entities) {
-      if (entity is File &&
-          p.extension(entity.path) == '.dart' &&
-          !p
-              .split(p.relative(entity.path, from: directory))
-              .any((part) => part.startsWith('.'))) {
-        return true;
+    while (toList.isNotEmpty) {
+      final next = toList.removeLast();
+      if (!listed.add(await next.resolveSymbolicLinks())) continue;
+      await for (final entity in next.list()) {
+        if (p.basename(entity.path).startsWith('.')) continue;
+        if (entity is Directory) {
+          toList.add(entity);
+        } else if (entity is File && p.extension(entity.path) == '.dart') {
+          return true;
+        }
       }
     }
     return false;

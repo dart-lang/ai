@@ -11,14 +11,18 @@ void main() {
   // Nothing else checks a skill's instructions against its scripts, so a
   // renamed script would leave instructions that agents can't follow.
   test('each skill tells agents how to run its scripts', () {
+    // The skills are found relative to the working directory.
+    const reason = 'Run the tests from the package directory.';
+    final skills = Directory('skills');
+    expect(skills.existsSync(), isTrue, reason: reason);
     final scripts = [
-      for (final skill in Directory('skills').listSync().whereType<Directory>())
+      for (final skill in skills.listSync().whereType<Directory>())
         if (Directory(p.join(skill.path, 'scripts')) case final directory
             when directory.existsSync())
           for (final script in directory.listSync().whereType<File>())
             if (p.extension(script.path) == '.dart') (skill.path, script.path),
     ];
-    expect(scripts, isNotEmpty, reason: 'Run the tests from the package.');
+    expect(scripts, isNotEmpty, reason: reason);
 
     for (final (skill, script) in scripts) {
       expect(
