@@ -45,7 +45,6 @@ class CliUtilDialogSupport implements EnhancedDialogSupport {
     final result = await cli.showSingleSelectDialog(
       _toCliOptions(options),
       _sharedStdIn,
-      sizing: _sizing,
     );
     if (result != null) {
       io.stdout.writeln('> ${options[result].label}');
@@ -64,7 +63,6 @@ class CliUtilDialogSupport implements EnhancedDialogSupport {
       _toCliOptions(options),
       _sharedStdIn,
       initialSelected: initialSelected,
-      sizing: _sizing,
     );
     if (result != null) {
       final selectionStr = result.isEmpty
@@ -80,7 +78,3 @@ List<cli.SelectOption> _toCliOptions(List<SelectOption> options) => [
   for (final o in options)
     cli.SelectOption(o.label, description: o.description),
 ];
-
-/// Fills up all available vertical space in the terminal, and allows
-/// descriptions to take up to half of that space.
-const _sizing = cli.SelectComponentSizing.fit();

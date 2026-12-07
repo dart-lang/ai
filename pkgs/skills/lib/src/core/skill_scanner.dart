@@ -31,7 +31,7 @@ class ScannedSkill {
   /// Relative path within the source repo or package (e.g. "skills/my-skill").
   final String? path;
 
-  /// The description from the skill's frontmatter, if available.
+  /// Description from the skill's frontmatter, if present.
   final String? description;
 
   const ScannedSkill({
@@ -102,6 +102,7 @@ class SkillScanner {
         continue;
       }
       if (frontmatter.isInternal && !shouldInstallInternalSkills) continue;
+      if (!frontmatter.installFrom.contains(InstallSource.package)) continue;
 
       if (!validPrefixes.any(skillName.startsWith)) {
         final expected = validPrefixes.map((p) => '"$p"').join(' or ');

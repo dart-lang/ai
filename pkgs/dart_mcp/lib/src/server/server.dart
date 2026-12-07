@@ -27,44 +27,6 @@ part 'roots_tracking_support.dart';
 part 'subscriptions_support.dart';
 part 'tools_support.dart';
 
-/// The client context used to initialize an [MCPServer].
-///
-/// Legacy transports provide this once per connection after negotiating a
-/// protocol version. Request-scoped transports provide it once per request.
-final class MCPServerInitialization {
-  const MCPServerInitialization({
-    required this.protocolVersion,
-    required this.clientCapabilities,
-    this.clientInfo,
-    this.logLevel,
-  });
-
-  /// The protocol version used for this connection or request.
-  final ProtocolVersion protocolVersion;
-
-  /// The capabilities declared by the client.
-  final ClientCapabilities clientCapabilities;
-
-  /// The implementation information declared by the client, if any.
-  ///
-  /// The legacy handshake always provides this. Request-scoped transports may
-  /// omit it, since clients are not required to send it on every request.
-  final Implementation? clientInfo;
-
-  /// The log level the client asked for on this request, if any.
-  ///
-  /// Request-scoped transports read this from the reserved
-  /// `io.modelcontextprotocol/logLevel` request metadata key, see
-  /// https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/logging.
-  /// On 2026-07-28 [LoggingSupport.initialize] copies this onto
-  /// [LoggingSupport.loggingLevel], `null` included. That revision took
-  /// `logging/setLevel` out, and [LoggingSupport] does not register it. The
-  /// legacy handshake has no per-request level and leaves this null, so the
-  /// level starts at [LoggingLevel.warning] unless the server picked one for
-  /// itself, and `logging/setLevel` moves it from there.
-  final LoggingLevel? logLevel;
-}
-
 /// Base class to extend when implementing an MCP server.
 ///
 /// Actual functionality beyond server initialization is done by mixing in
@@ -145,6 +107,7 @@ abstract base class MCPServer extends MCPBase {
       _rootsListChangedController?.stream;
   StreamController<RootsListChangedNotification?>? _rootsListChangedController;
 
+  /// Serves MCP on [channel].
   MCPServer.fromStreamChannel(
     super.channel, {
     required this.implementation,
@@ -307,8 +270,8 @@ abstract base class MCPServer extends MCPBase {
     // terminate the connection.
     final clientProtocolVersion = request.protocolVersion;
     final negotiatedProtocolVersion =
-        clientProtocolVersion == null || !clientProtocolVersion.isSupported
-            ? ProtocolVersion.latestSupported
+        clientProtocolVersion == null || !clientProtocolVersion.isLegacyVersion
+            ? ProtocolVersion.lastLegacyVersion
             : clientProtocolVersion;
 
     late final ClientCapabilities clientCapabilities;
@@ -413,13 +376,15 @@ RpcException get _missingRoots => _missingClientCapability(
 );
 
 /// The refusal for a client that did not declare `sampling`.
-RpcException get _missingSampling =>
-    _missingClientCapability('sampling', ClientCapabilities(sampling: {}));
+RpcException get _missingSampling => _missingClientCapability(
+  'sampling',
+  ClientCapabilities(sampling: SamplingCapability()),
+);
 
 /// The refusal for a client whose `sampling` left out `tools`.
 RpcException get _missingSamplingTools => _missingClientCapability(
   'sampling.tools',
-  ClientCapabilities(sampling: {Keys.tools: <String, Object?>{}}),
+  ClientCapabilities(sampling: SamplingCapability(tools: {})),
 );
 
 /// The refusal for a client that did not declare `elicitation.form`.
@@ -447,7 +412,7 @@ extension on ClientCapabilities {
 
   /// Whether or not the client can answer a sampling request carrying `tools`
   /// or `toolChoice`.
-  bool get supportsSamplingTools => sampling?[Keys.tools] != null;
+  bool get supportsSamplingTools => sampling?.tools != null;
 
   bool get supportsFormElicitation {
     final elicitation = this.elicitation;

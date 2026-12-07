@@ -353,38 +353,44 @@ void main() {
       });
     }
 
-    test('when running `skills get` with an EnhancedDialogSupport, then the '
-        'descriptions are passed to the selection dialog', () async {
-      final fakeDialogSupport = FakeEnhancedDialogSupport();
-      await runGet(fakeDialogSupport);
+    test(
+      'when using EnhancedDialogSupport, then descriptions are passed to the '
+      'dialog',
+      () async {
+        final fakeDialogSupport = FakeEnhancedDialogSupport();
+        await runGet(fakeDialogSupport);
 
-      expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
-      final options = fakeDialogSupport.allMultiSelectOptions.single;
-      final descriptions = fakeDialogSupport.allMultiSelectDescriptions.single;
-      expect(descriptions, hasLength(options.length));
-      final describedIndex = options.indexWhere(
-        (o) => o.contains('dep1-described'),
-      );
-      final undescribedIndex = options.indexWhere(
-        (o) => o.contains('dep1-undescribed'),
-      );
-      expect(descriptions[describedIndex], 'Does useful things.');
-      expect(descriptions[undescribedIndex], isNull);
-    });
+        expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
+        final options = fakeDialogSupport.allMultiSelectOptions.single;
+        final descriptions =
+            fakeDialogSupport.allMultiSelectDescriptions.single;
+        expect(descriptions, hasLength(options.length));
+        final describedIndex = options.indexWhere(
+          (o) => o.contains('dep1-described'),
+        );
+        final undescribedIndex = options.indexWhere(
+          (o) => o.contains('dep1-undescribed'),
+        );
+        expect(descriptions[describedIndex], 'Does useful things.');
+        expect(descriptions[undescribedIndex], isNull);
+      },
+    );
 
-    test('when running `skills get` with a basic DialogSupport, then the '
-        'dialog falls back to just the labels', () async {
-      final fakeDialogSupport = FakeDialogSupport();
-      await runGet(fakeDialogSupport);
+    test(
+      'when using basic DialogSupport, then the dialog falls back to labels',
+      () async {
+        final fakeDialogSupport = FakeDialogSupport();
+        await runGet(fakeDialogSupport);
 
-      expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
-      expect(
-        fakeDialogSupport.allMultiSelectOptions.single,
-        unorderedEquals([
-          contains('dep1-described'),
-          contains('dep1-undescribed'),
-        ]),
-      );
-    });
+        expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
+        expect(
+          fakeDialogSupport.allMultiSelectOptions.single,
+          unorderedEquals([
+            contains('dep1-described'),
+            contains('dep1-undescribed'),
+          ]),
+        );
+      },
+    );
   });
 }

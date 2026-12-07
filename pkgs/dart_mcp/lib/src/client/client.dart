@@ -21,6 +21,7 @@ part 'elicitation_support.dart';
 part 'response_cache.dart';
 part 'roots_support.dart';
 part 'sampling_support.dart';
+part 'subscriptions.dart';
 
 /// The base class for MCP clients.
 ///
@@ -116,6 +117,35 @@ base class MCPClient {
   }
 }
 
+/// The server details that [ServerConnection.initializeAcrossVersions]
+/// returns after discovery or legacy initialization.
+final class InitializedServer {
+  /// Creates initialized server details.
+  const InitializedServer({
+    required this.protocolVersion,
+    required this.capabilities,
+    this.serverInfo,
+    this.instructions,
+  });
+
+  /// The protocol version the connection settled on.
+  final ProtocolVersion protocolVersion;
+
+  /// The capabilities the server declared, from its [DiscoverResult] or its
+  /// [InitializeResult].
+  final ServerCapabilities capabilities;
+
+  /// The server implementation information, if provided.
+  ///
+  /// This is `null` when a server on 2026-07-28 left
+  /// `io.modelcontextprotocol/serverInfo` out of its answer, as that revision
+  /// allows.
+  final Implementation? serverInfo;
+
+  /// Instructions for using the server, if it sent any.
+  final String? instructions;
+}
+
 /// An active server connection.
 base class ServerConnection extends MCPBase {
   final _responseCache = _ClientResponseCache();
@@ -181,9 +211,9 @@ base class ServerConnection extends MCPBase {
   /// handler.
   Implementation? serverInfo;
 
-  /// The [ServerCapabilities] returned from the [initialize] request.
+  /// The [ServerCapabilities] the server declared.
   ///
-  /// Only assigned after [initialize] has successfully completed.
+  /// Assigned by [initialize] and by [initializeAcrossVersions].
   late ServerCapabilities serverCapabilities;
 
   /// The [ElicitationUrlSupport] for this connection, if any.
@@ -305,7 +335,11 @@ base class ServerConnection extends MCPBase {
   }) : _elicitationFormSupport = elicitationFormSupport ?? elicitationSupport,
        _elicitationUrlSupport = elicitationUrlSupport,
        _samplingSupport = samplingSupport,
-       _rootsSupport = rootsSupport {
+       _rootsSupport = rootsSupport,
+       _requestCancellation =
+           channel is RequestCancellation
+               ? channel as RequestCancellation
+               : null {
     if (rootsSupport != null) {
       registerRequestHandler(
         ListRootsRequest.methodName,
@@ -346,10 +380,17 @@ base class ServerConnection extends MCPBase {
       });
     }
 
+    // Subscription notifications reach these handlers on both transports,
+    // since the Streamable HTTP client merges each listen response into this
+    // connection's incoming stream. They also go to the matching subscription.
     registerNotificationHandler<PromptListChangedNotification?>(
       PromptListChangedNotification.methodName,
       (notification) {
         _responseCache.invalidateMethod(ListPromptsRequest.methodName);
+        _forwardSubscriptionNotification(
+          PromptListChangedNotification.methodName,
+          notification,
+        );
         _promptListChangedController.sink.add(notification);
       },
     );
@@ -358,6 +399,10 @@ base class ServerConnection extends MCPBase {
       ToolListChangedNotification.methodName,
       (notification) {
         _responseCache.invalidateMethod(ListToolsRequest.methodName);
+        _forwardSubscriptionNotification(
+          ToolListChangedNotification.methodName,
+          notification,
+        );
         _toolListChangedController.sink.add(notification);
       },
     );
@@ -368,6 +413,10 @@ base class ServerConnection extends MCPBase {
         _responseCache
           ..invalidateMethod(ListResourcesRequest.methodName)
           ..invalidateMethod(ListResourceTemplatesRequest.methodName);
+        _forwardSubscriptionNotification(
+          ResourceListChangedNotification.methodName,
+          notification,
+        );
         _resourceListChangedController.sink.add(notification);
       },
     );
@@ -376,6 +425,10 @@ base class ServerConnection extends MCPBase {
       ResourceUpdatedNotification.methodName,
       (notification) {
         _responseCache.invalidateResource(notification.uri);
+        _forwardSubscriptionNotification(
+          ResourceUpdatedNotification.methodName,
+          notification,
+        );
         _resourceUpdatedController.sink.add(notification);
       },
     );
@@ -389,6 +442,12 @@ base class ServerConnection extends MCPBase {
       ElicitationCompleteNotification.methodName,
       _elicitationCompleteController.sink.add,
     );
+
+    registerNotificationHandler<SubscriptionsAcknowledgedNotification>(
+      SubscriptionsAcknowledgedNotification.methodName,
+      _handleSubscriptionsAcknowledged,
+    );
+    cancellations.listen(_handleSubscriptionCancelled);
   }
 
   /// Close all connections and streams so the process can cleanly exit.
@@ -418,26 +477,36 @@ base class ServerConnection extends MCPBase {
   @protected
   @override
   Future<T> sendRequestKeepingProgress<T extends Result?>(
-    String methodName, [
+    String methodName, {
     Request? request,
-  ]) {
+    Future<T> Function(Result)? handleUnrecognizedResult,
+  }) async {
+    if (!_onRevision(request)) {
+      return super.sendRequestKeepingProgress<T>(methodName, request: request);
+    }
+    final result = await _responseCache.sendRequest<T>(
+      methodName,
+      request,
+      () => super.sendRequestKeepingProgress<T>(methodName, request: request),
+    );
+    if (result == null) return result;
+    final resultType = _rawResultType(result);
+    if (_isKnownResultType(resultType)) return result;
+    if (handleUnrecognizedResult == null) {
+      throw _unrecognizedResultType(resultType);
+    }
+    return handleUnrecognizedResult(result);
+  }
+
+  bool _onRevision(Request? request) {
     final meta = (request as Map<String, Object?>?)?[Keys.meta];
     final version =
         meta is Map<String, Object?> ? meta[Keys.protocolVersionMeta] : null;
     // Only `discover` names the revision in its own metadata. Every other
     // request leaves it out and the negotiated version is what says whether
     // the answer can be reused.
-    final onRevision =
-        version == ProtocolVersion.v2026_07_28.versionString ||
+    return version == ProtocolVersion.v2026_07_28.versionString ||
         (version == null && protocolVersion == ProtocolVersion.v2026_07_28);
-    if (!onRevision) {
-      return super.sendRequestKeepingProgress<T>(methodName, request);
-    }
-    return _responseCache.sendRequest<T>(
-      methodName,
-      request,
-      () => super.sendRequestKeepingProgress<T>(methodName, request),
-    );
   }
 
   /// Called after a successful call to [initialize].
@@ -453,14 +522,23 @@ base class ServerConnection extends MCPBase {
   /// the server connection closes prematurely due to misconfiguration). To
   /// debug these errors you should pass a `protocolLogSink` when creating these
   /// connections.
-  Future<InitializeResult> initialize(InitializeRequest request) async {
+  ///
+  /// A server that only serves request-scoped revisions rejects this request.
+  /// If the answer names a version this client does not support, this closes
+  /// the connection but returns the result. Use [initializeAcrossVersions]
+  /// for version negotiation.
+  @Deprecated('Use initializeAcrossVersions instead.')
+  Future<InitializeResult> initialize(InitializeRequest request) =>
+      _initialize(request);
+
+  Future<InitializeResult> _initialize(InitializeRequest request) async {
     final response = await sendRequest<InitializeResult>(
       InitializeRequest.methodName,
       request,
     );
     serverCapabilities = response.capabilities;
     final serverVersion = response.protocolVersion;
-    if (serverVersion == null || !serverVersion.isSupported) {
+    if (serverVersion == null || !serverVersion.isLegacyVersion) {
       await shutdown();
     } else {
       protocolVersion = serverVersion;
@@ -476,12 +554,16 @@ base class ServerConnection extends MCPBase {
   /// envelope keys the schema requires, plus [clientInfo], [logLevel] and
   /// [progressToken] when given.
   ///
-  /// Returns the result as it arrived: this connection's
-  /// [ServerConnection.protocolVersion], [serverCapabilities] and [serverInfo]
-  /// still come from [initialize].
+  /// Returns the result as it arrived, without setting this connection's
+  /// [ServerConnection.protocolVersion], [serverCapabilities] or [serverInfo].
   ///
   /// Clients should probe with this before sending any other request, see
   /// https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio#backward-compatibility.
+  ///
+  /// A server that does not serve [protocolVersion] rejects this with
+  /// [McpErrorCodes.unsupportedProtocolVersion]. A server from before
+  /// 2026-07-28 answers with an error of its own choosing, or not at all. To
+  /// handle both, use [initializeAcrossVersions].
   Future<DiscoverResult> discover({
     required ProtocolVersion protocolVersion,
     required ClientCapabilities capabilities,
@@ -501,14 +583,129 @@ base class ServerConnection extends MCPBase {
     ),
   );
 
+  /// Initializes this connection through discovery or legacy initialization,
+  /// following
+  /// https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions.
+  ///
+  /// If the proposed version has `server/discover`, this probes with [discover]
+  /// first and falls back to [initialize] after [discoverTimeout] or an
+  /// unrecognized [RpcException]. Rethrows 2026-07-28 refusals as
+  /// [RpcException]s.
+  ///
+  /// Throws an [ArgumentError] without [MCPServerInitialization.clientInfo],
+  /// since the legacy fallback needs it, and a [StateError] if the discover
+  /// result omits the proposed version or the legacy answer names a version
+  /// this client does not support. If [setLogLevel] fails, the handshake is
+  /// already complete and the fields stay set.
+  ///
+  /// The fallback needs a channel that also carries legacy requests, such as
+  /// `stdioChannel`. Later 2026-07-28 requests need their own envelope.
+  Future<InitializedServer> initializeAcrossVersions(
+    MCPServerInitialization initialization, {
+    // Leaves room for a slow server start while bounding how long a silent
+    // legacy server delays the fallback.
+    Duration discoverTimeout = const Duration(seconds: 10),
+  }) async {
+    final clientInfo = ArgumentError.checkNotNull(
+      initialization.clientInfo,
+      'clientInfo',
+    );
+    final proposed = initialization.protocolVersion;
+    if (proposed.methodIsValid(DiscoverRequest.methodName)) {
+      try {
+        final result = await discover(
+          protocolVersion: proposed,
+          capabilities: initialization.clientCapabilities,
+          clientInfo: clientInfo,
+          logLevel: initialization.logLevel,
+        ).timeout(
+          discoverTimeout,
+          onTimeout:
+              () =>
+                  throw TimeoutException(
+                    'No answer to the discover probe within $discoverTimeout',
+                  ),
+        );
+        if (!result.supportedVersions.contains(proposed.versionString)) {
+          throw StateError(
+            'A server answered discover on ${proposed.versionString} but '
+            'listed ${result.supportedVersions} instead.',
+          );
+        }
+        final rawServerInfo = result.meta?[Keys.serverInfoMeta];
+        protocolVersion = proposed;
+        serverCapabilities = result.capabilities;
+        serverInfo =
+            rawServerInfo is Map<String, Object?>
+                ? Implementation.fromMap(rawServerInfo)
+                : null;
+        return InitializedServer(
+          protocolVersion: proposed,
+          capabilities: result.capabilities,
+          serverInfo: serverInfo,
+          instructions: result.instructions,
+        );
+      } on TimeoutException {
+        // A legacy server may never answer a method it does not know. A
+        // silent probe falls back too, and a late answer to it is ignored.
+      } on RpcException catch (error) {
+        // These codes come from a server that understood the probe and
+        // refused it. The compatibility procedure stops on these errors. For an
+        // unsupported version, a caller can retry with one the error lists.
+        // The spec falls back on any other error.
+        if (error.code == McpErrorCodes.unsupportedProtocolVersion ||
+            error.code == McpErrorCodes.missingRequiredClientCapability ||
+            error.code == McpErrorCodes.headerMismatch) {
+          rethrow;
+        }
+      }
+    }
+
+    final legacyVersion =
+        proposed.isLegacyVersion ? proposed : ProtocolVersion.lastLegacyVersion;
+    final result = await _initialize(
+      InitializeRequest(
+        protocolVersion: legacyVersion,
+        capabilities: initialization.clientCapabilities,
+        clientInfo: clientInfo,
+      ),
+    );
+    final serverVersion = result.protocolVersion;
+    if (serverVersion == null || !serverVersion.isLegacyVersion) {
+      throw StateError(
+        'The server answered initialize with the unsupported protocol version '
+        '"${(result as Map<String, Object?>)[Keys.protocolVersion]}", and '
+        'initialize has shut the connection down.',
+      );
+    }
+    notifyInitialized();
+    final logLevel = initialization.logLevel;
+    if (logLevel != null && result.capabilities.logging != null) {
+      await setLogLevel(SetLevelRequest(level: logLevel));
+    }
+    return InitializedServer(
+      protocolVersion: serverVersion,
+      capabilities: result.capabilities,
+      serverInfo: result.serverInfo,
+      instructions: result.instructions,
+    );
+  }
+
   /// List all the tools from this server.
   Future<ListToolsResult> listTools([ListToolsRequest? request]) =>
       sendRequest(ListToolsRequest.methodName, request);
 
   /// Invokes a [Tool] returned from the [ListToolsResult].
-  Future<CallToolResult> callTool(CallToolRequest request) async {
+  Future<CallToolResult> callTool(
+    CallToolRequest request, {
+    Future<CallToolResult> Function(Result)? handleUnrecognizedResult,
+  }) async {
     try {
-      return await sendRequestWithInputs(CallToolRequest.methodName, request);
+      return await sendRequestWithInputs(
+        CallToolRequest.methodName,
+        request,
+        handleUnrecognizedResult: handleUnrecognizedResult,
+      );
     } on RpcException catch (e) {
       // If we are set up to try and auto handle url elicitation and we get
       // an error that the url elicitation is required, we will try and handle
@@ -537,6 +734,7 @@ base class ServerConnection extends MCPBase {
           return await sendRequestWithInputs(
             CallToolRequest.methodName,
             request,
+            handleUnrecognizedResult: handleUnrecognizedResult,
           );
         }
       }
@@ -562,6 +760,126 @@ base class ServerConnection extends MCPBase {
   Future<ListPromptsResult> listPrompts([ListPromptsRequest? request]) =>
       sendRequest(ListPromptsRequest.methodName, request);
 
+  /// Every [Tool] on this server, walking `tools/list` pages until one reports
+  /// no `nextCursor`.
+  ///
+  /// [request] asks for the first page, and each later page repeats it with
+  /// the next cursor.
+  /// [maxPageCount] bounds the walk, throwing past it; `null` lifts the bound.
+  Stream<Tool> listAllTools({
+    ListToolsRequest? request,
+    int? maxPageCount = 64,
+  }) => _listAllPages(
+    ListToolsRequest.methodName,
+    request ?? ListToolsRequest(),
+    (ListToolsResult page) => page.tools,
+    maxPageCount,
+  );
+
+  /// Every [Resource] on this server, walking `resources/list` pages until one
+  /// reports no `nextCursor`.
+  ///
+  /// [request] asks for the first page, and each later page repeats it with
+  /// the next cursor.
+  /// [maxPageCount] bounds the walk, throwing past it; `null` lifts the bound.
+  Stream<Resource> listAllResources({
+    ListResourcesRequest? request,
+    int? maxPageCount = 64,
+  }) => _listAllPages(
+    ListResourcesRequest.methodName,
+    request ?? ListResourcesRequest(),
+    (ListResourcesResult page) => page.resources,
+    maxPageCount,
+  );
+
+  /// Every [ResourceTemplate] on this server, walking
+  /// `resources/templates/list` pages until one reports no `nextCursor`.
+  ///
+  /// [request] asks for the first page, and each later page repeats it with
+  /// the next cursor.
+  /// [maxPageCount] bounds the walk, throwing past it; `null` lifts the bound.
+  Stream<ResourceTemplate> listAllResourceTemplates({
+    ListResourceTemplatesRequest? request,
+    int? maxPageCount = 64,
+  }) => _listAllPages(
+    ListResourceTemplatesRequest.methodName,
+    request ?? ListResourceTemplatesRequest(),
+    (ListResourceTemplatesResult page) => page.resourceTemplates,
+    maxPageCount,
+  );
+
+  /// Every [Prompt] on this server, walking `prompts/list` pages until one
+  /// reports no `nextCursor`.
+  ///
+  /// [request] asks for the first page, and each later page repeats it with
+  /// the next cursor.
+  /// [maxPageCount] bounds the walk, throwing past it; `null` lifts the bound.
+  Stream<Prompt> listAllPrompts({
+    ListPromptsRequest? request,
+    int? maxPageCount = 64,
+  }) => _listAllPages(
+    ListPromptsRequest.methodName,
+    request ?? ListPromptsRequest(),
+    (ListPromptsResult page) => page.prompts,
+    maxPageCount,
+  );
+
+  /// Yields each [methodName] page's items, requesting a page only when the
+  /// last is consumed.
+  ///
+  /// [request] asks for the first page; [itemsOf] reads a page's items;
+  /// [maxPageCount] bounds it, and anything under 1 is an [ArgumentError].
+  Stream<T> _listAllPages<T, R extends PaginatedResult>(
+    String methodName,
+    PaginatedRequest request,
+    List<T> Function(R page) itemsOf,
+    int? maxPageCount,
+  ) {
+    if (maxPageCount != null && maxPageCount < 1) {
+      throw ArgumentError.value(
+        maxPageCount,
+        'maxPageCount',
+        'Must be at least 1',
+      );
+    }
+    return _walkPages(methodName, request, itemsOf, maxPageCount);
+  }
+
+  /// The [_listAllPages] walk, entered once [maxPageCount] is known good.
+  ///
+  /// Every page goes out under one progress token, closed when the walk ends.
+  Stream<T> _walkPages<T, R extends PaginatedResult>(
+    String methodName,
+    PaginatedRequest request,
+    List<T> Function(R page) itemsOf,
+    int? maxPageCount,
+  ) async* {
+    var pageRequest = request;
+    var pagesRequested = 0;
+    try {
+      while (true) {
+        final page = await sendRequestKeepingProgress<R>(
+          methodName,
+          request: pageRequest,
+        );
+        pagesRequested++;
+        for (final item in itemsOf(page)) {
+          yield item;
+        }
+        final next = page.nextCursor;
+        if (next == null) return;
+        if (maxPageCount != null && pagesRequested >= maxPageCount) {
+          // A cursor's value says nothing about where the listing ends, so a
+          // server that keeps handing out cursors is stopped by this count.
+          throw StateError('$methodName still had pages after $maxPageCount.');
+        }
+        pageRequest = pageRequest.copyWithCursor(next);
+      }
+    } finally {
+      await closeProgress(pageRequest);
+    }
+  }
+
   /// Gets the requested [Prompt] from the server.
   Future<GetPromptResult> getPrompt(GetPromptRequest request) =>
       sendRequestWithInputs(GetPromptRequest.methodName, request);
@@ -573,8 +891,9 @@ base class ServerConnection extends MCPBase {
   /// input responses can go through here.
   Future<T> sendRequestWithInputs<T extends Result>(
     String methodName,
-    WithInputResponses request,
-  ) async {
+    WithInputResponses request, {
+    Future<T> Function(Result)? handleUnrecognizedResult,
+  }) async {
     final version = protocolVersion;
     // An unsettled version is not an error. 2026-07-28 dropped the handshake,
     // and something outside `initialize` settles this one. Either way the
@@ -583,7 +902,11 @@ base class ServerConnection extends MCPBase {
       return sendRequest<T>(methodName, request);
     }
     try {
-      return await _retryWhileInputRequired<T>(methodName, request);
+      return await _retryWhileInputRequired<T>(
+        methodName,
+        request,
+        handleUnrecognizedResult,
+      );
     } finally {
       // Every round runs under the progress token the caller put on the first
       // request, so the stream it opened outlives all of them.
@@ -594,10 +917,14 @@ base class ServerConnection extends MCPBase {
   Future<T> _retryWhileInputRequired<T extends Result>(
     String methodName,
     WithInputResponses request,
+    Future<T> Function(Result)? handleUnrecognizedResult,
   ) async {
     final originalRequest = request as Map<String, Object?>;
-    var result =
-        (await sendRequestKeepingProgress<T>(methodName, request)) as Result;
+    var result = await sendRequestKeepingProgress<T>(
+      methodName,
+      request: request,
+      handleUnrecognizedResult: handleUnrecognizedResult,
+    );
     for (
       var round = 0;
       result.resultType == ResultTypes.inputRequired;
@@ -647,11 +974,13 @@ base class ServerConnection extends MCPBase {
                 if (requestState != null) Keys.requestState: requestState,
               }
               as WithInputResponses;
-      result =
-          (await sendRequestKeepingProgress<T>(methodName, retryRequest))
-              as Result;
+      result = await sendRequestKeepingProgress<T>(
+        methodName,
+        request: retryRequest,
+        handleUnrecognizedResult: handleUnrecognizedResult,
+      );
     }
-    return result as T;
+    return result;
   }
 
   /// Resolves the handler for [inputRequest], one of the three methods a
@@ -717,6 +1046,157 @@ base class ServerConnection extends MCPBase {
   Future<void> unsubscribeResource(UnsubscribeRequest request) =>
       sendRequest(UnsubscribeRequest.methodName, request);
 
+  /// The subscriptions this connection has open, keyed by [Subscription.id].
+  final _subscriptions = <RequestId, Subscription>{};
+
+  final RequestCancellation? _requestCancellation;
+
+  /// Opens a subscription for the types [notifications] names across protocol
+  /// versions.
+  ///
+  /// On versions defining `subscriptions/listen`, sends that request with
+  /// [meta]. The server acknowledges the accepted filter, then notifications
+  /// carrying its request ID reach [Subscription.notifications]. The
+  /// subscription ends when the client closes it, the server cancels or
+  /// completes it, or the connection ends.
+  ///
+  /// On legacy versions, sends no `subscriptions/listen` request and
+  /// acknowledges [notifications] without the types [serverCapabilities] does
+  /// not support. Notifications are a local view of the connection's
+  /// list-changed and [resourceUpdated] streams. Its [Subscription.id] is
+  /// `null`, and [meta] is not sent. When the server supports
+  /// `resources.subscribe`, each URI in `resourceSubscriptions` is subscribed
+  /// with `resources/subscribe` before the acknowledgement, left out of it if
+  /// that request fails, and unsubscribed when the last open subscription
+  /// watching it closes. The server keeps one `resources/subscribe` state per
+  /// URI for the whole connection, shared with [subscribeResource] and
+  /// [unsubscribeResource], so mixing them with this for the same URI can end
+  /// the other's updates early.
+  ///
+  /// Throws an [UnsupportedError] on a later version that does not define
+  /// `subscriptions/listen`.
+  ///
+  /// Returns before the server sees the request, so subscribe to
+  /// [Subscription.notifications] synchronously.
+  Subscription listen(
+    SubscriptionFilter notifications, {
+    required MetaWithRequestEnvelope meta,
+  }) {
+    final version = protocolVersion;
+    if (version != null && version.isLegacyVersion) {
+      return Subscription._legacy(this, notifications, serverCapabilities);
+    }
+    if (version != null &&
+        !version.methodIsValid(SubscriptionsListenRequest.methodName)) {
+      throw UnsupportedError(
+        '${SubscriptionsListenRequest.methodName} is not supported on protocol '
+        'version ${version.versionString}.',
+      );
+    }
+    final sent = sendRequestWithId<SubscriptionsListenResult>(
+      SubscriptionsListenRequest.methodName,
+      request: SubscriptionsListenRequest(
+        notifications: notifications,
+        meta: meta,
+      ),
+    );
+    return _subscriptions[sent.id] = Subscription._(
+      this,
+      sent.id,
+      sent.result,
+      sent.sent,
+    );
+  }
+
+  /// The `resources/subscribe` request for each URI legacy subscriptions
+  /// watch.
+  ///
+  /// The server keeps one subscription per URI for the whole connection.
+  final _legacyResourceSubscriptions = <String, _ResourceSubscription>{};
+
+  /// Subscribes to [uri] unless an open legacy subscription already does.
+  Future<void> _retainResource(String uri) {
+    final existing = _legacyResourceSubscriptions[uri];
+    if (existing != null) {
+      existing.count++;
+      return existing.subscribed;
+    }
+    final subscription = _ResourceSubscription(
+      subscribeResource(SubscribeRequest(uri: uri)),
+    );
+    _legacyResourceSubscriptions[uri] = subscription;
+    return subscription.subscribed;
+  }
+
+  /// Unsubscribes from [uri] once no open legacy subscription watches it.
+  void _releaseResource(String uri) {
+    final existing = _legacyResourceSubscriptions[uri];
+    if (existing == null) return;
+    if (--existing.count > 0) return;
+    _legacyResourceSubscriptions.remove(uri);
+    if (existing.refused || !isActive) return;
+    // Sent right away so a later `resources/subscribe` for the same URI
+    // reaches the server after it. The local subscription is already closed,
+    // so its result is not awaited.
+    unsubscribeResource(UnsubscribeRequest(uri: uri)).ignore();
+  }
+
+  Future<void> _cancelSubscription(RequestId id) async {
+    final requestCancellation = _requestCancellation;
+    if (requestCancellation != null) {
+      completeRequestLocally(this, id);
+      await requestCancellation.cancelRequest(id);
+    } else {
+      // Stdio uses a notification to cancel the open listen request.
+      sendNotification(
+        CancelledNotification.methodName,
+        CancelledNotification(requestId: id),
+      );
+      completeRequestLocally(this, id);
+    }
+  }
+
+  /// Delivers [params] to the subscription its raw `_meta` names, if that
+  /// subscription is still open.
+  ///
+  /// Reads the ID off the raw map instead of the typed [WithSubscriptionId]
+  /// getter, which throws on a malformed `_meta` and would skip the
+  /// connection-wide `sink.add` each caller runs right after this.
+  void _forwardSubscriptionNotification(String method, Object? params) {
+    if (params is! Map<String, Object?>) return;
+    final meta = params[Keys.meta];
+    if (meta is! Map<String, Object?>) return;
+    final id = meta[Keys.subscriptionIdMeta];
+    if (id == null) return;
+    _subscriptions[RequestId(id)]?._forward(method, params);
+  }
+
+  /// Ends the open subscription named by [notification], if there is one.
+  void _handleSubscriptionCancelled(CancelledNotification notification) {
+    final subscription = _subscriptions[notification.requestId];
+    if (subscription == null) return;
+    unawaited(subscription._finish());
+    completeRequestLocally(this, subscription.id!);
+  }
+
+  /// Reports the acknowledged filter to the subscription [notification] names.
+  ///
+  /// The fields are read off the raw map, so a malformed one leaves its
+  /// subscription unacknowledged.
+  void _handleSubscriptionsAcknowledged(
+    SubscriptionsAcknowledgedNotification notification,
+  ) {
+    final fields = notification as Map<String, Object?>;
+    final meta = fields[Keys.meta];
+    final id =
+        meta is Map<String, Object?> ? meta[Keys.subscriptionIdMeta] : null;
+    final accepted = fields[Keys.notifications];
+    if (id == null || accepted is! Map<String, Object?>) return;
+    _subscriptions[RequestId(id)]?._acknowledge(
+      SubscriptionFilter.fromMap(accepted),
+    );
+  }
+
   /// Sends a request to change the current logging level.
   ///
   /// Completes when the response is received.
@@ -761,6 +1241,18 @@ String? _invalidElicitationMode(ElicitRequest request) {
       '${ElicitationMode.values.map((m) => m.name).join(', ')}';
 }
 
+Object? _rawResultType(Result? result) =>
+    (result as Map<String, Object?>?)?[Keys.resultType];
+
+bool _isKnownResultType(Object? resultType) =>
+    resultType == null ||
+    resultType == ResultTypes.complete ||
+    resultType == ResultTypes.inputRequired;
+
+ArgumentError _unrecognizedResultType(Object? resultType) => ArgumentError(
+  'The server returned an unrecognized `${Keys.resultType}`: $resultType.',
+);
+
 StateError _undeclaredCapability(String capability) => StateError(
   'The server sent an input request needing the $capability capability, '
   'which this client did not declare.',
@@ -779,4 +1271,21 @@ extension ElicitationServerConnection on ElicitRequest {
       (notification) => notification.elicitationId == elicitationId,
     );
   }
+}
+
+/// A `resources/subscribe` request shared by the legacy subscriptions watching
+/// its URI.
+final class _ResourceSubscription {
+  _ResourceSubscription(this.subscribed) {
+    subscribed.then<void>((_) {}, onError: (_) => refused = true).ignore();
+  }
+
+  /// Completes when the server answers the request.
+  final Future<void> subscribed;
+
+  /// How many open subscriptions watch the URI.
+  int count = 1;
+
+  /// Whether the server answered the request with an error.
+  bool refused = false;
 }

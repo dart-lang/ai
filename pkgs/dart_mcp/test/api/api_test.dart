@@ -24,53 +24,53 @@ void main() {
 
   test('protocol versions can be compared', () {
     expect(
-      ProtocolVersion.latestSupported > ProtocolVersion.oldestSupported,
+      ProtocolVersion.lastLegacyVersion > ProtocolVersion.oldestSupported,
       true,
     );
     expect(
-      ProtocolVersion.latestSupported >= ProtocolVersion.oldestSupported,
+      ProtocolVersion.lastLegacyVersion >= ProtocolVersion.oldestSupported,
       true,
     );
     expect(
-      ProtocolVersion.latestSupported < ProtocolVersion.oldestSupported,
+      ProtocolVersion.lastLegacyVersion < ProtocolVersion.oldestSupported,
       false,
     );
     expect(
-      ProtocolVersion.latestSupported <= ProtocolVersion.oldestSupported,
+      ProtocolVersion.lastLegacyVersion <= ProtocolVersion.oldestSupported,
       false,
     );
 
     expect(
-      ProtocolVersion.oldestSupported > ProtocolVersion.latestSupported,
+      ProtocolVersion.oldestSupported > ProtocolVersion.lastLegacyVersion,
       false,
     );
     expect(
-      ProtocolVersion.oldestSupported >= ProtocolVersion.latestSupported,
+      ProtocolVersion.oldestSupported >= ProtocolVersion.lastLegacyVersion,
       false,
     );
     expect(
-      ProtocolVersion.oldestSupported < ProtocolVersion.latestSupported,
+      ProtocolVersion.oldestSupported < ProtocolVersion.lastLegacyVersion,
       true,
     );
     expect(
-      ProtocolVersion.oldestSupported <= ProtocolVersion.latestSupported,
+      ProtocolVersion.oldestSupported <= ProtocolVersion.lastLegacyVersion,
       true,
     );
 
     expect(
-      ProtocolVersion.latestSupported <= ProtocolVersion.latestSupported,
+      ProtocolVersion.lastLegacyVersion <= ProtocolVersion.lastLegacyVersion,
       true,
     );
     expect(
-      ProtocolVersion.latestSupported >= ProtocolVersion.latestSupported,
+      ProtocolVersion.lastLegacyVersion >= ProtocolVersion.lastLegacyVersion,
       true,
     );
     expect(
-      ProtocolVersion.latestSupported < ProtocolVersion.latestSupported,
+      ProtocolVersion.lastLegacyVersion < ProtocolVersion.lastLegacyVersion,
       false,
     );
     expect(
-      ProtocolVersion.latestSupported > ProtocolVersion.latestSupported,
+      ProtocolVersion.lastLegacyVersion > ProtocolVersion.lastLegacyVersion,
       false,
     );
   });
@@ -80,8 +80,11 @@ void main() {
     // handshake refusing it is what downgrades a modern server talking to a
     // legacy client, so this must stay false until that handshake learns
     // the revision.
-    expect(ProtocolVersion.v2026_07_28.isSupported, false);
-    expect(ProtocolVersion.v2026_07_28 > ProtocolVersion.latestSupported, true);
+    expect(ProtocolVersion.v2026_07_28.isLegacyVersion, false);
+    expect(
+      ProtocolVersion.v2026_07_28 > ProtocolVersion.lastLegacyVersion,
+      true,
+    );
   });
 
   test('protocol versions declare Streamable HTTP support', () {
@@ -409,6 +412,39 @@ void main() {
       final link = ResourceLink(uri: 'file:///a', name: 'a');
       expect(link.icons, null);
       expect((link as Map<String, Object?>).containsKey('icons'), isFalse);
+    });
+
+    test('writes and reads the size it is given', () {
+      final link = ResourceLink(uri: 'file:///a', name: 'a', size: 42);
+      expect((link as Map<String, Object?>)['size'], 42);
+      expect(link.size, 42);
+    });
+
+    test('leaves size out when it is not given', () {
+      final link = ResourceLink(uri: 'file:///a', name: 'a');
+      expect((link as Map<String, Object?>).containsKey('size'), isFalse);
+      expect(link.size, isNull);
+    });
+
+    test('is built and recognized through Content', () {
+      final Content link = Content.resourceLink(uri: 'file:///a', name: 'a');
+      expect(link.isResourceLink, isTrue);
+      expect(link.type, ResourceLink.expectedType);
+      expect(link.isText, isFalse);
+      expect(link.isImage, isFalse);
+      expect(link.isAudio, isFalse);
+      expect(link.isEmbeddedResource, isFalse);
+    });
+
+    test('is recognized when read from a map', () {
+      final content = Content.fromMap({
+        'type': 'resource_link',
+        'uri': 'file:///a',
+        'name': 'a',
+      });
+      expect(content.isResourceLink, isTrue);
+      expect((content as ResourceLink).uri, 'file:///a');
+      expect(Content.text(text: 'hi').isResourceLink, isFalse);
     });
   });
 }

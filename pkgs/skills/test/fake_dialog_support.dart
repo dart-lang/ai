@@ -72,14 +72,10 @@ class FakeDialogSupport implements DialogSupport {
   }
 }
 
-/// A fake implementation of [EnhancedDialogSupport] for testing.
-///
-/// Records option labels the same way as [FakeDialogSupport], and additionally
-/// records the descriptions of all multi select options.
+/// A fake [EnhancedDialogSupport] that also records multi-select descriptions.
 class FakeEnhancedDialogSupport extends FakeDialogSupport
     implements EnhancedDialogSupport {
-  // All the descriptions given for recorded multi select dialogs in order,
-  // parallel to [allMultiSelectOptions].
+  // Recorded multi-select descriptions, parallel to [allMultiSelectOptions].
   final List<List<String?>> allMultiSelectDescriptions = [];
 
   FakeEnhancedDialogSupport({super.skipSuggestedRepos});
@@ -109,7 +105,7 @@ class FakeEnhancedDialogSupport extends FakeDialogSupport
       title: title,
       initialSelected: initialSelected,
     );
-    // Only record descriptions if the dialog was recorded (not skipped).
+    // Only record descriptions when the dialog wasn't skipped.
     if (allMultiSelectOptions.length > recordedCount) {
       allMultiSelectDescriptions.add([for (final o in options) o.description]);
     }

@@ -1,5 +1,42 @@
 ## 0.6.0-wip
 
+- **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
+  `structuredContent` on `CallToolResult` and `ToolResultContent` from
+  `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in
+  2026-07-28 (SEP-2106). Add `hasStructuredContent` to tell an explicit JSON
+  `null` from an omitted field, and send an explicit `null` passed to the
+  `CallToolResult` and `ToolResultContent` factories instead of dropping it.
+- Make `elicitationId` optional on `ElicitRequest.url`, since 2026-07-28
+  removed it. A 2025-11-25 client still gets one, filled in when left out.
+- Throw an `ArgumentError` for a 2026-07-28 result whose `resultType` is
+  anything other than `complete` or `input_required`. Pass
+  `handleUnrecognizedResult` to `callTool`, `sendRequestWithInputs` or
+  `ServerConnection.sendRequestKeepingProgress` to answer such a result
+  yourself instead. An absent `resultType` still means `complete`, and earlier
+  revisions are unchanged.
+- Answer a method the negotiated revision does not accept, such as `ping` or
+  `resources/subscribe` on 2026-07-28, with `-32601` from
+  `handleRequestScopedMessage` instead of dispatching it. A notification for
+  one gets no response.
+- **BREAKING**: `MCPBase.sendRequestKeepingProgress` now takes `request` as a
+  named argument.
+- Answer `prompts/get` for an unknown prompt and `resources/subscribe` for an
+  unknown resource with a `-32602` error carrying `data.name` or `data.uri`,
+  instead of a `-32000` error with a stack trace.
+- **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
+  `RpcException` with `data.name` instead of returning an `isError` result.
+- Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
+  as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
+  one exact `multipleOf` check that compares the decimal values of both
+  numbers, so `int` and `double` agree on the VM and the web, and large values
+  such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
+- Compare `const` values structurally in `Schema.validate`, so an equal JSON
+  object or array matches, and make a `null` const accept only `null`.
+
+## 0.6.0-beta.0
+
+- Count `StringSchema` `minLength` and `maxLength` in Unicode code points
+  instead of UTF-16 code units, so an emoji counts as one character.
 - Validate the `Origin` header against `allowedOrigins` on
   `handleStreamableHttpRequest`, answering 403 when a request carries one the
   list leaves out. Leaving the argument off keeps the header unread.
@@ -12,15 +49,62 @@
 - Stop sending `notifications/roots/list_changed` to a server that speaks
   2026-07-28. An unsettled connection still gets it.
 - Add a client fixture for the MCP conformance suite under `tool/`.
+- Add `ServerConnection.listen`. It answers with a `Subscription` carrying
+  `id`, `acknowledged`, a `notifications` stream of `SubscriptionNotification`
+  records, and `done`. `Subscription.close()` ends only that subscription
+  without closing its connection. Subclasses reach the same ID capture through
+  the protected `MCPBase.sendRequestWithId`. A `ServerConnection` now handles
+  `notifications/subscriptions/acknowledged` itself. Registering another
+  handler for it throws.
+  On legacy versions `listen` gives a local view of the list-changed streams,
+  and of `resources/subscribe` for `resourceSubscriptions`.
 - Let `handleRequestScopedMessage` route server-to-client requests through an
   `onRequest` callback on revisions before 2026-07-28. Missing callbacks and
   invalid callback responses fail the server request without leaving it open.
 - Advertise the notification capabilities from a protected
   `MCPServer.advertisedCapabilities` getter, which `SubscriptionsSupport`
   overrides, instead of a type check on the server.
+- Add `SamplingMessage.meta`, and `SamplingMessage` now implements
+  `WithMetadata`.
+- `Result` now implements `WithMetadata`.
+- Add `size` to the `ResourceLink` factory.
+- Add `Content.resourceLink` and `Content.isResourceLink`.
 - Add `ToolUseContent`, `ToolResultContent`, a `SamplingMessageContentBlock`
   union for them, and a `tools` list on `CreateMessageRequest`.
+- Add `ServerConnection.listAllTools`, `listAllResources`,
+  `listAllResourceTemplates` and `listAllPrompts`. Each walks the pages of its
+  list request and yields the items as a `Stream`, stopping at a default
+  64-page `maxPageCount` that passing `null` lifts. The single-page methods are
+  unchanged.
+- Add `PaginatedRequest.copyWithCursor`, which the page walks above use to move
+  to the next page while keeping the entries already on the request.
+- Add an example pair under `example/` that greets over stdio and over
+  Streamable HTTP, asking who to greet with an `InputRequiredResult`.
+- Honour `notifications/cancelled`. A cancelled request goes quiet on the
+  wire. Progress stays off it once the request is cancelled, once a dropped
+  response has answered it, or when no active request owns its token. A
+  cancelled `subscriptions/listen` request ends its subscription instead of
+  waiting for shutdown. The handler keeps running, because the
+  specification asks a server to stop processing as a SHOULD and this
+  revision does not interrupt one. A handler that wants to stop reads
+  `MCPBase.captureIncomingRequestActivity`. `MCPBase.cancellations` reports
+  valid notifications so subclasses can log their reasons, and a cancellation
+  naming something that cannot be a JSON-RPC ID is reported on the protocol
+  log under a `!!!` prefix.
+  `MCPBase.sendRequestKeepingProgress` throws a `StateError` when the calling
+  handler's own request has been cancelled.
+- Add a Streamable HTTP client example under `example/`.
+- Add `ServerConnection.initializeAcrossVersions` for initializing a
+  connection to a server that may predate 2026-07-28. It takes an
+  `MCPServerInitialization`, now also exported from
+  `package:dart_mcp/client.dart`, and returns an `InitializedServer`.
+- Deprecate `ServerConnection.initialize`. Use `initializeAcrossVersions`
+  instead, which settles the version through discovery or the legacy
+  handshake.
 - **BREAKING**:
+  - The `SubscriptionsListenRequest` factory now requires `meta` as a
+    `MetaWithRequestEnvelope` instead of accepting an optional
+    `MetaWithProgressToken`.
   - `MCPBase` (including the `MCPServer.fromStreamChannel` and
     `ServerConnection.fromStreamChannel` constructors),
     `MCPClient.connectServer`, `MCPServerFactory`, and `stdioChannel` now
@@ -41,6 +125,15 @@
       which cannot be encoded.
     - On in-memory channels, `RpcException.data` is no longer normalized by a
       JSON round trip, so it can be an untyped map.
+  - `MCPBase.sendNotification` sends nothing while the request its handler
+    answers is cancelled, `MCPServer.log` included. A subscription a handler
+    opens for the life of the connection belongs in
+    `MCPBase.runOutsideRequest`, keeping it off that request.
+  - `MCPBase` now registers the handler for `notifications/cancelled`, so a
+    subclass that registered its own handler for that method must read
+    `MCPBase.cancellations` instead. A second registration for one method name
+    throws an `ArgumentError` out of `package:json_rpc_2`, before any message
+    flows.
   - Separate server feature registration from the legacy protocol handshake.
     `MCPServer.initialize` now accepts an `MCPServerInitialization` containing
     the protocol version, client information, and client capabilities, and
@@ -139,17 +232,30 @@
     name such as `example/` is still valid. Writing null `extensions` now
     leaves the key out instead of writing a null.
   - `SamplingMessage.content` and `CreateMessageResult.content` now read
-    `SamplingMessageContentBlock` instead of `Content`. `TextContent`,
-    `ImageContent` and `AudioContent` implement both types.
+    `List<SamplingMessageContentBlock>` instead of `Content`. The schema
+    allows one block or a list of them under `content`; both shapes read as a
+    list, and one block still goes on the wire as that block. A missing
+    `content` throws an `ArgumentError`. `TextContent`, `ImageContent` and
+    `AudioContent` implement both types.
     `ToolUseContent` and `ToolResultContent` implement only the new one,
     keeping a plain `tools/call` result from carrying tool content by
     accident. `ToolResultContent.content` still reads `List<Content>`,
     the union a tool result's payload uses in the schema.
+  - Rename `ProtocolVersion.isSupported` to `isLegacyVersion` and
+    `ProtocolVersion.latestSupported` to `lastLegacyVersion`.
+  - Remove the `meta` parameter from the `Completion` factory. It was never
+    written, and the schema has no `_meta` on a completion. Pass it to
+    `CompleteResult` instead.
+  - `ClientCapabilities.sampling` is now a `SamplingCapability` instead of a
+    `Map<String, Object?>`, with typed `context` and `tools`. Pass
+    `SamplingCapability(tools: {})` where you passed `{'tools': {}}`.
 - Cap the request body in `handleStreamableHttpRequest` at
   `maxRequestBodyBytes`, 4 MiB by default.
   Larger bodies get `413` and an invalid request error. The same cap is the
   discard budget. A client that has not finished sending may not read the
   response. Negative caps throw a `RangeError`.
+- Answer `415` and an invalid request error when a request body does not
+  arrive as `application/json`.
 - Add `supportsFormElicitation` and `supportsUrlElicitation` for a server to
   ask before it sends. An empty `elicitation` object still means form, the way
   `elicitation` read before the split.
@@ -311,7 +417,7 @@
   `ProgressToken` uses, so `CancelledNotification.requestId` threw for every
   id a peer can send and no id could be constructed to pass to the
   `CancelledNotification` factory.
-- Add `ProtocolVersion.v2026_07_28`. `ProtocolVersion.latestSupported` still
+- Add `ProtocolVersion.v2026_07_28`. `ProtocolVersion.lastLegacyVersion` still
   points at 2025-11-25, the newest version the legacy `initialize` handshake
   negotiates; transports for the request-scoped protocol carry their own set
   of supported versions.

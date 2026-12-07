@@ -8,8 +8,8 @@ import 'package:io/ansi.dart' as ansi;
 
 /// Interface for showing dialogs.
 ///
-/// Implementations may also implement [EnhancedDialogSupport] to support
-/// richer options (such as descriptions).
+/// Implement [EnhancedDialogSupport] to support richer options like
+/// descriptions.
 abstract interface class DialogSupport {
   /// Shows a single select dialog with the given [options].
   ///
@@ -36,22 +36,18 @@ abstract interface class DialogSupport {
 
 /// An option in an [EnhancedDialogSupport] dialog.
 final class SelectOption {
-  /// The main text displayed for this option.
+  /// The display text for this option.
   final String label;
 
-  /// Additional details about this option, shown in an implementation
-  /// specific way (for example, when the option is hovered).
+  /// Optional details about this option (e.g. shown on hover).
   ///
-  /// May contain newlines and ANSI SGR styling sequences.
+  /// May contain newlines and ANSI styling.
   final String? description;
 
   const SelectOption(this.label, {this.description});
 }
 
-/// A [DialogSupport] which also supports richer [SelectOption]s.
-///
-/// Callers should check whether a [DialogSupport] is an
-/// [EnhancedDialogSupport] and prefer these methods when it is.
+/// A [DialogSupport] that accepts [SelectOption]s with descriptions.
 abstract interface class EnhancedDialogSupport extends DialogSupport {
   /// Like [showSingleSelectDialog], but takes [SelectOption]s.
   Future<int?> showEnhancedSingleSelectDialog(
@@ -68,10 +64,10 @@ abstract interface class EnhancedDialogSupport extends DialogSupport {
 }
 
 /// Helpers to show [SelectOption] dialogs on any [DialogSupport], falling back
-/// to only the labels when it is not an [EnhancedDialogSupport].
+/// to plain labels when [EnhancedDialogSupport] is not implemented.
 extension SelectOptionDialogs on DialogSupport {
-  /// Shows [EnhancedDialogSupport.showEnhancedSingleSelectDialog] if
-  /// supported, otherwise [showSingleSelectDialog] with just the labels.
+  /// Uses [EnhancedDialogSupport.showEnhancedSingleSelectDialog] when
+  /// supported, falling back to [showSingleSelectDialog].
   Future<int?> showSingleSelectOptionsDialog(
     List<SelectOption> options, {
     String? title,
@@ -83,8 +79,8 @@ extension SelectOptionDialogs on DialogSupport {
     ], title: title),
   };
 
-  /// Shows [EnhancedDialogSupport.showEnhancedMultiSelectDialog] if
-  /// supported, otherwise [showMultiSelectDialog] with just the labels.
+  /// Uses [EnhancedDialogSupport.showEnhancedMultiSelectDialog] when
+  /// supported, falling back to [showMultiSelectDialog].
   Future<Set<int>?> showMultiSelectOptionsDialog(
     List<SelectOption> options, {
     String? title,

@@ -12,6 +12,7 @@ import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart';
 
 import '../api/api.dart';
+import '../shared.dart';
 import '../utils/constants.dart';
 import '../utils/json_rpc_2_object.dart';
 import '../utils/streamable_http.dart';
@@ -117,6 +118,29 @@ Future<void> handleStreamableHttpRequest(
   Set<String>? allowedOrigins,
 }) async {
   RangeError.checkNotNegative(maxRequestBodyBytes, 'maxRequestBodyBytes');
+  final decoded = await _readJson(request, maxRequestBodyBytes, allowedOrigins);
+  if (decoded == null) return;
+  final validated = await _validateRequest(request, decoded);
+  if (validated == null) return;
+  final (:method, :params, :initialization) = validated;
+  await _Dispatch(
+    request,
+    decoded,
+    method,
+    params,
+    keepAliveInterval: keepAliveInterval,
+    subscriptionNotifications: subscriptionNotifications,
+    onNotification: onNotification,
+  ).run(initialization, serverFactory);
+}
+
+/// Reads the body of [request] as one JSON object, or returns `null` once
+/// [request] has been answered instead.
+Future<Map<String, Object?>?> _readJson(
+  HttpRequest request,
+  int maxRequestBodyBytes,
+  Set<String>? allowedOrigins,
+) async {
   final response = request.response;
   if (request.method != 'POST') {
     response
@@ -124,7 +148,7 @@ Future<void> handleStreamableHttpRequest(
       ..headers.set(HttpHeaders.allowHeader, 'POST')
       ..contentLength = 0;
     await response.close();
-    return;
+    return null;
   }
 
   if (allowedOrigins != null) {
@@ -138,7 +162,7 @@ Future<void> handleStreamableHttpRequest(
         ..statusCode = HttpStatus.forbidden
         ..contentLength = 0;
       await response.close();
-      return;
+      return null;
     }
   }
 
@@ -157,7 +181,10 @@ Future<void> handleStreamableHttpRequest(
       response,
       HttpStatus.unsupportedMediaType,
       RpcException(
-        McpErrorCodes.headerMismatch,
+        // The schema binds `HeaderMismatch` to `400`, and `Content-Type` is
+        // not among the request headers the specification requires. An
+        // oversized body already gets this code.
+        error_code.INVALID_REQUEST,
         'The request body must be sent as ${ContentType.json.mimeType}',
       ),
       null,
@@ -174,10 +201,10 @@ Future<void> handleStreamableHttpRequest(
     } on IOException {
       // The client disconnected before its body arrived. There is no
       // response left to write.
-      return;
+      return null;
     }
     if (fits) await rejectMediaType();
-    return;
+    return null;
   }
 
   final Object? decoded;
@@ -190,24 +217,25 @@ Future<void> handleStreamableHttpRequest(
       keep: bytes.add,
       reject: () => _rejectTooLarge(response, maxRequestBodyBytes),
     );
-    if (!fits) return;
+    if (!fits) return null;
     body = utf8.decode(bytes.takeBytes());
     decoded = jsonDecode(body);
   } on FormatException catch (e) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(error_code.PARSE_ERROR, 'Invalid JSON: ${e.message}'),
       body,
     );
+    return null;
   } on IOException {
     // The client disconnected before its body arrived. There is no response
     // left to write.
-    return;
+    return null;
   }
 
   if (decoded is List) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -217,9 +245,10 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   if (decoded is! Map<String, Object?>) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -228,11 +257,29 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
+  return decoded;
+}
 
+/// What [_validateRequest] reads from a request that passes its checks.
+typedef _ValidatedRequest =
+    ({
+      String method,
+      Map<String, Object?> params,
+      MCPServerInitialization initialization,
+    });
+
+/// Checks [decoded] as a JSON-RPC request with the headers and `_meta`
+/// envelope it needs, or returns `null` once [request] has been answered.
+Future<_ValidatedRequest?> _validateRequest(
+  HttpRequest request,
+  Map<String, Object?> decoded,
+) async {
+  final response = request.response;
   final object = JsonRpc2Object.fromMap(decoded);
   if (object.kind == JsonRpc2Kind.response) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -241,11 +288,12 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   final method = decoded[Keys.method];
   if (method is! String) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -254,6 +302,7 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   if (object.kind == JsonRpc2Kind.notification) {
@@ -266,11 +315,11 @@ Future<void> handleStreamableHttpRequest(
       ..statusCode = HttpStatus.accepted
       ..contentLength = 0;
     await response.close();
-    return;
+    return null;
   }
 
   if (object.id == null) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -279,13 +328,14 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   // A request may be answered with either a JSON object or an SSE stream, so
   // the client has to accept both shapes.
   if (!_accepts(request, ContentType.json.mimeType) ||
       !_accepts(request, eventStreamMimeType)) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -295,11 +345,12 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   final headerVersion = _singleTokenHeader(request, protocolVersionHeader);
   if (headerVersion == null) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -308,11 +359,12 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   final protocolVersion = ProtocolVersion.tryParse(headerVersion);
   if (protocolVersion == null ||
       !_supportedVersions.contains(protocolVersion)) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -327,11 +379,12 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   final headerMethod = _singleTokenHeader(request, mcpMethodHeader);
   if (headerMethod == null) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -340,12 +393,13 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
   final params = decoded[Keys.params];
   final meta = params is Map<String, Object?> ? params[Keys.meta] : null;
   if (params is! Map<String, Object?> || meta is! Map<String, Object?>) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException.invalidParams(
@@ -353,10 +407,11 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   final bodyVersion = meta[Keys.protocolVersionMeta];
   if (bodyVersion is! String) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException.invalidParams(
@@ -364,10 +419,11 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   final capabilities = meta[Keys.clientCapabilitiesMeta];
   if (capabilities is! Map<String, Object?>) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException.invalidParams(
@@ -375,6 +431,7 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   late final ClientCapabilities clientCapabilities;
   try {
@@ -383,7 +440,7 @@ Future<void> handleStreamableHttpRequest(
     // and not a bug on this side.
     // ignore: avoid_catching_errors
   } on ArgumentError {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException.invalidParams(
@@ -392,10 +449,11 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   final clientInfo = meta[Keys.clientInfoMeta];
   if (clientInfo is! Map<String, Object?>?) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException.invalidParams(
@@ -403,6 +461,7 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   final rawLogLevel = meta[Keys.logLevelMeta];
   LoggingLevel? logLevel;
@@ -411,7 +470,7 @@ Future<void> handleStreamableHttpRequest(
       (level) => level.name == rawLogLevel,
     );
     if (logLevel == null) {
-      return _reject(
+      await _reject(
         response,
         HttpStatus.badRequest,
         RpcException.invalidParams(
@@ -421,11 +480,12 @@ Future<void> handleStreamableHttpRequest(
         ),
         decoded,
       );
+      return null;
     }
   }
 
   if (headerVersion != bodyVersion) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -435,9 +495,10 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
   if (headerMethod != method) {
-    return _reject(
+    await _reject(
       response,
       HttpStatus.badRequest,
       RpcException(
@@ -446,50 +507,16 @@ Future<void> handleStreamableHttpRequest(
       ),
       decoded,
     );
+    return null;
   }
 
-  final nameParam = mcpNameParams[method];
-  if (nameParam != null) {
-    final headerName = _singleHeader(request, mcpNameHeader);
-    if (headerName == null) {
-      return _reject(
-        response,
-        HttpStatus.badRequest,
-        RpcException(
-          McpErrorCodes.headerMismatch,
-          'A single $mcpNameHeader header is required for $method',
-        ),
-        decoded,
-      );
-    }
-    final String decodedName;
-    try {
-      decodedName = _decodeSentinel(headerName);
-    } on FormatException {
-      return _reject(
-        response,
-        HttpStatus.badRequest,
-        RpcException(
-          McpErrorCodes.headerMismatch,
-          'The $mcpNameHeader header is not valid base64',
-        ),
-        decoded,
-      );
-    }
-    if (decodedName != params[nameParam]) {
-      return _reject(
-        response,
-        HttpStatus.badRequest,
-        RpcException(
-          McpErrorCodes.headerMismatch,
-          'The $mcpNameHeader header does not match params.$nameParam',
-        ),
-        decoded,
-      );
-    }
+  final nameRejection = _checkMcpNameHeader(request, method, params);
+  if (nameRejection != null) {
+    await _reject(response, HttpStatus.badRequest, nameRejection, decoded);
+    return null;
   }
 
-  if (!protocolVersion.methodIsValid(method) && _someRevisionDefines(method)) {
+  if (methodOutsideRevision(protocolVersion, method)) {
     // A method an earlier revision defined and this one took out is unknown
     // here, not a dispatcher error. A mixin or a capability registers handlers
     // for several of them, so a request would reach one without this check. A
@@ -497,186 +524,26 @@ Future<void> handleStreamableHttpRequest(
     // answer its own.
     // A legacy client never gets here. It fails the version or header checks
     // above with the `400 Bad Request` prescribed by the compatibility matrix.
-    return _reject(
+    await _reject(
       response,
       HttpStatus.notFound,
       RpcException.methodNotFound(method),
       decoded,
     );
+    return null;
   }
 
-  final answer = _Answer(response, keepAliveInterval: keepAliveInterval);
-  var pendingNotifications =
-      method == CallToolRequest.methodName ? <Map<String, Object?>>[] : null;
-  MCPServer? activeServer;
-  StreamSubscription<Map<String, Object?>>? notificationSubscription;
-  var responseClosed = false;
-  var listenFailed = false;
-  unawaited(() async {
-    try {
-      await response.done;
-    } on IOException {
-      // A disconnected client cannot receive another response.
-    }
-    if (!answer.isStreaming || answer.isFinished) return;
-    responseClosed = true;
-    answer.cancel();
-    await notificationSubscription?.cancel();
-    final server = activeServer;
-    if (server != null && server.isActive) await server.shutdown();
-  }());
-
-  /// Writes [notification] to the response stream, skipping the ones an
-  /// embedder serves on a listen stream.
-  void writeNotification(Map<String, Object?> notification) {
-    if (!_listenStreamNotifications.contains(notification[Keys.method])) {
-      answer.notify(notification);
-    }
-  }
-
-  /// Writes the notifications held back so far and stops holding any more.
-  void releasePendingNotifications() {
-    final pending = pendingNotifications;
-    if (pending == null) return;
-    pendingNotifications = null;
-    for (final notification in pending) {
-      writeNotification(notification);
-    }
-  }
-
-  SubscriptionFilter? accepted;
-  void deliverSubscriptionNotification(Map<String, Object?> notification) {
-    final notificationMethod = notification[Keys.method];
-    if (!_listenStreamNotifications.contains(notificationMethod)) return;
-    final selected = switch (notificationMethod) {
-      ToolListChangedNotification.methodName =>
-        accepted?.toolsListChanged == true,
-      PromptListChangedNotification.methodName =>
-        accepted?.promptsListChanged == true,
-      ResourceListChangedNotification.methodName =>
-        accepted?.resourcesListChanged == true,
-      ResourceUpdatedNotification.methodName =>
-        accepted?.resourceSubscriptions?.contains(
-              (notification[Keys.params] as Map?)?[Keys.uri],
-            ) ==
-            true,
-      _ => false,
-    };
-    if (!selected) return;
-    final params = notification[Keys.params] as Map<String, Object?>?;
-    final meta = params?[Keys.meta];
-    answer.notify({
-      ...notification,
-      Keys.params: {
-        ...?params,
-        Keys.meta: MetaWithSubscriptionId.fromMap({
-          if (meta is Map<String, Object?>) ...meta,
-          Keys.subscriptionIdMeta: object.id,
-        }),
-      },
-    });
-  }
-
-  final Map<String, Object?>? result;
-  try {
-    result = await handleRequestScopedMessage(
-      decoded,
-      MCPServerInitialization(
-        protocolVersion: protocolVersion,
-        clientCapabilities: clientCapabilities,
-        clientInfo:
-            clientInfo == null ? null : Implementation.fromMap(clientInfo),
-        logLevel: logLevel,
-      ),
-      (channel) {
-        final server = serverFactory(channel);
-        activeServer = server;
-        if (responseClosed && server.isActive) unawaited(server.shutdown());
-        return server;
-      },
-      onNotification: (notification) {
-        final notificationMethod = notification[Keys.method];
-        if (method == SubscriptionsListenRequest.methodName) {
-          if (notificationMethod ==
-              SubscriptionsAcknowledgedNotification.methodName) {
-            final params = notification[Keys.params];
-            if (params is! Map<String, Object?>) {
-              listenFailed = true;
-              unawaited(() async {
-                await notificationSubscription?.cancel();
-                await answer.finish(
-                  RpcException(
-                    error_code.INTERNAL_ERROR,
-                    'The `${SubscriptionsAcknowledgedNotification.methodName}` '
-                    'params got `$params`, but must be a JSON object.',
-                  ).serialize(decoded),
-                );
-                final server = activeServer;
-                if (server != null && server.isActive) await server.shutdown();
-              }());
-            } else {
-              accepted =
-                  SubscriptionsAcknowledgedNotification.fromMap(
-                    params,
-                  ).notifications;
-              answer.notify(notification);
-              notificationSubscription ??= subscriptionNotifications?.listen(
-                deliverSubscriptionNotification,
-              );
-            }
-          } else if (_listenStreamNotifications.contains(notificationMethod)) {
-            if (subscriptionNotifications == null) {
-              deliverSubscriptionNotification(notification);
-            }
-          }
-        } else {
-          final pending = pendingNotifications;
-          if (pending == null) {
-            writeNotification(notification);
-          } else {
-            pending.add(notification);
-          }
-        }
-        onNotification?.call(notification);
-      },
-      beforeDispatch:
-          method == CallToolRequest.methodName
-              ? (server) {
-                final rejection = _checkMcpParamHeaders(
-                  request,
-                  params,
-                  server,
-                );
-                if (rejection != null) return rejection;
-                releasePendingNotifications();
-                return null;
-              }
-              : null,
-    );
-  } catch (_) {
-    // The server could not be built for this request. Answer before the error
-    // leaves this function, so an embedder that discards the returned future
-    // does not leave the connection open. A server that emitted a notification
-    // while initializing has already committed the stream, and headers cannot
-    // be set on it a second time. The answer goes out on the stream instead of
-    // starting a fresh response, so a `tools/call` releases the notifications
-    // it was holding back before answering.
-    releasePendingNotifications();
-    await notificationSubscription?.cancel();
-    await answer.finish(
-      RpcException(
-        error_code.INTERNAL_ERROR,
-        'The server failed to initialize',
-      ).serialize(decoded),
-    );
-    rethrow;
-  }
-
-  // Notifications returned above, so a dispatched request always has a
-  // response.
-  if (responseClosed || listenFailed) return;
-  await notificationSubscription?.cancel();
-  await answer.finish(result!);
+  return (
+    method: method,
+    params: params,
+    initialization: MCPServerInitialization(
+      protocolVersion: protocolVersion,
+      clientCapabilities: clientCapabilities,
+      clientInfo:
+          clientInfo == null ? null : Implementation.fromMap(clientInfo),
+      logLevel: logLevel,
+    ),
+  );
 }
 
 /// The HTTP status for a dispatched JSON-RPC [response] map.
@@ -714,6 +581,48 @@ const _listenStreamNotifications = {
   ResourceListChangedNotification.methodName,
   ResourceUpdatedNotification.methodName,
 };
+
+/// Whether [filter], as a `subscriptions/listen` acknowledgement accepted it,
+/// selects [notification] for the listen stream.
+bool _selects(
+  SubscriptionFilter? filter,
+  Map<String, Object?> notification,
+) => switch (notification[Keys.method]) {
+  ToolListChangedNotification.methodName => filter?.toolsListChanged == true,
+  PromptListChangedNotification.methodName =>
+    filter?.promptsListChanged == true,
+  ResourceListChangedNotification.methodName =>
+    filter?.resourcesListChanged == true,
+  ResourceUpdatedNotification.methodName => switch (notification[Keys.params]) {
+    final Map<String, Object?> params =>
+      filter?.resourceSubscriptions?.contains(params[Keys.uri]) == true,
+    _ => false,
+  },
+  _ => false,
+};
+
+/// A copy of [notification] with [subscriptionId] added to its `_meta`.
+///
+/// The original is left unchanged because a shared stream can hand the same
+/// notification to several listen requests.
+Map<String, Object?> _withSubscriptionId(
+  Map<String, Object?> notification,
+  Object? subscriptionId,
+) {
+  final params = notification[Keys.params];
+  final paramsMap = params is Map<String, Object?> ? params : null;
+  final meta = paramsMap?[Keys.meta];
+  return {
+    ...notification,
+    Keys.params: {
+      ...?paramsMap,
+      Keys.meta: MetaWithSubscriptionId.fromMap({
+        if (meta is Map<String, Object?>) ...meta,
+        Keys.subscriptionIdMeta: subscriptionId,
+      }),
+    },
+  };
+}
 
 const _sseKeepAlive = ': keep-alive\n\n';
 
@@ -788,6 +697,187 @@ class _Answer {
 
   void cancel() {
     _keepAlive?.cancel();
+  }
+}
+
+/// Manages the lifecycle and notification state of a validated request.
+class _Dispatch {
+  _Dispatch(
+    this.request,
+    this.decoded,
+    this.method,
+    this.params, {
+    required Duration keepAliveInterval,
+    required this.subscriptionNotifications,
+    required this.onNotification,
+  }) : answer = _Answer(request.response, keepAliveInterval: keepAliveInterval),
+       pendingNotifications = method == CallToolRequest.methodName ? [] : null;
+
+  final HttpRequest request;
+  final Map<String, Object?> decoded;
+  final String method;
+  final Map<String, Object?> params;
+  final Stream<Map<String, Object?>>? subscriptionNotifications;
+  final void Function(Map<String, Object?> notification)? onNotification;
+  final _Answer answer;
+  List<Map<String, Object?>>? pendingNotifications;
+  MCPServer? activeServer;
+  StreamSubscription<Map<String, Object?>>? notificationSubscription;
+  bool responseClosed = false;
+  bool listenFailed = false;
+  SubscriptionFilter? accepted;
+
+  /// Shuts the request down when its SSE response closes before the result.
+  Future<void> watchResponse() async {
+    try {
+      await request.response.done;
+    } on IOException {
+      // A disconnected client cannot receive another response.
+    }
+    if (!answer.isStreaming || answer.isFinished) return;
+    responseClosed = true;
+    answer.cancel();
+    await notificationSubscription?.cancel();
+    await shutDownActiveServer();
+  }
+
+  /// Shuts down the server built for this request if it is still running.
+  Future<void> shutDownActiveServer() async {
+    final server = activeServer;
+    if (server != null && server.isActive) await server.shutdown();
+  }
+
+  /// Writes [notification] to the response stream, skipping the ones an
+  /// embedder serves on a listen stream.
+  void writeNotification(Map<String, Object?> notification) {
+    if (!_listenStreamNotifications.contains(notification[Keys.method])) {
+      answer.notify(notification);
+    }
+  }
+
+  /// Writes the notifications held back so far and stops holding any more.
+  void releasePendingNotifications() {
+    final pending = pendingNotifications;
+    if (pending == null) return;
+    pendingNotifications = null;
+    for (final notification in pending) {
+      writeNotification(notification);
+    }
+  }
+
+  /// Writes [notification], or holds it back while a `tools/call` waits for
+  /// its header check.
+  void writeOrHoldNotification(Map<String, Object?> notification) {
+    final pending = pendingNotifications;
+    if (pending == null) {
+      writeNotification(notification);
+    } else {
+      pending.add(notification);
+    }
+  }
+
+  /// Writes [notification] to the listen stream when the accepted filter
+  /// selects it.
+  void deliverSubscriptionNotification(Map<String, Object?> notification) {
+    if (!_selects(accepted, notification)) return;
+    answer.notify(_withSubscriptionId(notification, decoded[Keys.id]));
+  }
+
+  /// Starts the listen stream with the filter [acknowledgement] accepted, or
+  /// fails the request when its params are not a JSON object.
+  void onAcknowledged(Map<String, Object?> acknowledgement) {
+    final params = acknowledgement[Keys.params];
+    if (params is! Map<String, Object?>) {
+      listenFailed = true;
+      unawaited(() async {
+        await notificationSubscription?.cancel();
+        await answer.finish(
+          RpcException(
+            error_code.INTERNAL_ERROR,
+            'The `${SubscriptionsAcknowledgedNotification.methodName}` '
+            'params got `$params`, but must be a JSON object.',
+          ).serialize(decoded),
+        );
+        await shutDownActiveServer();
+      }());
+      return;
+    }
+    accepted =
+        SubscriptionsAcknowledgedNotification.fromMap(params).notifications;
+    answer.notify(acknowledgement);
+    notificationSubscription ??= subscriptionNotifications?.listen(
+      deliverSubscriptionNotification,
+    );
+  }
+
+  /// Routes a server notification by this request's method.
+  void routeNotification(Map<String, Object?> notification) {
+    if (method != SubscriptionsListenRequest.methodName) {
+      writeOrHoldNotification(notification);
+    } else if (notification[Keys.method] ==
+        SubscriptionsAcknowledgedNotification.methodName) {
+      onAcknowledged(notification);
+    } else if (subscriptionNotifications == null) {
+      // Without a shared stream, the listen request's own server is the
+      // only source of the changes it selects.
+      deliverSubscriptionNotification(notification);
+    }
+    onNotification?.call(notification);
+  }
+
+  /// Rejects mismatched `Mcp-Param` headers, else releases held notifications.
+  RpcException? checkToolCallHeaders(MCPServer server) {
+    final rejection = _checkMcpParamHeaders(request, params, server);
+    if (rejection != null) return rejection;
+    releasePendingNotifications();
+    return null;
+  }
+
+  /// Answers the request with a server built by [serverFactory].
+  Future<void> run(
+    MCPServerInitialization initialization,
+    MCPServerFactory serverFactory,
+  ) async {
+    unawaited(watchResponse());
+    final Map<String, Object?>? result;
+    try {
+      result = await handleRequestScopedMessage(
+        decoded,
+        initialization,
+        (channel) {
+          final server = serverFactory(channel);
+          activeServer = server;
+          if (responseClosed) unawaited(shutDownActiveServer());
+          return server;
+        },
+        onNotification: routeNotification,
+        beforeDispatch:
+            method == CallToolRequest.methodName ? checkToolCallHeaders : null,
+      );
+    } catch (_) {
+      // The server could not be built for this request. Answer before the
+      // error leaves this function, so an embedder that discards the returned
+      // future does not leave the connection open. A server that emitted a
+      // notification while initializing has already committed the stream, and
+      // headers cannot be set on it a second time. The answer goes out on the
+      // stream instead of starting a fresh response, so a `tools/call`
+      // releases the notifications it was holding back before answering.
+      releasePendingNotifications();
+      await notificationSubscription?.cancel();
+      await answer.finish(
+        RpcException(
+          error_code.INTERNAL_ERROR,
+          'The server failed to initialize',
+        ).serialize(decoded),
+      );
+      rethrow;
+    }
+
+    // A notification is answered before dispatch, so a dispatched request
+    // always has a response.
+    if (responseClosed || listenFailed) return;
+    await notificationSubscription?.cancel();
+    await answer.finish(result!);
   }
 }
 
@@ -912,22 +1002,52 @@ String _decodeSentinel(String value) =>
 
 /// The protocol versions this handler implements.
 ///
-/// The legacy handshake negotiates [ProtocolVersion.latestSupported] instead.
+/// The legacy handshake negotiates [ProtocolVersion.lastLegacyVersion] instead.
 /// The request-scoped protocol this transport speaks was introduced later, so
 /// the two sets are deliberately separate.
 const _supportedVersions = {ProtocolVersion.v2026_07_28};
-
-/// Whether any revision of the protocol defines [method].
-///
-/// A method none of them define belongs to the server, not to the protocol,
-/// so the transport leaves it to the dispatcher.
-bool _someRevisionDefines(String method) =>
-    ProtocolVersion.values.any((v) => v.addedMethods.contains(method));
 
 /// A number with an optional minus sign and fractional part.
 ///
 /// https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
 final _decimal = RegExp(r'^-?\d+(\.\d+)?$');
+
+/// Validates the `Mcp-Name` header of [request] against the value in [params]
+/// that names the target of [method].
+///
+/// Returns `null` when the header matches, or when [method] takes no
+/// `Mcp-Name` header.
+RpcException? _checkMcpNameHeader(
+  HttpRequest request,
+  String method,
+  Map<String, Object?> params,
+) {
+  final nameParam = mcpNameParams[method];
+  if (nameParam == null) return null;
+  final headerName = _singleHeader(request, mcpNameHeader);
+  if (headerName == null) {
+    return RpcException(
+      McpErrorCodes.headerMismatch,
+      'A single $mcpNameHeader header is required for $method',
+    );
+  }
+  final String decodedName;
+  try {
+    decodedName = _decodeSentinel(headerName);
+  } on FormatException {
+    return RpcException(
+      McpErrorCodes.headerMismatch,
+      'The $mcpNameHeader header is not valid base64',
+    );
+  }
+  if (decodedName != params[nameParam]) {
+    return RpcException(
+      McpErrorCodes.headerMismatch,
+      'The $mcpNameHeader header does not match params.$nameParam',
+    );
+  }
+  return null;
+}
 
 /// Validates annotated primitive arguments in [params] against [request].
 ///

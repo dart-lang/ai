@@ -21,6 +21,7 @@ import 'package:test/test.dart';
 import 'package:unified_analytics/testing.dart';
 import 'package:unified_analytics/unified_analytics.dart' as ua;
 import 'package:vm_service/vm_service.dart';
+import 'package:vm_service/vm_service_io.dart';
 
 import '../test_harness.dart';
 
@@ -147,8 +148,50 @@ void main() {
         expect(text, contains('WS URI:'));
         expect(text, contains(testHarness.fakeEditorExtension!.dtdUri));
         expect(text, contains(secondEditorExtension.dtdUri));
-        expect(text, contains('Workspace Root:'));
+        expect(
+          text,
+          anyOf(contains('Workspace Root:'), contains('Working Directory:')),
+        );
         expect(text, contains('PID:'));
+      });
+
+      test('connecting to an already connected DTD succeeds', () async {
+        final result = await testHarness.connectToDtd();
+        expect(result.isError, isNot(true));
+        expect(
+          (result.content.single as TextContent).text,
+          startsWith(
+            'Already connected to ${testHarness.fakeEditorExtension!.dtdUri}',
+          ),
+        );
+
+        final listResult = await testHarness.callTool(
+          CallToolRequest(
+            name: ToolNames.dtd.name,
+            arguments: {ParameterNames.command: DtdCommand.listDtdUris},
+          ),
+        );
+        expect(
+          (listResult.content.last as TextContent).text,
+          contains(
+            'Already connected to: ${testHarness.fakeEditorExtension!.dtdUri}',
+          ),
+        );
+      });
+
+      test('listConnectedApps with no running apps is not an error and gives '
+          'guidance', () async {
+        final result = await testHarness.callTool(
+          CallToolRequest(
+            name: ToolNames.dtd.name,
+            arguments: {ParameterNames.command: DtdCommand.listConnectedApps},
+          ),
+        );
+        expect(result.isError, isNot(true));
+        final text = result.content.map((c) => (c as TextContent).text).join();
+        expect(text, contains('No connected apps found.'));
+        expect(text, contains('No running apps were found'));
+        expect(text, contains(DtdCommand.listDtdUris));
       });
 
       test('can list connected apps across multiple DTDs', () async {
@@ -1327,6 +1370,118 @@ void main() {
         await testHarness.stopDebugSession(debugSession);
       });
 
+      test('calls and lists services registered by other clients', () async {
+        final debugSession = await testHarness.startDebugSession(
+          dartCliAppsPath,
+          'bin/infinite_wait.dart',
+          isFlutter: false,
+        );
+        await debugSession.appProcess.stdout.next;
+        // Make sure the server is connected to the app.
+        await _getIsolateId(testHarness);
+
+        const service = 'echoService';
+        Future<VmService> registerClient(String alias) async {
+          final client = await vmServiceConnectUri(
+            debugSession.vmServiceUri.toString(),
+          );
+          addTearDown(client.dispose);
+          client.registerServiceCallback(
+            service,
+            (params) async => {
+              'result': {'alias': alias, ...params},
+            },
+          );
+          await client.registerService(service, alias);
+          return client;
+        }
+
+        final callByServiceName = CallToolRequest(
+          name: ToolNames.vmService.name,
+          arguments: {
+            ParameterNames.command: VmServiceCommand.callMethod,
+            ParameterNames.method: service,
+            ParameterNames.arguments: {'message': 'hello'},
+          },
+        );
+
+        await registerClient('First client');
+        final result = await testHarness.callToolWithRetry(callByServiceName);
+        expect(
+          jsonDecode((result.content.single as TextContent).text),
+          allOf(
+            containsPair('alias', 'First client'),
+            containsPair('message', 'hello'),
+          ),
+        );
+
+        final listRequest = CallToolRequest(
+          name: ToolNames.vmService.name,
+          arguments: {
+            ParameterNames.command: VmServiceCommand.listRegisteredServices,
+          },
+        );
+        final listResult = await testHarness.callTool(listRequest);
+        expect(jsonDecode((listResult.content.single as TextContent).text), [
+          {
+            'service': service,
+            'method': endsWith('.$service'),
+            'alias': 'First client',
+          },
+        ]);
+
+        final second = await registerClient('Second client');
+        final ambiguousResult = await testHarness.callToolWithRetry(
+          callByServiceName,
+          expectError: true,
+        );
+        final ambiguousText =
+            (ambiguousResult.content.single as TextContent).text;
+        expect(ambiguousText, contains('Multiple clients registered'));
+        expect(ambiguousText, contains('(First client)'));
+        expect(ambiguousText, contains('(Second client)'));
+
+        // The namespaced method name still targets a specific client.
+        final services =
+            jsonDecode(
+                  ((await testHarness.callTool(listRequest)).content.single
+                          as TextContent)
+                      .text,
+                )
+                as List;
+        expect(services, hasLength(2));
+        final secondMethod =
+            (services.singleWhere((s) => (s as Map)['alias'] == 'Second client')
+                    as Map)['method']
+                as String;
+        final secondResult = await testHarness.callTool(
+          CallToolRequest(
+            name: ToolNames.vmService.name,
+            arguments: {
+              ParameterNames.command: VmServiceCommand.callMethod,
+              ParameterNames.method: secondMethod,
+            },
+          ),
+        );
+        expect(
+          jsonDecode((secondResult.content.single as TextContent).text),
+          containsPair('alias', 'Second client'),
+        );
+
+        // Once the second client goes away, the service name is unambiguous.
+        await second.dispose();
+        final afterDispose = await testHarness.callToolWithRetry(
+          callByServiceName,
+        );
+        expect(
+          jsonDecode((afterDispose.content.single as TextContent).text),
+          containsPair('alias', 'First client'),
+        );
+
+        debugSession.appProcess.stdin.writeln('q');
+        await testHarness.stopDebugSession(debugSession);
+      });
+
       test('reports errors from VM service method calls', () async {
         final debugSession = await testHarness.startDebugSession(
           dartCliAppsPath,
@@ -1449,6 +1604,54 @@ void main() {
     });
   });
 
+  group('when not connected to DTD', () {
+    late TestHarness testHarness;
+
+    setUp(() async {
+      testHarness = await TestHarness.start(
+        featuresConfig: FeaturesConfiguration(
+          enabledNames: {FeatureCategory.dartToolingDaemon.name},
+        ),
+        processManager: const LocalProcessManager(),
+      );
+    });
+
+    void expectConnectGuidance(CallToolResult result) {
+      expect(result.isError, isTrue);
+      final text = (result.content.single as TextContent).text;
+      expect(text, contains('Not connected to the Dart Tooling Daemon'));
+      expect(
+        text,
+        contains(
+          '`{"${ParameterNames.command}": "${DtdCommand.connect}", '
+          '"${ParameterNames.uri}": "<WS URI>"}`',
+        ),
+      );
+      // The available DTD URIs are included inline.
+      expect(text, contains('WS URI:'));
+      expect(text, contains(testHarness.fakeEditorExtension!.dtdUri));
+    }
+
+    test('listConnectedApps explains how to connect', () async {
+      final result = await testHarness.callTool(
+        CallToolRequest(
+          name: ToolNames.dtd.name,
+          arguments: {ParameterNames.command: DtdCommand.listConnectedApps},
+        ),
+        expectError: true,
+      );
+      expectConnectGuidance(result);
+    });
+
+    test('app tools explain how to connect', () async {
+      final result = await testHarness.callTool(
+        CallToolRequest(name: ToolNames.hotReload.name),
+        expectError: true,
+      );
+      expectConnectGuidance(result);
+    });
+  });
+
   test('connect_to_dtd will reject a vm service URI', () async {
     final testHarness = await TestHarness.start(inProcess: true);
     final debugSession = await testHarness.startDebugSession(
@@ -1542,7 +1745,7 @@ void main() {
       expect(failResult.isError, isTrue);
       expect(
         (failResult.content.first as TextContent).text,
-        contains('No active app connection'),
+        contains('Not connected to the Dart Tooling Daemon'),
       );
 
       debugSession.appProcess.stdin.writeln('q');
@@ -1593,7 +1796,7 @@ void main() {
           // If it got disconnected mid-call
           contains('Service connection disposed'),
           // If it was disposed prior to the call
-          contains('No active app connection'),
+          contains('Not connected to the Dart Tooling Daemon'),
         ),
       );
     });

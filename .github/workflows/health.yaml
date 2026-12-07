@@ -3,6 +3,9 @@
 # BSD-style license that can be found in the LICENSE file.
 
 name: Health
+permissions:
+  contents: read
+
 on:
   pull_request:
     branches: [ main ]
@@ -10,11 +13,13 @@ on:
 
 jobs:
   health:
-    uses: dart-lang/ecosystem/.github/workflows/health.yaml@fc3dd9a17a8e18b3b4aa5abac8a0f4a679fe2d57
+    uses: dart-lang/ecosystem/.github/workflows/health.yaml@1d2b5ff862c6b93cd86dd06eadac4c9f4d5d6c20 # main
     with:
       # TODO: Add breaking check once we have a real version published to
       # compare against.
-      checks: "version,changelog,do-not-submit"
+      checks: "changelog,do-not-submit,publish"
+      fail_on: "changelog,do-not-submit,publish"
+      warn_on: "license,coverage,breaking,leaking,unused-dependencies"
       flutter_packages: "pkgs/dart_mcp_server/test_fixtures/counter_app"
       sdk: dev
     permissions:

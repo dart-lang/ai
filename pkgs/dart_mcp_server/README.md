@@ -171,17 +171,42 @@ available to the agent. For example, in a GEMINI.md file in your project:
 
 ## Tools
 
+Not all tools are enabled by default. Use the `--enable` and `--disable` flags
+to control which tools are available, by tool name or by category. For example,
+to enable the tools for launching and managing Flutter apps (the
+`flutter_app_lifecycle` category):
+
+```json
+{
+  "mcpServers": {
+    "dart": {
+      "command": "dart",
+      "args": [
+        "mcp-server",
+        "--enable",
+        "flutter_app_lifecycle"
+      ]
+    }
+  }
+}
+```
+
+Enabling a category also enables any tools in that category which are disabled
+by default. Disabling takes precedence over enabling at the same level, and
+names take precedence over categories. Run `dart mcp-server --help` for the
+full list of tool and category names.
+
 <!-- run 'dart tool/update_readme.dart' to update -->
 
 <!-- generated -->
 
-| Tool Name | Title | Description | Categories | Enabled |
+| Tool Name | Title | Description | Categories | Enabled by default |
 | --- | --- | --- | --- | --- |
 | `analyze_files` | Analyze projects | Analyzes specific paths, or the entire project, for errors. | analysis | Yes |
 | `create_project` | Create project | Creates a new Dart or Flutter project. | cli | No |
 | `dart_fix` | Dart fix | Runs `dart fix --apply` for the given project roots. | cli | No |
 | `dart_format` | Dart format | Runs `dart format .` for the given project roots. | cli | No |
-| `dtd` | Dart Tooling Daemon | Manage live app connections to Dart and Flutter apps using the Dart Tooling Daemon (DTD). Start by using the `listDtdUris` command to find available DTD URIs, followed by the `connect` command with the desired URI to connect to. Apps from a given DTD instance are automatically connected to, and you can use the `listConnectedApps` command to see the list of connected apps. If you see DTD instances with a working dir that looks like a home directory, these are likely connected to an IDE and you should connect to those to find IDE launched apps. | dart_tooling_daemon | Yes |
+| `dtd` | Dart Tooling Daemon | Manage live app connections to running Dart and Flutter apps using the Dart Tooling Daemon (DTD). A DTD connection is REQUIRED before listing apps or using any tool that interacts with a running app (hot reload/restart, runtime errors, widget inspector, flutter driver, vm service, etc). Workflow:<br>1. `listDtdUris`: find available DTD instances and their URIs. If you see DTD instances with a working dir that looks like a home directory, these are likely connected to an IDE and you should connect to those to find IDE launched apps.<br>2. `connect` with the chosen `uri`. All apps registered with that DTD instance are connected to automatically.<br>3. `listConnectedApps` (optional): list the apps on all connected DTD instances. This only returns apps after step 2.<br>Use `disconnect` to disconnect from a DTD instance. | dart_tooling_daemon | Yes |
 | `flutter_driver_command` | Flutter Driver | Run a flutter driver command | flutter_driver | Yes |
 | `get_active_location` | Get Active Editor Location | Retrieves the current active location (e.g., cursor position) in the connected editor. Requires an active DTD connection. | dart_tooling_daemon | No |
 | `get_app_logs` |  | Returns the collected logs for a given flutter run process id. Can only retrieve logs started by the launch_app tool. | flutter, flutter_app_lifecycle | No |
@@ -199,7 +224,178 @@ available to the agent. For example, in a GEMINI.md file in your project:
 | `roots` |  | Manage project roots. | None | Yes |
 | `run_tests` | Run tests | Run Dart or Flutter tests with an agent centric UX. ALWAYS use instead of `dart test` or `flutter test` shell commands. | cli | No |
 | `stop_app` |  | Kills a running Flutter process started by the launch_app tool. | flutter, flutter_app_lifecycle | No |
-| `vm_service` | VM Service | Manage and interact with VM service connections. This tool allows you to connect to an app using its VM service URI, disconnect from it, or invoke VM service methods directly. Connecting allows features like hot reload to work on apps not launched via DTD. | dart_tooling_daemon | Yes |
+| `vm_service` | VM Service | Manage and interact with VM service connections. This tool allows you to connect to an app using its VM service URI, disconnect from it, invoke VM service methods directly, or list the services that VM service clients registered on it. Connecting allows features like hot reload to work on apps not launched via DTD. | dart_tooling_daemon | Yes |
 | `widget_inspector` | Widget Inspector | Interact with the Flutter widget inspector in the active Flutter application. Requires an active DTD connection. | flutter | Yes |
 
 <!-- generated -->
+
+## Prompts
+
+The server also provides the following prompts. Prompts are enabled and
+disabled with the same `--enable` and `--disable` flags as tools, by prompt name
+or by category.
+
+<!-- run 'dart tool/update_readme.dart' to update -->
+
+<!-- generated prompts -->
+
+| Prompt Name | Title | Description | Arguments | Categories | Enabled by default |
+| --- | --- | --- | --- | --- | --- |
+| `flutter_driver_user_journey_test` | User journey flutter driver test | Prompts the LLM to attempt to accomplish a user journey in the running app using flutter driver. If successful, it will then translate the steps it followed into a flutter driver test and write that to disk. | `user_journey` (optional): The user journey to perform and write a test for. | flutter_driver | Yes |
+
+<!-- generated prompts -->
+
+## Connect to a running Flutter app
+
+Recent Flutter versions auto-register a DTD via DDS for every `flutter run`
+in debug or profile mode — no extra flag is needed. Discover and connect:
+
+```text
+dtd(command: "listDtdUris")
+dtd(command: "connect", uri: "ws://127.0.0.1:<port>/<token>=")
+dtd(command: "listConnectedApps")
+```
+
+`listConnectedApps` returns each app's VM Service URI. When more than one
+app is connected, every subsequent tool call must include `appUri` (that
+VM Service URI) to disambiguate.
+
+### Flutter Driver
+
+To use finder-based UI commands (`tap`, `enter_text`, `screenshot`,
+`scroll`, `waitFor`…), your app must call `enableFlutterDriverExtension()`
+before `runApp()` (see the [Flutter Driver documentation][] for background).
+This works on every platform, web included. Gate it behind a define so
+release builds never ship it:
+
+```dart
+import 'package:flutter_driver/driver_extension.dart';
+
+void main() {
+  if (const bool.fromEnvironment('ENABLE_FLUTTER_DRIVER')) {
+    enableFlutterDriverExtension();
+  }
+  runApp(const MyApp());
+}
+```
+
+Launch with the flag:
+
+```bash
+flutter run -d <device-id> --dart-define=ENABLE_FLUTTER_DRIVER=true
+```
+
+`bool.fromEnvironment` is baked at compile time; toggling it requires a
+quit and relaunch, not a hot reload.
+
+#### Driving the UI
+
+```text
+flutter_driver_command(command: "screenshot", appUri: "...")
+flutter_driver_command(command: "tap", finderType: "ByText", text: "Sign In", appUri: "...")
+```
+
+The `enabled` parameter (used by `set_semantics`, `set_frame_sync`,
+`set_text_entry_emulation`) is passed as a string — `"true"` or `"false"`,
+not an unquoted bool.
+
+A few non-obvious finder rules:
+
+- **TextField hint text** is part of the field decoration, not a `Text`
+  widget — `ByText` will not find it. Use `BySemanticsLabel` (or add a
+  `ValueKey` and use `ByValueKey`).
+- **`BySemanticsLabel` requires semantics enabled.** Call
+  `flutter_driver_command(command: "set_semantics", enabled: "true")` once
+  per session before relying on it; the semantics tree only builds when
+  accessibility is on.
+- **Multiple `TextField`s on screen** make `ByType: "TextField"` fail with
+  *"ambiguously found multiple matching widgets"*. Add a `ValueKey` or use
+  `BySemanticsLabel` with the field's hint or label.
+- **Frame sync timeouts** on apps with continuous animations (Rive, Lottie,
+  spinners) — call
+  `flutter_driver_command(command: "set_frame_sync", enabled: "false")`
+  once per session.
+
+#### No pixel-coordinate clicks
+
+Flutter Driver locates widgets only by finders (text, type, key, semantics).
+There is no pixel-coordinate click. On Android, `adb shell input tap x y`
+fills the gap from a regular terminal but is not exposed through the MCP
+server. On iOS there is no known equivalent — every interactive widget the
+agent might click on must expose visible text, a tooltip, a `ValueKey`, or
+a semantics label.
+
+### Web
+
+Everything above works on web. Two launch modes:
+
+`flutter run -d chrome` opens a clean Chrome window spawned by Flutter,
+and that window is the one DTD knows about.
+
+`flutter run -d web-server` doesn't spawn a browser. DTD does **not**
+list the app in `listDtdUris` until you open the URL in a browser and
+the page finishes loading; that handshake is what registers the app with
+DDS. The "Dart Debug Chrome extension" Flutter mentions in its log is
+for human DevTools-style breakpoints; the MCP tools work without it.
+
+> ⚠️ **The second-browser trap (`-d chrome` only).** Opening another
+> Chrome tab at the same dev URL looks normal: the bundle is served and
+> the app renders. But hot reload, runtime errors, `print` output and
+> the widget inspector all keep targeting the window Flutter spawned, and
+> `listConnectedApps` still shows a single entry. In `-d chrome` mode,
+> dwds tracks the window it spawned via CDP and ignores other clients.
+
+### Identifying instances when several are connected
+
+`listConnectedApps` returns a `name` per app:
+
+| Source | `name` |
+|---|---|
+| iOS / Android / desktop | `Kind: Flutter - Device: <device> - Package: <bundle>` |
+| Web | `Unknown web app` (always — same string for every web instance) |
+
+For web, match the VM Service URI suffix (`<port>/<token>=`) against the
+`A Dart VM Service on Web Server is available at: …` line in each
+`flutter run` log. Logging each launch to its own file
+(`flutter run … 2>&1 | tee /tmp/flutter-<port>.log`) makes the lookup
+trivial.
+
+### Notes on a few tools
+
+- **`analyze_files`** runs the analysis server with `custom_lint` plugins
+  (e.g. `riverpod_lint`); the bash `dart analyze` CLI does not. If your
+  project relies on those plugins, `analyze_files` is the only way an
+  agent will see the diagnostics. Each entry in the `roots` argument
+  accepts an optional `paths` field — pass `paths: ["lib"]` to scope the
+  analysis; without it, an iOS build pulls `build/ios/SourcePackages` into
+  the analyzed set.
+- **`widget_inspector(get_widget_tree)`** can return very large trees on
+  non-trivial apps and overflow to a file. Pass `summaryOnly: true` for a
+  much smaller payload that still includes user widgets.
+
+### Troubleshooting
+
+- **`listDtdUris` returns nothing on a freshly launched web app.** The
+  app must be loaded in a browser tab before DTD registers. Open the URL,
+  wait a few seconds, retry.
+- **`Connected to a VM Service but expected to connect to a Dart Tooling
+  Daemon service.`** The URI passed to `connect` was the VM Service URI,
+  not the DTD URI. Use the `wsUri` from `listDtdUris`; the VM Service URI
+  is what you pass later as `appUri`.
+- **`The flutter driver extension is not enabled.`** You launched
+  without `--dart-define=ENABLE_FLUTTER_DRIVER=true`. The flag is
+  compile-time — quit and relaunch.
+- **`BySemanticsLabel` times out.** Call
+  `flutter_driver_command(command: "set_semantics", enabled: "true")`
+  first.
+- **Frame sync timeouts** on animated apps. Call
+  `flutter_driver_command(command: "set_frame_sync", enabled: "false")`
+  once per session.
+- **`hot_reload` (or any tool) returns "must specify app URI".** Multiple
+  apps connected — pass `appUri` on every call.
+- **Live `flutter run` exits with `The Dart compiler exited unexpectedly`.**
+  Something deleted `.dart_tool/` or `build/` while the app was running
+  (typically `flutter clean`, `flutter pub get`, or a `build_runner` rerun).
+  Quit the app first, clean, relaunch.
+
+[Flutter Driver documentation]: https://docs.flutter.dev/testing/integration-tests

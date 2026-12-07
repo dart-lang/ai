@@ -133,13 +133,13 @@ extension type CreateMessageResult.fromMap(Map<String, Object?> _value)
     implements Result, SamplingMessage {
   factory CreateMessageResult({
     required Role role,
-    required SamplingMessageContentBlock content,
+    required List<SamplingMessageContentBlock> content,
     required String model,
     String? stopReason,
     Meta? meta,
   }) => CreateMessageResult.fromMap({
     Keys.role: role.name,
-    Keys.content: content,
+    Keys.content: _encodeContent(content),
     Keys.model: model,
     if (stopReason != null) Keys.stopReason: stopReason,
     if (meta != null) Keys.meta: meta,
@@ -159,22 +159,48 @@ extension type CreateMessageResult.fromMap(Map<String, Object?> _value)
 }
 
 /// Describes a message issued to or received from an LLM API.
-extension type SamplingMessage.fromMap(Map<String, Object?> _value) {
+extension type SamplingMessage.fromMap(Map<String, Object?> _value)
+    implements WithMetadata {
   factory SamplingMessage({
     required Role role,
-    required SamplingMessageContentBlock content,
-  }) => SamplingMessage.fromMap({Keys.role: role.name, Keys.content: content});
+    required List<SamplingMessageContentBlock> content,
+    Meta? meta,
+  }) => SamplingMessage.fromMap({
+    Keys.role: role.name,
+    Keys.content: _encodeContent(content),
+    if (meta != null) Keys.meta: meta,
+  });
 
   /// The role of the message.
   Role get role =>
       Role.values.firstWhere((value) => value.name == _value[Keys.role]);
 
   /// The content of the message.
-  SamplingMessageContentBlock get content =>
-      _value[Keys.content] as SamplingMessageContentBlock;
+  ///
+  /// The schema allows one block or a list of them under `content`, and both
+  /// read as a list here. One block comes back as a single-element list.
+  List<SamplingMessageContentBlock> get content {
+    final content = _value[Keys.content];
+    if (content == null) {
+      throw ArgumentError('Missing ${Keys.content} field in $SamplingMessage.');
+    }
+    if (content is List) {
+      return content.cast<SamplingMessageContentBlock>();
+    }
+    return [content as SamplingMessageContentBlock];
+  }
 }
 
-/// The content of a [SamplingMessage], sent to or received from an LLM.
+/// Writes [content] under `content` as one of the schema's two shapes.
+///
+/// A single block goes on the wire as that block. Two or more go as a list.
+Object? _encodeContent(List<SamplingMessageContentBlock> content) {
+  if (content.length == 1) return content.single;
+  return content;
+}
+
+/// One block of a [SamplingMessage]'s content, sent to or received from an
+/// LLM.
 ///
 /// Could be either [TextContent], [ImageContent], [AudioContent],
 /// [ToolUseContent] or [ToolResultContent].
@@ -273,14 +299,15 @@ extension type ToolResultContent.fromMap(Map<String, Object?> _value)
   factory ToolResultContent({
     required List<Content> content,
     required String toolUseId,
-    Map<String, Object?>? structuredContent,
+    Object? structuredContent = _omitted,
     bool? isError,
     Meta? meta,
   }) => ToolResultContent.fromMap({
     Keys.content: content,
     Keys.toolUseId: toolUseId,
     Keys.type: expectedType,
-    if (structuredContent != null) Keys.structuredContent: structuredContent,
+    if (!identical(structuredContent, _omitted))
+      Keys.structuredContent: structuredContent,
     if (isError != null) Keys.isError: isError,
     if (meta != null) Keys.meta: meta,
   });
@@ -304,9 +331,16 @@ extension type ToolResultContent.fromMap(Map<String, Object?> _value)
     return content;
   }
 
-  /// The structured result returned by the tool.
-  Map<String, Object?>? get structuredContent =>
-      _value[Keys.structuredContent] as Map<String, Object?>?;
+  /// The structured result returned by the tool, which can be any JSON value.
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#toolresultcontent-structuredcontent.
+  ///
+  /// Use [hasStructuredContent] to tell an explicit JSON `null` from an
+  /// omitted field.
+  Object? get structuredContent => _value[Keys.structuredContent];
+
+  /// Whether [structuredContent] is present, even when it is JSON `null`.
+  bool get hasStructuredContent => _value.containsKey(Keys.structuredContent);
 
   /// Whether the tool use resulted in an error.
   bool? get isError => _value[Keys.isError] as bool?;
