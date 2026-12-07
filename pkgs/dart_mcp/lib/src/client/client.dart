@@ -543,7 +543,7 @@ base class ServerConnection extends MCPBase {
   Future<InitializeResult> _initialize(InitializeRequest request) async {
     final response = await sendRequest<InitializeResult>(
       InitializeRequest.methodName,
-      request,
+      request: request,
     );
     serverCapabilities = response.capabilities;
     final serverVersion = response.protocolVersion;
@@ -582,7 +582,7 @@ base class ServerConnection extends MCPBase {
     CancellationToken? cancellationToken,
   }) => sendRequest(
     DiscoverRequest.methodName,
-    DiscoverRequest(
+    request: DiscoverRequest(
       meta: MetaWithRequestEnvelope(
         protocolVersion: protocolVersion,
         capabilities: capabilities,
@@ -591,7 +591,7 @@ base class ServerConnection extends MCPBase {
         progressToken: progressToken,
       ),
     ),
-    cancellationToken,
+    cancellationToken: cancellationToken,
   );
 
   /// Initializes this connection through discovery or legacy initialization,
@@ -706,7 +706,11 @@ base class ServerConnection extends MCPBase {
   Future<ListToolsResult> listTools({
     ListToolsRequest? request,
     CancellationToken? cancellationToken,
-  }) => sendRequest(ListToolsRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    ListToolsRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Invokes a [Tool] returned from the [ListToolsResult].
   Future<CallToolResult> callTool(
@@ -771,8 +775,11 @@ base class ServerConnection extends MCPBase {
   Future<ListResourcesResult> listResources({
     ListResourcesRequest? request,
     CancellationToken? cancellationToken,
-  }) =>
-      sendRequest(ListResourcesRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    ListResourcesRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Reads a [Resource] returned from the [ListResourcesResult] or matching
   /// a [ResourceTemplate] from a [ListResourceTemplatesResult].
@@ -791,15 +798,19 @@ base class ServerConnection extends MCPBase {
     CancellationToken? cancellationToken,
   }) => sendRequest(
     ListResourceTemplatesRequest.methodName,
-    request,
-    cancellationToken,
+    request: request,
+    cancellationToken: cancellationToken,
   );
 
   /// Lists all the prompts from this server.
   Future<ListPromptsResult> listPrompts({
     ListPromptsRequest? request,
     CancellationToken? cancellationToken,
-  }) => sendRequest(ListPromptsRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    ListPromptsRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Every [Tool] on this server, walking `tools/list` pages until one reports
   /// no `nextCursor`.
@@ -1116,7 +1127,11 @@ base class ServerConnection extends MCPBase {
   Future<void> subscribeResource(
     SubscribeRequest request, {
     CancellationToken? cancellationToken,
-  }) => sendRequest(SubscribeRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    SubscribeRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Unsubscribes this client to a resource by URI (at `request.uri`).
   ///
@@ -1124,7 +1139,11 @@ base class ServerConnection extends MCPBase {
   Future<void> unsubscribeResource(
     UnsubscribeRequest request, {
     CancellationToken? cancellationToken,
-  }) => sendRequest(UnsubscribeRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    UnsubscribeRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// The subscriptions this connection has open, keyed by [Subscription.id].
   final _subscriptions = <RequestId, Subscription>{};
@@ -1279,7 +1298,11 @@ base class ServerConnection extends MCPBase {
   Future<void> setLogLevel(
     SetLevelRequest request, {
     CancellationToken? cancellationToken,
-  }) => sendRequest(SetLevelRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    SetLevelRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Sends a request to get completions from the server.
   ///
@@ -1292,7 +1315,11 @@ base class ServerConnection extends MCPBase {
   Future<CompleteResult> requestCompletions(
     CompleteRequest request, {
     CancellationToken? cancellationToken,
-  }) => sendRequest(CompleteRequest.methodName, request, cancellationToken);
+  }) => sendRequest(
+    CompleteRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 }
 
 /// [InputRequest.params] for a method whose schema requires them.

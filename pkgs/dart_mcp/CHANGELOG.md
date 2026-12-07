@@ -8,6 +8,8 @@
 - **Breaking**: The request of `listTools`, `listResources`,
   `listResourceTemplates` and `listPrompts` is now the named `request`
   parameter, next to `cancellationToken`.
+- **Breaking**: `MCPBase.sendRequest` now takes `request` and
+  `cancellationToken` as named arguments.
 - **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
   `structuredContent` on `CallToolResult` and `ToolResultContent` from
   `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in

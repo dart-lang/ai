@@ -175,12 +175,12 @@ void main() {
       await expectLater(
         wire.connection.sendRequest<InitializeResult>(
           InitializeRequest.methodName,
-          InitializeRequest(
+          request: InitializeRequest(
             protocolVersion: ProtocolVersion.v2025_11_25,
             capabilities: ClientCapabilities(),
             clientInfo: Implementation(name: 'client', version: '1'),
           ),
-          CancellationToken(),
+          cancellationToken: CancellationToken(),
         ),
         throwsArgumentError,
       );
@@ -297,8 +297,8 @@ void main() {
       final token = CancellationToken();
       final result = wire.server.sendRequest<EmptyResult>(
         PingRequest.methodName,
-        PingRequest(),
-        token,
+        request: PingRequest(),
+        cancellationToken: token,
       );
       await pumpEventQueue();
 
@@ -319,8 +319,8 @@ void main() {
         final pong = expectLater(
           wire.server.sendRequest<EmptyResult>(
             PingRequest.methodName,
-            PingRequest(),
-            token,
+            request: PingRequest(),
+            cancellationToken: token,
           ),
           throwsA(isA<RequestCancelledException>()),
         );

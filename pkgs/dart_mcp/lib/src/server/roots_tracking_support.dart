@@ -88,7 +88,7 @@ base mixin RootsTrackingSupport on LoggingSupport {
       if (!supportsRoots) throw _missingRoots;
       result = await sendRequest<ListRootsResult>(
         ListRootsRequest.methodName,
-        ListRootsRequest(),
+        request: ListRootsRequest(),
       );
     } on RpcException catch (e) {
       log(LoggingLevel.error, 'Error requesting roots: $e');

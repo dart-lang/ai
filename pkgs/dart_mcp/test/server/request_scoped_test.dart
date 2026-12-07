@@ -1634,7 +1634,7 @@ void main() {
       await expectLater(
         environment.serverConnection.sendRequest(
           DiscoverRequest.methodName,
-          DiscoverRequest(),
+          request: DiscoverRequest(),
         ),
         throwsA(
           isA<RpcException>().having(

@@ -273,10 +273,10 @@ base class MCPBase {
   ///
   /// [cancellationToken] cancels the request, see [CancellationToken].
   Future<T> sendRequest<T extends Result?>(
-    String methodName, [
+    String methodName, {
     Request? request,
     CancellationToken? cancellationToken,
-  ]) => runWithCancellation(cancellationToken, () async {
+  }) => runWithCancellation(cancellationToken, () async {
     try {
       return await sendRequestKeepingProgress<T>(
         methodName,
@@ -598,7 +598,7 @@ base class MCPBase {
     PingRequest? request,
   }) => sendRequest<EmptyResult>(
     PingRequest.methodName,
-    request,
+    request: request,
   ).then((_) => true).timeout(timeout, onTimeout: () => false);
 
   /// Writes [message] to the protocol log, if the caller asked for one.

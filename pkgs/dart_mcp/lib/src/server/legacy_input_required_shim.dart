@@ -121,17 +121,17 @@ final class _LegacyInputRequiredShim {
         }
         return await _server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          request,
+          request: request,
         );
       case CreateMessageRequest.methodName:
         return await _server.sendRequest<CreateMessageResult>(
           CreateMessageRequest.methodName,
-          inputRequest.params as CreateMessageRequest,
+          request: inputRequest.params as CreateMessageRequest,
         );
       case ListRootsRequest.methodName:
         return await _server.sendRequest<ListRootsResult>(
           ListRootsRequest.methodName,
-          inputRequest.params as ListRootsRequest?,
+          request: inputRequest.params as ListRootsRequest?,
         );
       default:
         throw ArgumentError(

@@ -34,7 +34,7 @@ void main() {
 
       final result = await server.sendRequest<ElicitResult>(
         ElicitRequest.methodName,
-        ElicitRequest.form(
+        request: ElicitRequest.form(
           message: 'What is your name?',
           requestedSchema: ObjectSchema(
             properties: {'name': StringSchema(description: 'Your name')},
@@ -269,7 +269,7 @@ void main() {
       await expectLater(
         server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          ElicitRequest.form(
+          request: ElicitRequest.form(
             message: 'What is your name?',
             requestedSchema: ObjectSchema(),
           ),
@@ -300,7 +300,7 @@ void main() {
 
       final result = await server.sendRequest<ElicitResult>(
         ElicitRequest.methodName,
-        <String, Object?>{Keys.message: 'need input'} as ElicitRequest,
+        request: <String, Object?>{Keys.message: 'need input'} as ElicitRequest,
       );
       expect(result.action, ElicitationAction.accept);
     });
@@ -337,8 +337,9 @@ void main() {
       await expectLater(
         server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          <String, Object?>{Keys.mode: 'voice', Keys.message: 'pick one'}
-              as ElicitRequest,
+          request:
+              <String, Object?>{Keys.mode: 'voice', Keys.message: 'pick one'}
+                  as ElicitRequest,
         ),
         throwsA(
           isA<RpcException>()
@@ -351,8 +352,9 @@ void main() {
       await expectLater(
         server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          <String, Object?>{Keys.mode: 42, Keys.message: 'pick one'}
-              as ElicitRequest,
+          request:
+              <String, Object?>{Keys.mode: 42, Keys.message: 'pick one'}
+                  as ElicitRequest,
         ),
         throwsA(
           isA<RpcException>().having(
@@ -380,8 +382,9 @@ void main() {
       await expectLater(
         server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          <String, Object?>{Keys.mode: 'voice', Keys.message: 'pick one'}
-              as ElicitRequest,
+          request:
+              <String, Object?>{Keys.mode: 'voice', Keys.message: 'pick one'}
+                  as ElicitRequest,
         ),
         throwsA(
           isA<RpcException>().having(
@@ -408,7 +411,7 @@ void main() {
       await expectLater(
         server.sendRequest<ElicitResult>(
           ElicitRequest.methodName,
-          ElicitRequest.url(
+          request: ElicitRequest.url(
             message: 'Grant access',
             url: 'https://example.com',
             elicitationId: '1',
