@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0-wip
+## 1.1.0
 
 - Show each skill's `description` on hover in the `skills get` and `skills add`
   selection dialogs.
