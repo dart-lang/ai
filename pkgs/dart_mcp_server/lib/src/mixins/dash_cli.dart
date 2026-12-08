@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dart_mcp/server.dart';
+import 'package:file/file.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
@@ -63,7 +64,7 @@ base mixin DashCliSupport
       arguments: ['fix', '--apply'],
       commandDescription: 'dart fix',
       processManager: processManager,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       fileSystem: fileSystem,
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
@@ -79,7 +80,7 @@ base mixin DashCliSupport
       commandDescription: 'dart format',
       processManager: processManager,
       defaultPaths: ['.'],
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       fileSystem: fileSystem,
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
@@ -92,7 +93,7 @@ base mixin DashCliSupport
         request.arguments?[ParameterNames.arguments] as Map<String, Object?>?;
     final hasReporterArg =
         testRunnerArguments?.containsKey('reporter') ?? false;
-    final knownRoots = await roots;
+    final knownRoots = await ensureRootsForRequest(request);
 
     // `file-reporter` (`<reporter>:<path>`) and `coverage` (`<dir>`) cause the
     // test runner to write to a caller-supplied path. Apply the same
@@ -236,6 +237,28 @@ base mixin DashCliSupport
       directory,
     ];
 
+    final rawRootUri = args[ParameterNames.root] as String;
+    var discoveryUri = rawRootUri;
+    final parsedRoot = Uri.tryParse(rawRootUri);
+    final rawRootPath = parsedRoot == null
+        ? null
+        : tryFromFileUri(parsedRoot, fileSystem);
+    if (rawRootPath != null) {
+      try {
+        var dir = fileSystem.directory(
+          fileSystem.path.normalize(fileSystem.path.absolute(rawRootPath)),
+        );
+        while (!await dir.exists() && dir.parent.path != dir.path) {
+          dir = dir.parent;
+        }
+        if (await dir.exists()) {
+          discoveryUri = dir.uri.toString();
+        }
+      } on FileSystemException {
+        // Fall back to the raw URI so validation returns a normal root error.
+      }
+    }
+
     return runCommandInRoot(
       request,
       arguments: commandArgs,
@@ -249,7 +272,7 @@ base mixin DashCliSupport
       commandDescription: '$projectType create',
       fileSystem: fileSystem,
       processManager: processManager,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForUris([discoveryUri]),
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
     );

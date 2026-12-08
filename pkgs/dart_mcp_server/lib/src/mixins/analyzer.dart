@@ -311,7 +311,7 @@ base mixin DartAnalyzerSupport
   Future<CallToolResult> _analyzeFiles(CallToolRequest request) async {
     var rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
         ?.cast<Map<String, Object?>>();
-    final allRoots = await roots;
+    final allRoots = await ensureRootsForRequest(request);
 
     if (rootConfigs != null && rootConfigs.isEmpty) {
       // If you provide an empty list of roots, we have nothing to do, but
@@ -503,6 +503,9 @@ base mixin DartAnalyzerSupport
   /// Dispatches the request to the appropriate handler based on the `command`
   /// argument.
   Future<CallToolResult> _lsp(CallToolRequest request) async {
+    if (request.arguments?[ParameterNames.uri] case final String uri) {
+      await ensureRootsForUris([uri]);
+    }
     return withAnalysisServer((
       analysisServer,
       analyzerReadyTimeMs,

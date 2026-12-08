@@ -469,7 +469,11 @@ void main() {
       );
       expect(
         (result.errorResult!.content.single as TextContent).text,
-        allOf(contains('- file:///project/'), contains('`roots` tool')),
+        allOf(
+          contains('- file:///project/'),
+          contains('No `pubspec.yaml` or `.git` was found'),
+          contains('`roots` tool'),
+        ),
       );
     });
 
@@ -602,6 +606,149 @@ void main() {
 
       expect(result.isError, isTrue);
       expect(result.failureReason, CallToolFailureReason.invalidRootScheme);
+    });
+  });
+
+  group('discoverRootForUri', () {
+    test('finds pubspec.yaml in the directory itself', () async {
+      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
+
+      final root = await discoverRootForUri('file:///repo/pkg', fileSystem);
+      expect(root?.uri, 'file:///repo/pkg/');
+    });
+
+    test('walks up from a subdirectory to the nearest pubspec.yaml', () async {
+      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
+      fileSystem.file('/repo/pkgs/a/pubspec.yaml').createSync(recursive: true);
+      fileSystem.directory('/repo/pkgs/a/lib/src').createSync(recursive: true);
+
+      final root = await discoverRootForUri(
+        'file:///repo/pkgs/a/lib/src',
+        fileSystem,
+      );
+      expect(root?.uri, 'file:///repo/pkgs/a/');
+    });
+
+    test('walks up from a file URI to the nearest pubspec.yaml', () async {
+      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
+      fileSystem.file('/repo/pkg/lib/main.dart').createSync(recursive: true);
+
+      final root = await discoverRootForUri(
+        'file:///repo/pkg/lib/main.dart',
+        fileSystem,
+      );
+      expect(root?.uri, 'file:///repo/pkg/');
+    });
+
+    test('falls back to .git directory when no pubspec.yaml exists', () async {
+      fileSystem.directory('/repo/.git').createSync(recursive: true);
+      fileSystem.directory('/repo/sub/dir').createSync(recursive: true);
+
+      final root = await discoverRootForUri('file:///repo/sub/dir', fileSystem);
+      expect(root?.uri, 'file:///repo/');
+    });
+
+    test(
+      'falls back to .git file (worktree) when no pubspec.yaml exists',
+      () async {
+        fileSystem.file('/worktree/.git').createSync(recursive: true);
+        fileSystem.directory('/worktree/sub').createSync(recursive: true);
+
+        final root = await discoverRootForUri(
+          'file:///worktree/sub',
+          fileSystem,
+        );
+        expect(root?.uri, 'file:///worktree/');
+      },
+    );
+
+    test(
+      'stops at .git instead of climbing to an outer pubspec.yaml',
+      () async {
+        fileSystem.file('/outer/pubspec.yaml').createSync(recursive: true);
+        fileSystem.directory('/outer/inner/.git').createSync(recursive: true);
+        fileSystem.directory('/outer/inner/sub').createSync(recursive: true);
+
+        final root = await discoverRootForUri(
+          'file:///outer/inner/sub',
+          fileSystem,
+        );
+        expect(root?.uri, 'file:///outer/inner/');
+      },
+    );
+
+    test('returns null when neither pubspec.yaml nor .git exists', () async {
+      fileSystem.directory('/plain/dir').createSync(recursive: true);
+
+      final root = await discoverRootForUri('file:///plain/dir', fileSystem);
+      expect(root, isNull);
+    });
+
+    test('returns null when path does not exist', () async {
+      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
+
+      final root = await discoverRootForUri(
+        'file:///repo/nonexistent',
+        fileSystem,
+      );
+      expect(root, isNull);
+    });
+
+    test('returns null for non-file URIs', () async {
+      expect(
+        await discoverRootForUri('http://example.com/repo', fileSystem),
+        isNull,
+      );
+      expect(await discoverRootForUri('/repo/pkg', fileSystem), isNull);
+    });
+
+    test('preserves path casing on Windows', () async {
+      final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
+      windowsFs
+          .file(r'C:\Users\Dev\MyPkg\pubspec.yaml')
+          .createSync(recursive: true);
+      windowsFs
+          .directory(r'C:\Users\Dev\MyPkg\lib\src')
+          .createSync(recursive: true);
+
+      final root = await discoverRootForUri(
+        'file:///C:/Users/Dev/MyPkg/lib/src',
+        windowsFs,
+        homeDirectory: r'C:\Users\Dev',
+      );
+      expect(root?.uri, 'file:///C:/Users/Dev/MyPkg/');
+    });
+
+    test('does not register home directory or filesystem root', () async {
+      fileSystem.directory('/.git').createSync(recursive: true);
+      fileSystem.directory('/home/user/.git').createSync(recursive: true);
+      fileSystem.directory('/home/user/notes').createSync(recursive: true);
+      fileSystem.directory('/tmp/scratch').createSync(recursive: true);
+
+      expect(
+        await discoverRootForUri(
+          'file:///home/user/notes',
+          fileSystem,
+          homeDirectory: '/home/user',
+        ),
+        isNull,
+      );
+      expect(
+        await discoverRootForUri(
+          'file:///home/user',
+          fileSystem,
+          homeDirectory: '/home/user',
+        ),
+        isNull,
+      );
+      expect(
+        await discoverRootForUri(
+          'file:///tmp/scratch',
+          fileSystem,
+          homeDirectory: '/home/user',
+        ),
+        isNull,
+      );
     });
   });
 }

@@ -1,5 +1,8 @@
 ## 1.2.3-wip
 
+- Auto-discover and register project roots from `root`, `roots`, or `uri` tool
+  arguments by walking up to the nearest `pubspec.yaml` or `.git` (when the
+  `roots` tool is enabled).
 - Improve missing/invalid root error messages with instructions to call the
   `roots` tool when enabled.
 - Validate and normalize URIs in the `roots` tool, await root updates before

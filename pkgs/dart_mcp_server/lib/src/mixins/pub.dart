@@ -109,7 +109,7 @@ base mixin PubSupport
       ],
       commandDescription: 'dart|flutter pub $command',
       processManager: processManager,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       fileSystem: fileSystem,
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,

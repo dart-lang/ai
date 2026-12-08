@@ -8,6 +8,7 @@ import 'dart:io' as io;
 import 'package:collection/collection.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:file/file.dart';
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:yaml/yaml.dart';
 
@@ -404,6 +405,84 @@ String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
   }
 }
 
+/// Walks up from [uriString] to find the nearest ancestor containing
+/// `pubspec.yaml` or `.git`, stopping before the user's home directory and
+/// filesystem root.
+///
+/// Returns `null` if no marker is found or [uriString] is invalid.
+Future<Root?> discoverRootForUri(
+  String uriString,
+  FileSystem fileSystem, {
+  @visibleForTesting String? homeDirectory,
+}) async {
+  final uri = Uri.tryParse(uriString);
+  if (uri == null) return null;
+
+  final rawPath = tryFromFileUri(uri, fileSystem);
+  if (rawPath == null) return null;
+
+  final normalizedPath = fileSystem.path.normalize(
+    fileSystem.path.absolute(rawPath),
+  );
+  final FileSystemEntityType entityType;
+  try {
+    entityType = await fileSystem.type(normalizedPath);
+  } on FileSystemException {
+    return null;
+  }
+
+  Directory current;
+  if (entityType == FileSystemEntityType.directory) {
+    current = fileSystem.directory(normalizedPath).absolute;
+  } else if (entityType == FileSystemEntityType.file) {
+    current = fileSystem.file(normalizedPath).parent.absolute;
+  } else {
+    return null;
+  }
+
+  final effectiveHome = homeDirectory ?? _defaultHomeDirectory();
+  final canonicalHome =
+      effectiveHome != null &&
+          effectiveHome.isNotEmpty &&
+          fileSystem.path.isAbsolute(effectiveHome) &&
+          !fileSystem.path.isRootRelative(effectiveHome)
+      ? fileSystem.path.canonicalize(effectiveHome)
+      : null;
+
+  while (true) {
+    final parent = current.parent;
+    if (parent.path == current.path) break;
+    if (canonicalHome != null &&
+        fileSystem.path.canonicalize(current.path) == canonicalHome) {
+      break;
+    }
+    try {
+      if (await current.childFile('pubspec.yaml').exists()) {
+        return Root(uri: current.uri.toString());
+      }
+      final gitPath = fileSystem.path.join(current.path, '.git');
+      if (await fileSystem.type(gitPath) != FileSystemEntityType.notFound) {
+        return Root(uri: current.uri.toString());
+      }
+    } on FileSystemException {
+      return null;
+    }
+    current = parent;
+  }
+  return null;
+}
+
+String? _defaultHomeDirectory() {
+  final env = io.Platform.environment;
+  final home = io.Platform.isWindows
+      ? env['USERPROFILE'] ??
+            (env['HOMEDRIVE'] != null && env['HOMEPATH'] != null
+                ? '${env['HOMEDRIVE']}${env['HOMEPATH']}'
+                : null)
+      : env['HOME'];
+  return (home == null || home.isEmpty) ? null : home;
+}
+
 /// Error response when no project roots are registered.
 CallToolResult noRootsSetResponse({bool rootsFallbackEnabled = true}) =>
     CallToolResult(
@@ -469,8 +548,9 @@ CallToolResult invalidRootPathResponse(
       content: [
         TextContent(
           text: rootsFallbackEnabled
-              ? 'No roots set. Call the `${ToolNames.roots.name}` tool with '
-                    '`${ParameterNames.command}: "add"` and '
+              ? 'No roots set, and no `pubspec.yaml` or `.git` was found above '
+                    '`$rootUriString`. Call the `${ToolNames.roots.name}` tool '
+                    'with `${ParameterNames.command}: "add"` and '
                     '`${ParameterNames.uris}: ["$rootUriString"]`, then retry.'
               : 'No roots set. The client has not registered any project '
                     'roots.',
@@ -487,9 +567,9 @@ CallToolResult invalidRootPathResponse(
   );
   if (rootsFallbackEnabled) {
     buffer.write(
-      '\n\nCall the `${ToolNames.roots.name}` tool with '
-      '`${ParameterNames.command}: "add"` and '
-      '`${ParameterNames.uris}: ["$rootUriString"]`, then retry.',
+      '\n\nNo `pubspec.yaml` or `.git` was found above this path. Call the '
+      '`${ToolNames.roots.name}` tool with `${ParameterNames.command}: "add"` '
+      'and `${ParameterNames.uris}: ["$rootUriString"]`, then retry.',
     );
   }
   return CallToolResult(
@@ -499,30 +579,36 @@ CallToolResult invalidRootPathResponse(
 }
 
 /// The schema for the `roots` parameter for any tool that accepts it.
-ListSchema rootsSchema({bool supportsPaths = false}) => Schema.list(
-  title: 'The project roots to run this tool in.',
-  items: Schema.object(
-    properties: {
-      ParameterNames.root: rootSchema,
-      if (supportsPaths)
-        ParameterNames.paths: Schema.list(
-          title:
-              'Paths to run this tool on. Must resolve to a path that is '
-              'within the "root".',
-          items: Schema.string(),
-        ),
-    },
-    required: [ParameterNames.root],
-    additionalProperties: false,
-  ),
-);
+ListSchema rootsSchema({bool supportsPaths = false, String? rootDescription}) =>
+    Schema.list(
+      title: 'The project roots to run this tool in.',
+      items: Schema.object(
+        properties: {
+          ParameterNames.root: rootDescription == null
+              ? rootSchema
+              : Schema.string(
+                  title: rootSchema.title,
+                  description: rootDescription,
+                ),
+          if (supportsPaths)
+            ParameterNames.paths: Schema.list(
+              title:
+                  'Paths to run this tool on. Must resolve to a path that is '
+                  'within the "root".',
+              items: Schema.string(),
+            ),
+        },
+        required: [ParameterNames.root],
+        additionalProperties: false,
+      ),
+    );
 
 final rootSchema = Schema.string(
   title: 'The file URI of the project root to run this tool in.',
   description:
-      'This must be equal to or a subdirectory of one of the roots '
-      'allowed by the client. Must be a URI with a `file:` '
-      'scheme (e.g. file:///absolute/path/to/root).',
+      'Must be a `file:` URI (e.g. file:///absolute/path/to/root). When the '
+      '`${ToolNames.roots.name}` tool is enabled, the nearest `pubspec.yaml` '
+      'or `.git` ancestor is registered automatically.',
 );
 
 /// Very thin extension type for a pubspec just containing what we need.
