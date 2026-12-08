@@ -167,14 +167,16 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     final rawToRemove = <String>{...uris};
     for (final rawUri in uris) {
       final normalized = _normalizeRootUri(rawUri);
-      if (normalized.uri case final uriString?) {
-        rawToRemove.add(uriString);
-        pathsToRemove.add(
-          fileSystem.path.canonicalize(
-            fileSystem.path.fromUri(Uri.parse(uriString)),
-          ),
-        );
+      if (normalized.error case final error?) {
+        return error;
       }
+      final uriString = normalized.uri!;
+      rawToRemove.add(uriString);
+      pathsToRemove.add(
+        fileSystem.path.canonicalize(
+          fileSystem.path.fromUri(Uri.parse(uriString)),
+        ),
+      );
     }
     _customRoots.removeWhere((root) {
       if (rawToRemove.contains(root.uri)) return true;

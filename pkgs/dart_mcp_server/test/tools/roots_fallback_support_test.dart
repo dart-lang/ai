@@ -203,6 +203,27 @@ void main() {
       expect(await server.roots, isEmpty);
     });
 
+    test('remove rejects invalid URIs without modifying roots', () async {
+      final server = harness.serverConnectionPair.server!;
+      await addRoots([rootA.uri]);
+
+      final relativeResult = await removeRoots(['relative/path']);
+      expect(relativeResult.isError, isTrue);
+      expect(
+        (relativeResult.content.single as TextContent).text,
+        contains('not a relative path'),
+      );
+
+      final httpResult = await removeRoots(['http://example.com/project']);
+      expect(httpResult.isError, isTrue);
+      expect(
+        (httpResult.content.single as TextContent).text,
+        contains('Only file scheme URIs are allowed'),
+      );
+
+      expect(await server.roots, unorderedEquals([rootA]));
+    });
+
     test('can combine client and custom roots', () async {
       final server = harness.serverConnectionPair.server!;
       final notifications = StreamQueue(server.rootsListChanged);
