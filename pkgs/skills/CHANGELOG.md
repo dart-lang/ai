@@ -1,7 +1,11 @@
 # Changelog
 
-## 1.0.7-wip
+## 1.1.0-wip
 
+- Show each skill's `description` on hover in the `skills get` and `skills add`
+  selection dialogs.
+- Add `EnhancedDialogSupport` (implemented by `CliUtilDialogSupport`) for
+  dialogs with `SelectOption` descriptions.
 - Add `metadata.install-from` to `SKILL.md`. `install-from: package` installs
   a skill only from packages, and `install-from: git` only from git repos.
 - Keep a skill's directory when one source stops shipping the skill, or is

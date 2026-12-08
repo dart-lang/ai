@@ -31,7 +31,7 @@ void main() {
                     d.dir('my_pkg-buttons', [
                       d.file(
                         'SKILL.md',
-                        '---\nname: my_pkg-buttons\nmetadata:\n  install-from: git\n---\n',
+                        '---\nname: my_pkg-buttons\ndescription: Buttons helper.\nmetadata:\n  install-from: git\n---\n',
                       ),
                     ]),
                     d.dir('my_pkg-forms', [
@@ -66,6 +66,9 @@ void main() {
           expect(s.gitUrl, equals('https://github.com/owner/repo.git'));
           expect(s.skillPath, contains(p.join('skills', s.skillName)));
         }
+        expect({
+          for (final s in skills) s.skillName: s.description,
+        }, equals({'my_pkg-buttons': 'Buttons helper.', 'my_pkg-forms': null}));
       },
     );
 
