@@ -36,6 +36,17 @@ const pathArguments = [
   'ScriptPath',
 ];
 
+/// Matches the name of an argument for the directory a call runs in, such as
+/// `Cwd` or `WorkingDirectory`.
+///
+/// A call doesn't act on that directory, so it isn't taken to be the call's
+/// path. The whole name must match, so that a name that only contains one of
+/// these, such as `NetworkingDirectory`, isn't mistaken for it.
+final workingDirectoryArgumentPattern = RegExp(
+  r'^(?:cwd|working[_-]?dir(?:ectory)?)$',
+  caseSensitive: false,
+);
+
 /// The tools that write or edit the file named by their path argument.
 const fileEditingTools = {
   'edit_file',

@@ -62,7 +62,7 @@ Counts are as recorded by the agent runtime. Input excludes cached input; tokens
 
 | Turn | Request | Model calls | Input | Cached input | Output | Total |
 | :-- | :-- | --: | --: | --: | --: | --: |
-| 1 | (before the first request) | 1 | 2,000 | 6,000 | 150 | 8,150 |
+| – | (before the first request) | 1 | 2,000 | 6,000 | 150 | 8,150 |
 
 ## Warnings
 
@@ -80,5 +80,27 @@ Some transcripts weren't fully understood, so some usage may be missing.
     expect(report, contains('| `root` (root) | 0 | 0 | 0 | 0 | 0 | – |'));
     expect(report, isNot(contains('**Total**')));
     expect(report, isNot(contains('## Warnings')));
+  });
+
+  test('numbers the requests, and not the turn before the first one', () {
+    final tree = ConversationTree(
+      transcripts: [
+        transcript([
+          modelCall(input: 1),
+          userInput('First'),
+          modelCall(input: 1),
+          userInput('Second'),
+        ]),
+      ],
+    );
+
+    expect(
+      formatTokenReport(tree),
+      stringContainsInOrder([
+        '| – | (before the first request) |',
+        '| 1 | First |',
+        '| 2 | Second |',
+      ]),
+    );
   });
 }
