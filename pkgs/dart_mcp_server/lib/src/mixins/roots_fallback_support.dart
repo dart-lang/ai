@@ -6,8 +6,8 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:async/async.dart';
-
 import 'package:dart_mcp/server.dart';
+import 'package:file/file.dart';
 import 'package:meta/meta.dart';
 
 import '../features_configuration.dart';
@@ -182,6 +182,50 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     return await roots;
   }
 
+  /// Registers each existing directory in [rootUris] as a root if
+  /// [rootsFallbackEnabled] is `true` and it isn't already under [roots].
+  Future<List<Root>> ensureRoots(Iterable<String> rootUris) async {
+    final knownRoots = await roots;
+    if (!rootsFallbackEnabled || rootUris.isEmpty) return knownRoots;
+
+    final newRoots = <Root>[];
+    for (final rootUri in rootUris) {
+      final parsed = Uri.tryParse(rootUri);
+      if (parsed == null) continue;
+      if (knownRoots.any((root) => isUnderRoot(root, rootUri, fileSystem)) ||
+          newRoots.any((root) => isUnderRoot(root, rootUri, fileSystem))) {
+        continue;
+      }
+      final rawPath = tryFromFileUri(parsed, fileSystem);
+      if (rawPath == null) continue;
+
+      final normalizedPath = fileSystem.path.normalize(
+        fileSystem.path.absolute(rawPath),
+      );
+      final bool isDir;
+      try {
+        isDir = await fileSystem.isDirectory(normalizedPath);
+      } on FileSystemException {
+        continue;
+      }
+      if (!isDir) continue;
+
+      newRoots.add(
+        Root(uri: fileSystem.directory(normalizedPath).absolute.uri.toString()),
+      );
+    }
+
+    if (newRoots.isEmpty) return knownRoots;
+
+    _customRoots.addAll(newRoots);
+    await _notifyAndUpdateRoots();
+    log(
+      LoggingLevel.info,
+      'Auto-added project root(s): ${newRoots.map((r) => r.uri).join(', ')}',
+    );
+    return await roots;
+  }
+
   /// Handles requests to the roots tool, delegating to the subcommand.
   Future<CallToolResult> _roots(CallToolRequest request) async {
     final command = request.arguments![ParameterNames.command] as String;
@@ -317,11 +361,10 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
   static final rootsTool = Tool(
     name: ToolNames.roots.name,
     description:
-        'Manage project roots. Tools taking a `root`, `roots`, or `uri` '
-        'auto-discover roots from the nearest `pubspec.yaml` or `.git`; only '
-        'call this for tools without a path (e.g. `lsp` '
-        '`resolveWorkspaceSymbol`) or directories without `pubspec.yaml` or '
-        '`.git`.',
+        'Manage project roots. Most tools auto-discover roots from the '
+        'nearest `pubspec.yaml` or `.git`, and `lsp` registers explicit '
+        '`roots` directly. Only call this for directories without '
+        '`pubspec.yaml` or `.git`.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(

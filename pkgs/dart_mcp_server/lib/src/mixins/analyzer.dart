@@ -503,7 +503,68 @@ base mixin DartAnalyzerSupport
   /// Dispatches the request to the appropriate handler based on the `command`
   /// argument.
   Future<CallToolResult> _lsp(CallToolRequest request) async {
-    if (request.arguments?[ParameterNames.uri] case final String uri) {
+    List<Root>? explicitRoots;
+    final rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
+        ?.cast<Map<String, Object?>>();
+    if (rootConfigs != null) {
+      if (rootConfigs.isEmpty) {
+        return (await roots).isEmpty
+            ? noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled)
+            : emptyRootsGivenResponse;
+      }
+      final rootUris = [
+        for (final config in rootConfigs)
+          if (config[ParameterNames.root] case final String uri) uri,
+      ];
+      final knownRoots = await ensureRoots(rootUris);
+      explicitRoots = <Root>[];
+      for (final rootConfig in rootConfigs) {
+        final validated = validateRootConfig(
+          rootConfig,
+          fileSystem: fileSystem,
+          knownRoots: knownRoots,
+          rootsFallbackEnabled: rootsFallbackEnabled,
+        );
+        final rootUri = rootConfig[ParameterNames.root] as String?;
+        if (validated.errorResult case final error?) {
+          if (!rootsFallbackEnabled ||
+              error.failureReason == CallToolFailureReason.invalidRootScheme ||
+              rootUri == null) {
+            return error;
+          }
+        }
+        if (rootUri != null) {
+          final parsed = Uri.tryParse(rootUri);
+          final rawPath = parsed == null
+              ? null
+              : tryFromFileUri(parsed, fileSystem);
+          if (rawPath != null) {
+            var isDir = false;
+            try {
+              isDir = await fileSystem.isDirectory(
+                fileSystem.path.normalize(fileSystem.path.absolute(rawPath)),
+              );
+            } on FileSystemException {
+              isDir = false;
+            }
+            if (!isDir) {
+              return CallToolResult(
+                isError: true,
+                content: [
+                  TextContent(
+                    text: 'Root `$rootUri` is not an existing directory.',
+                  ),
+                ],
+              )..failureReason = CallToolFailureReason.invalidRootPath;
+            }
+          }
+        }
+        if (validated.errorResult case final error?) {
+          return error;
+        }
+        explicitRoots.add(validated.root!);
+      }
+    } else if (request.arguments?[ParameterNames.uri] case final String uri) {
       await ensureRootsForUris([uri]);
     }
     return withAnalysisServer((
@@ -521,6 +582,7 @@ base mixin DartAnalyzerSupport
         LspCommands.resolveWorkspaceSymbol => await _resolveWorkspaceSymbol(
           request,
           analysisServer,
+          filterRoots: explicitRoots,
         ),
         _ => CallToolResult(
           isError: true,
@@ -539,13 +601,22 @@ base mixin DartAnalyzerSupport
   /// resolves a given symbol or symbols in a workspace.
   Future<CallToolResult> _resolveWorkspaceSymbol(
     CallToolRequest request,
-    Peer analysisServer,
-  ) async {
+    Peer analysisServer, {
+    List<Root>? filterRoots,
+  }) async {
     final query = request.arguments![ParameterNames.query] as String;
-    final result = await analysisServer.sendRequest(
+    var result = await analysisServer.sendRequest(
       lsp.Method.workspace_symbol.toString(),
       lsp.WorkspaceSymbolParams(query: query).toJson(),
     );
+    if (filterRoots != null && result is List) {
+      result = result.where((item) {
+        if (item case {'location': {'uri': final String uri}}) {
+          return filterRoots.any((root) => isUnderRoot(root, uri, fileSystem));
+        }
+        return false;
+      }).toList();
+    }
     return CallToolResult(content: [TextContent(text: jsonEncode(result))]);
   }
 
@@ -919,13 +990,20 @@ base mixin DartAnalyzerSupport
         '- signatureHelp: Get signature help at a position. '
         'Requires: uri, line, column.\n'
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
-        'Requires: query and a registered project root (call '
-        '`${ToolNames.roots.name}` if none are set).',
+        'Requires: query. Pass `roots` or call `${ToolNames.roots.name}` if '
+        'no roots are set.\n'
+        'Passing `roots` registers them directly and filters '
+        '`resolveWorkspaceSymbol` results to those roots.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(
           description: 'The LSP command to execute.',
           values: ['hover', 'signatureHelp', 'resolveWorkspaceSymbol'],
+        ),
+        ParameterNames.roots: rootsSchema(
+          rootDescription:
+              'An existing directory `file:` URI (e.g. '
+              'file:///absolute/path/to/root), registered directly as a root.',
         ),
         ParameterNames.uri: Schema.string(
           description:
