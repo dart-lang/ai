@@ -67,6 +67,13 @@ final class DartMCPServer extends MCPServer
   static final argParser = createArgParser();
 
   @override
+  bool get rootsFallbackEnabled => featuresConfig.isEnabled(
+    RootsFallbackSupport.rootsTool.name,
+    RootsFallbackSupport.rootsTool.enabledByDefault,
+    RootsFallbackSupport.rootsTool.categories,
+  );
+
+  @override
   final ProcessManager processManager;
 
   @override
@@ -114,7 +121,12 @@ In addition to `package:` URIs, the server also supports `package-root:` URIs,
 which resolve to the root of the package instead of the `lib/` directory. These
 can be useful for exporing examples or tests when trying to learn how to use a
 package.
-''',
+${featuresConfig.isEnabled(RootsFallbackSupport.rootsTool.name, RootsFallbackSupport.rootsTool.enabledByDefault, RootsFallbackSupport.rootsTool.categories) ? '''
+
+If a tool reports no roots are set (e.g. `${ToolNames.lsp}`
+`resolveWorkspaceSymbol`), register one with `${ToolNames.roots}`
+(`command: "${RootsCommands.add}"`, `uris: ["file:///path/to/project"]`).
+''' : ''}''',
        );
 
   /// The version of the MCP server.

@@ -86,12 +86,22 @@ Future<CallToolResult> runCommandInRoots(
   required List<Root> knownRoots,
   List<String> defaultPaths = const <String>[],
   required Sdk sdk,
+  bool rootsFallbackEnabled = true,
 }) async {
   var rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
       ?.cast<Map<String, Object?>>();
 
+  if (rootConfigs != null && rootConfigs.isEmpty) {
+    return knownRoots.isEmpty
+        ? noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled)
+        : emptyRootsGivenResponse;
+  }
+
   // Default to use the known roots if none were specified.
-  if (rootConfigs == null || rootConfigs.isEmpty) {
+  if (rootConfigs == null) {
+    if (knownRoots.isEmpty) {
+      return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
+    }
     rootConfigs = [
       for (final root in knownRoots) {ParameterNames.root: root.uri},
     ];
@@ -99,6 +109,7 @@ Future<CallToolResult> runCommandInRoots(
 
   final outputs = <Content>[];
   var isError = false;
+  CallToolFailureReason? failureReason;
   for (var rootConfig in rootConfigs) {
     final result = await runCommandInRoot(
       request,
@@ -111,11 +122,14 @@ Future<CallToolResult> runCommandInRoots(
       knownRoots: knownRoots,
       defaultPaths: defaultPaths,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
     isError = isError || result.isError == true;
+    failureReason ??= result.failureReason;
     outputs.addAll(result.content);
   }
-  return CallToolResult(content: outputs, isError: isError);
+  return CallToolResult(content: outputs, isError: isError)
+    ..failureReason = failureReason;
 }
 
 /// Runs [commandForRoot] in a single project root specified in the
@@ -151,6 +165,7 @@ Future<CallToolResult> runCommandInRoot(
   required List<Root> knownRoots,
   List<String> defaultPaths = const <String>[],
   required Sdk sdk,
+  bool rootsFallbackEnabled = true,
 }) async {
   rootConfig ??= request.arguments;
   final rootUriString = rootConfig?[ParameterNames.root] as String?;
@@ -164,34 +179,23 @@ Future<CallToolResult> runCommandInRoot(
     )..failureReason ??= CallToolFailureReason.noRootGiven;
   }
 
+  final rootUri = Uri.tryParse(rootUriString);
+  if (rootUri == null || rootUri.scheme != 'file') {
+    return invalidRootSchemeResponse(rootUriString);
+  }
+  if (tryFromFileUri(rootUri, fileSystem) == null) {
+    return invalidFileUriResponse(rootUriString);
+  }
+
   final root = knownRoots.firstWhereOrNull(
     (root) => isUnderRoot(root, rootUriString, fileSystem),
   );
   if (root == null) {
-    return CallToolResult(
-      content: [
-        TextContent(
-          text:
-              'Invalid root $rootUriString, must be under one of the '
-              'registered project roots:\n\n${knownRoots.join('\n')}',
-        ),
-      ],
-      isError: true,
-    )..failureReason ??= CallToolFailureReason.invalidRootPath;
-  }
-
-  final rootUri = Uri.parse(rootUriString);
-  if (rootUri.scheme != 'file') {
-    return CallToolResult(
-      content: [
-        TextContent(
-          text:
-              'Only file scheme URIs are allowed for roots, but got '
-              '$rootUri',
-        ),
-      ],
-      isError: true,
-    )..failureReason ??= CallToolFailureReason.invalidRootScheme;
+    return invalidRootPathResponse(
+      rootUriString,
+      knownRoots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
   }
   final projectRoot = fileSystem.directory(rootUri);
 
@@ -273,6 +277,7 @@ validateRootConfig(
   List<String>? defaultPaths,
   required FileSystem fileSystem,
   required List<Root> knownRoots,
+  bool rootsFallbackEnabled = true,
 }) {
   final rootUriString = rootConfig?[ParameterNames.root] as String?;
   if (rootUriString == null) {
@@ -288,21 +293,19 @@ validateRootConfig(
       )..failureReason ??= CallToolFailureReason.noRootGiven,
     );
   }
-  final rootUri = Uri.parse(rootUriString);
-  if (rootUri.scheme != 'file') {
+  final rootUri = Uri.tryParse(rootUriString);
+  if (rootUri == null || rootUri.scheme != 'file') {
     return (
       root: null,
       paths: null,
-      errorResult: CallToolResult(
-        content: [
-          TextContent(
-            text:
-                'Only file scheme URIs are allowed for roots, but got '
-                '$rootUri',
-          ),
-        ],
-        isError: true,
-      )..failureReason ??= CallToolFailureReason.invalidRootScheme,
+      errorResult: invalidRootSchemeResponse(rootUriString),
+    );
+  }
+  if (tryFromFileUri(rootUri, fileSystem) == null) {
+    return (
+      root: null,
+      paths: null,
+      errorResult: invalidFileUriResponse(rootUriString),
     );
   }
 
@@ -313,16 +316,11 @@ validateRootConfig(
     return (
       root: null,
       paths: null,
-      errorResult: CallToolResult(
-        content: [
-          TextContent(
-            text:
-                'Invalid root $rootUriString, must be under one of the '
-                'registered project roots:\n\n${knownRoots.join('\n')}',
-          ),
-        ],
-        isError: true,
-      )..failureReason ??= CallToolFailureReason.invalidRootPath,
+      errorResult: invalidRootPathResponse(
+        rootUriString,
+        knownRoots,
+        rootsFallbackEnabled: rootsFallbackEnabled,
+      ),
     );
   }
   final root = Root(uri: fileSystem.directory(rootUri).uri.toString());
@@ -393,6 +391,111 @@ bool isUnderRoot(Root root, String uri, FileSystem fileSystem) {
   final canonicalUriPath = fileSystem.path.canonicalize(resolvedUri.path);
   return canonicalRootPath == canonicalUriPath ||
       fileSystem.path.isWithin(canonicalRootPath, canonicalUriPath);
+}
+
+/// Converts a `file:` [uri] to a path on [fileSystem], or `null` if invalid.
+String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
+  if (uri.scheme != 'file') return null;
+  if (uri.host.isNotEmpty && fileSystem.path.separator != r'\') return null;
+  try {
+    return fileSystem.path.fromUri(uri);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Error response when no project roots are registered.
+CallToolResult noRootsSetResponse({bool rootsFallbackEnabled = true}) =>
+    CallToolResult(
+      isError: true,
+      content: [
+        TextContent(
+          text: rootsFallbackEnabled
+              ? 'No roots set. Call the `${ToolNames.roots.name}` tool with '
+                    '`${ParameterNames.command}: "add"` and '
+                    '`${ParameterNames.uris}: ["file:///path/to/project"]`, '
+                    'then retry.'
+              : 'No roots set. The client must register at least one project '
+                    'root to use this tool.',
+        ),
+      ],
+    )..failureReason = CallToolFailureReason.noRootsSet;
+
+/// Error response when an empty `roots` list is passed.
+final emptyRootsGivenResponse = CallToolResult(
+  isError: true,
+  content: [
+    TextContent(
+      text:
+          'A list of roots was provided, but it was empty. Either omit the '
+          '`roots` parameter to use the default roots, or provide a '
+          'non-empty list of roots.',
+    ),
+  ],
+)..failureReason = CallToolFailureReason.noRootsSet;
+
+/// Error response when a root URI does not use the `file:` scheme.
+CallToolResult invalidRootSchemeResponse(String rawRootUri) => CallToolResult(
+  content: [
+    TextContent(
+      text:
+          'Only file scheme URIs are allowed for roots (e.g. '
+          '`file:///path/to/root`), got `$rawRootUri`.',
+    ),
+  ],
+  isError: true,
+)..failureReason = CallToolFailureReason.invalidRootScheme;
+
+/// Error response when a `file:` URI cannot be converted to a path.
+CallToolResult invalidFileUriResponse(String rawRootUri) => CallToolResult(
+  content: [
+    TextContent(
+      text:
+          'Invalid file URI `$rawRootUri`. Expected a valid `file:` URI (e.g. '
+          '`file:///path/to/project`).',
+    ),
+  ],
+  isError: true,
+)..failureReason = CallToolFailureReason.invalidRootPath;
+
+/// Error response when a root URI is not under any of [knownRoots].
+CallToolResult invalidRootPathResponse(
+  String rootUriString,
+  List<Root> knownRoots, {
+  bool rootsFallbackEnabled = true,
+}) {
+  if (knownRoots.isEmpty) {
+    return CallToolResult(
+      content: [
+        TextContent(
+          text: rootsFallbackEnabled
+              ? 'No roots set. Call the `${ToolNames.roots.name}` tool with '
+                    '`${ParameterNames.command}: "add"` and '
+                    '`${ParameterNames.uris}: ["$rootUriString"]`, then retry.'
+              : 'No roots set. The client has not registered any project '
+                    'roots.',
+        ),
+      ],
+      isError: true,
+    )..failureReason = CallToolFailureReason.noRootsSet;
+  }
+
+  final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
+  final buffer = StringBuffer(
+    'Invalid root $rootUriString, must be under one of the registered project '
+    'roots:\n\n$registered',
+  );
+  if (rootsFallbackEnabled) {
+    buffer.write(
+      '\n\nCall the `${ToolNames.roots.name}` tool with '
+      '`${ParameterNames.command}: "add"` and '
+      '`${ParameterNames.uris}: ["$rootUriString"]`, then retry.',
+    );
+  }
+  return CallToolResult(
+    content: [TextContent(text: buffer.toString())],
+    isError: true,
+  )..failureReason = CallToolFailureReason.invalidRootPath;
 }
 
 /// The schema for the `roots` parameter for any tool that accepts it.

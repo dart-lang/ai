@@ -22,10 +22,15 @@ import '../utils/names.dart';
 import '../utils/package_uris.dart';
 import '../utils/process_manager.dart';
 import 'package_uri_reader.dart';
+import 'roots_fallback_support.dart';
 
 /// Adds a tool for grepping files in the project and its dependencies.
 base mixin GrepSupport
-    on ToolsSupport, RootsTrackingSupport, ElicitationRequestSupport
+    on
+        ToolsSupport,
+        RootsTrackingSupport,
+        RootsFallbackSupport,
+        ElicitationRequestSupport
     implements FileSystemSupport, ProcessManagerSupport {
   @override
   FutureOr<InitializeResult> initialize(InitializeRequest request) {
@@ -44,6 +49,7 @@ base mixin GrepSupport
       args,
       fileSystem: fileSystem,
       knownRoots: await roots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
     if (validated.errorResult case final error?) {
       return error;

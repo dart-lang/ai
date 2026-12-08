@@ -24,13 +24,19 @@ import '../utils/names.dart';
 import '../utils/package_uris.dart';
 import '../utils/process_manager.dart';
 import '../utils/sdk.dart';
+import 'roots_fallback_support.dart';
 
 /// Mix this in to any MCPServer to add support for analyzing Dart projects.
 ///
 /// The MCPServer must already have the [ToolsSupport] and [LoggingSupport]
 /// mixins applied.
 base mixin DartAnalyzerSupport
-    on ToolsSupport, LoggingSupport, RootsTrackingSupport, FileSystemSupport
+    on
+        ToolsSupport,
+        LoggingSupport,
+        RootsTrackingSupport,
+        RootsFallbackSupport,
+        FileSystemSupport
     implements SdkSupport, ProcessManagerSupport {
   /// The LSP server connection for the analysis server.
   Peer? _analysisServerConnection;
@@ -303,52 +309,60 @@ base mixin DartAnalyzerSupport
   ///
   /// Waits for any pending analysis before returning.
   Future<CallToolResult> _analyzeFiles(CallToolRequest request) async {
+    var rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
+        ?.cast<Map<String, Object?>>();
+    final allRoots = await roots;
+
+    if (rootConfigs != null && rootConfigs.isEmpty) {
+      // If you provide an empty list of roots, we have nothing to do, but
+      // don't want to default to all roots as you explicitly gave zero.
+      return allRoots.isEmpty
+          ? noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled)
+          : emptyRootsGivenResponse;
+    }
+
+    if (allRoots.isEmpty && rootConfigs == null) {
+      return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
+    }
+
+    // Default to use the known roots if none were specified.
+    rootConfigs ??= [
+      for (final root in allRoots) {ParameterNames.root: root.uri},
+    ];
+
+    final requestedUris = <Uri>{};
+    final requestedUriRoots = <Uri, Uri>{};
+    for (final rootConfig in rootConfigs) {
+      final validated = validateRootConfig(
+        rootConfig,
+        knownRoots: allRoots,
+        fileSystem: fileSystem,
+        rootsFallbackEnabled: rootsFallbackEnabled,
+      );
+
+      if (validated.errorResult case final error?) {
+        return error;
+      }
+
+      final rootUri = Uri.parse(validated.root!.uri);
+
+      if (validated.paths != null && validated.paths!.isNotEmpty) {
+        for (final path in validated.paths!) {
+          final uri = rootUri.resolve(path);
+          requestedUris.add(uri);
+          requestedUriRoots[uri] = rootUri;
+        }
+      } else {
+        requestedUris.add(rootUri);
+        requestedUriRoots[rootUri] = rootUri;
+      }
+    }
+
     return withAnalysisServer((
       analysisServer,
       analyzerReadyTimeMs,
       serverWasInitialized,
     ) async {
-      var rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
-          ?.cast<Map<String, Object?>>();
-      final allRoots = await roots;
-
-      if (rootConfigs != null && rootConfigs.isEmpty) {
-        // If you provide an empty list of roots, we have nothing to do, but
-        // don't want to default to all roots as you explicitly gave zero.
-        return emptyRootsGivenResponse;
-      }
-
-      // Default to use the known roots if none were specified.
-      rootConfigs ??= [
-        for (final root in allRoots) {ParameterNames.root: root.uri},
-      ];
-
-      final requestedUris = <Uri>{};
-      final requestedUriRoots = <Uri, Uri>{};
-      for (final rootConfig in rootConfigs) {
-        final validated = validateRootConfig(
-          rootConfig,
-          knownRoots: allRoots,
-          fileSystem: fileSystem,
-        );
-
-        if (validated.errorResult case final error?) {
-          return error;
-        }
-
-        final rootUri = Uri.parse(validated.root!.uri);
-
-        if (validated.paths != null && validated.paths!.isNotEmpty) {
-          for (final path in validated.paths!) {
-            final uri = rootUri.resolve(path);
-            requestedUris.add(uri);
-            requestedUriRoots[uri] = rootUri;
-          }
-        } else {
-          requestedUris.add(rootUri);
-          requestedUriRoots[rootUri] = rootUri;
-        }
-      }
       final messages = <Content>[];
 
       final applyFixes =
@@ -595,7 +609,7 @@ base mixin DartAnalyzerSupport
     var serverWasInitialized = false;
     final roots = await this.roots;
     if (roots.isEmpty) {
-      return noRootsSetResponse;
+      return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
     }
 
     // Cancel timer while we are working.
@@ -902,7 +916,8 @@ base mixin DartAnalyzerSupport
         '- signatureHelp: Get signature help at a position. '
         'Requires: uri, line, column.\n'
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
-        'Requires: query.',
+        'Requires: query and a registered project root (call '
+        '`${ToolNames.roots.name}` if none are set).',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(
@@ -937,31 +952,6 @@ base mixin DartAnalyzerSupport
       readOnlyHint: true,
     ),
   )..categories = [FeatureCategory.analysis];
-
-  @visibleForTesting
-  static final noRootsSetResponse = CallToolResult(
-    isError: true,
-    content: [
-      TextContent(
-        text:
-            'No roots set. At least one root must be set in order to use this '
-            'tool.',
-      ),
-    ],
-  )..failureReason = CallToolFailureReason.noRootsSet;
-
-  @visibleForTesting
-  static final emptyRootsGivenResponse = CallToolResult(
-    isError: true,
-    content: [
-      TextContent(
-        text:
-            'A list of roots was provided, but it was empty. Either omit the '
-            '`roots` parameter to use the default roots, or provide a '
-            'non-empty list of roots.',
-      ),
-    ],
-  )..failureReason = CallToolFailureReason.noRootsSet;
 }
 
 extension on Root {
