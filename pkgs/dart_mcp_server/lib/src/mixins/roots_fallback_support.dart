@@ -228,15 +228,28 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
           )..failureReason = CallToolFailureReason.invalidRootPath,
         );
       }
-      return (uri: fileSystem.path.toUri(rawUri).toString(), error: null);
+      return (
+        uri: fileSystem
+            .directory(fileSystem.path.normalize(rawUri))
+            .uri
+            .toString(),
+        error: null,
+      );
     }
     if (parsed.scheme != 'file') {
       return (uri: null, error: invalidRootSchemeResponse(rawUri));
     }
-    if (tryFromFileUri(parsed, fileSystem) == null) {
+    final rawPath = tryFromFileUri(parsed, fileSystem);
+    if (rawPath == null) {
       return (uri: null, error: invalidFileUriResponse(rawUri));
     }
-    return (uri: rawUri, error: null);
+    return (
+      uri: fileSystem
+          .directory(fileSystem.path.normalize(rawPath))
+          .uri
+          .toString(),
+      error: null,
+    );
   }
 
   @override

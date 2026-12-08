@@ -91,7 +91,26 @@ void main() {
       expect(addResult.isError, isNot(true));
       expect(
         (await server.roots).map((r) => r.uri),
-        unorderedEquals(['file:///my/project']),
+        unorderedEquals(['file:///my/project/']),
+      );
+
+      final duplicateAddResult = await posixHarness.mcpServerConnection
+          .callTool(
+            CallToolRequest(
+              name: ToolNames.roots.name,
+              arguments: {
+                ParameterNames.command: RootsCommands.add,
+                ParameterNames.uris: [
+                  'file:///my/project',
+                  'file:///my/project/',
+                ],
+              },
+            ),
+          );
+      expect(duplicateAddResult.isError, isNot(true));
+      expect(
+        (await server.roots).map((r) => r.uri),
+        equals(['file:///my/project/']),
       );
 
       final removeResult = await posixHarness.mcpServerConnection.callTool(
@@ -99,7 +118,7 @@ void main() {
           name: ToolNames.roots.name,
           arguments: {
             ParameterNames.command: RootsCommands.remove,
-            ParameterNames.uris: ['file:///my/project/'],
+            ParameterNames.uris: ['file:///my/project'],
           },
         ),
       );
@@ -145,7 +164,7 @@ void main() {
         expect(driveResult.isError, isNot(true));
         expect(
           (await server.roots).map((r) => r.uri),
-          unorderedEquals(['file:///C:/my/project']),
+          unorderedEquals(['file:///C:/my/project/']),
         );
       },
     );
