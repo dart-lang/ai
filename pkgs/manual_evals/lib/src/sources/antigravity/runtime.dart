@@ -11,6 +11,8 @@
 /// Supporting another agent's tools means providing its equivalents of these.
 library;
 
+import '../../text.dart';
+
 // Tools and their arguments.
 
 /// The names of the arguments that tools take for the command line they run.
@@ -36,6 +38,17 @@ const pathArguments = [
   'ScriptPath',
 ];
 
+/// Matches the name of an argument for the directory a call runs in, such as
+/// `Cwd` or `WorkingDirectory`.
+///
+/// A call doesn't act on that directory, so it isn't taken to be the call's
+/// path. The whole name must match, so that a name that only contains one of
+/// these, such as `NetworkingDirectory`, isn't mistaken for it.
+final workingDirectoryArgumentPattern = RegExp(
+  r'^(?:cwd|working[_-]?dir(?:ectory)?)$',
+  caseSensitive: false,
+);
+
 /// The tools that write or edit the file named by their path argument.
 const fileEditingTools = {
   'edit_file',
@@ -47,8 +60,7 @@ const fileEditingTools = {
 
 /// The tool that calls lazily loaded MCP tools.
 ///
-/// Its [mcpServerArgument] and [mcpToolArgument] name the MCP tool. Directly
-/// called MCP tools are named `mcp_<server>_<tool>`.
+/// Its [mcpServerArgument] and [mcpToolArgument] name the MCP tool.
 const mcpProxyTool = 'call_mcp_tool';
 
 /// The argument of [mcpProxyTool] that names the MCP server.
@@ -56,6 +68,10 @@ const mcpServerArgument = 'ServerName';
 
 /// The argument of [mcpProxyTool] that names the MCP tool.
 const mcpToolArgument = 'ToolName';
+
+/// Returns the name that the MCP tool [tool] of [server] has when it's called
+/// directly rather than through [mcpProxyTool].
+String mcpToolName(String server, String tool) => 'mcp_${server}_$tool';
 
 // Tool results.
 
@@ -119,6 +135,56 @@ final _headerLinePattern = RegExp(
   r'(?:\r?\n|$)',
   multiLine: true,
 );
+
+// User input.
+
+/// Returns the text of the user's request in the [content] of a user input
+/// step, on one line.
+///
+/// The runtime wraps the request in `<USER_REQUEST>` tags and adds
+/// `<ADDITIONAL_METADATA>`. This is the text inside the tags if there is
+/// any, and otherwise the whole [content] without the metadata and tags.
+String userRequestText(String content) {
+  final request = oneLine(
+    _userRequestPattern.firstMatch(content)?.group(1) ?? '',
+  );
+  if (request.isNotEmpty) return request;
+  return oneLine(
+    content.replaceAll(_metadataPattern, ' ').replaceAll(_tagPattern, ' '),
+  );
+}
+
+/// Returns the slash commands, skills, and other items that the [content] of
+/// a user input step says the user explicitly triggered, in order.
+///
+/// The runtime describes each one outside the `<USER_REQUEST>` tags, as in
+/// `/plan is a [Slash Command]:`.
+List<({String name, String kind})> explicitlyTriggeredItems(String content) => [
+  for (final match in _triggeredItemPattern.allMatches(
+    content.replaceAll(_userRequestPattern, ' '),
+  ))
+    (name: match[1]!, kind: match[2]!),
+];
+
+/// Matches the text of a user request, which the runtime wraps in
+/// `<USER_REQUEST>` tags.
+final _userRequestPattern = RegExp(
+  r'<USER_REQUEST>(.*?)</USER_REQUEST>',
+  dotAll: true,
+);
+
+/// Matches the metadata that the runtime adds to a user request.
+final _metadataPattern = RegExp(
+  r'<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>',
+  dotAll: true,
+);
+
+/// Matches an XML-style tag, such as `<USER_REQUEST>` or `</USER_REQUEST>`.
+final _tagPattern = RegExp(r'</?[A-Z_]+>');
+
+/// Matches the description of an explicitly triggered item in a user input,
+/// as in `/plan is a [Slash Command]:`.
+final _triggeredItemPattern = RegExp(r'([/\w-]+) is a \[([^\]\n]+)\]:');
 
 // Runtime messages.
 

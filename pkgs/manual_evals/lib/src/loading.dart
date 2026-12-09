@@ -5,7 +5,7 @@
 import 'dart:collection';
 import 'dart:io';
 
-import 'sources/antigravity.dart';
+import 'sources/antigravity/transcripts.dart';
 import 'transcript.dart';
 
 /// The transcript sources used when none are given: currently only

@@ -75,7 +75,7 @@ void main() {
     });
 
     test(
-      'records the triggered items, the first thought, and the last reply',
+      'records the triggered items, the first thought, and the last message',
       () {
         final trajectory = summarizeTrajectory(
           transcript([
@@ -98,7 +98,7 @@ void main() {
         expect(turn.request, 'Do it');
         expect(turn.triggeredItems, [(name: '/plan', kind: 'Slash Command')]);
         expect(turn.firstThought, 'First idea.');
-        expect(turn.reply, 'Done now');
+        expect(turn.lastMessage, 'Done now');
       },
     );
 
@@ -420,6 +420,8 @@ void main() {
       expect(path({'FilePath': '/a/b.dart'}), '/a/b.dart');
       expect(path({'Target': r'C:\a\b.dart'}), r'C:\a\b.dart');
       expect(path({'Target': '~/b.dart'}), '~/b.dart');
+      // Only the whole name of an argument makes it a working directory.
+      expect(path({'NetworkingDirectory': '/a/b'}), '/a/b');
       // A known argument wins, and may hold a relative path.
       expect(path({'Other': '/a/b.dart', 'Path': 'lib/c.dart'}), 'lib/c.dart');
 
@@ -432,6 +434,7 @@ void main() {
         {'Query': '/a/b.dart'},
         {'CommandLine': '/usr/bin/ls /a', 'Cwd': '/a/b'},
         {'WorkingDirectory': '/a/b'},
+        {'working_dir': '/a/b'},
         {'Count': 3},
       ]) {
         expect(path(notAPath), isNull, reason: '$notAPath');

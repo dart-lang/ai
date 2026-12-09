@@ -22,10 +22,14 @@ class SkillFrontmatter {
   /// The parsed name.
   final String name;
 
+  /// The parsed description, if present.
+  final String? description;
+
   SkillFrontmatter(
     this.name, {
     required this.isInternal,
     required this.installFrom,
+    this.description,
   });
 
   /// Extracts values from a parsed skill frontmatter [YamlDocument].
@@ -43,6 +47,18 @@ class SkillFrontmatter {
     } else {
       throw FormatException('Expected a String name property', mapContent);
     }
+
+    final description = switch (mapContent['description']) {
+      null => null,
+      final String d => switch (d.trim()) {
+        '' => null,
+        final trimmed => trimmed,
+      },
+      _ => throw FormatException(
+        'Expected a String description property',
+        mapContent,
+      ),
+    };
 
     final YamlMap? metadata;
     if (mapContent['metadata'] case YamlMap? parsedMetadata) {
@@ -74,6 +90,7 @@ class SkillFrontmatter {
       name,
       isInternal: isInternal,
       installFrom: installFrom,
+      description: description,
     );
   }
 

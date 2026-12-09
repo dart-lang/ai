@@ -50,7 +50,7 @@ These are located in `lib/src/server/` and are mixed into an `MCPServer` impleme
 - **`PromptsSupport`**: Allows the server to provide a list of pre-defined prompts to the client. The client can then request a specific prompt by name, and the server will return the fully-formed prompt content.
 - **`LoggingSupport`**: Provides a structured way for the server to send log messages to the client. It supports different logging levels, and the client can change the active level.
 - **`CompletionsSupport`**: Adds the ability for the server to provide custom code-completion suggestions to the client.
-- **`RootsTrackingSupport`**: A utility mixin for servers that works with `RootsSupport` on the client. It automatically tracks the client's project roots, updating its internal list whenever the client sends a notification that the roots have changed.
+- **`RootsTrackingSupport`**: A utility mixin for servers that works with `RootsSupport` on the client. It automatically tracks the client's project roots, updating its internal list whenever the client sends a notification that the roots have changed. Deprecated, since 2026-07-28 deprecated roots.
 - **`ElicitationRequestSupport`**: The server-side counterpart to `ElicitationFormSupport` and `ElicitationUrlSupport`. It provides capability checks and, before `2026-07-28`, completion notifications for elicitation. To ask the client for input, a handler answers with an `InputRequiredResult` (see the "Asking the Client for Input" section of `pkgs/dart_mcp/README.md`).
 - **`SubscriptionsSupport`**: Serves `subscriptions/listen` requests from `2026-07-28` on, which is how a client hears list changed and resource updated notifications on that version. The client side is `ServerConnection.listen`.
 
