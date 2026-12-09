@@ -18,6 +18,7 @@ export 'src/code_analysis.dart'
         parseAnalyzerOutput;
 export 'src/code_quality_report.dart' show formatCodeQualityReport;
 export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
+export 'src/environment/environment.dart' show ConversationIdentity;
 export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
 export 'src/environment/sdks.dart'
     show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;
