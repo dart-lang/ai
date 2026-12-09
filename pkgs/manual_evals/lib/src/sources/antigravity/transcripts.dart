@@ -7,8 +7,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../transcript.dart';
-import 'antigravity_runtime.dart';
+import '../../transcript.dart';
+import 'runtime.dart';
 
 /// Transcripts written by Antigravity and other agents built on its runtime.
 ///

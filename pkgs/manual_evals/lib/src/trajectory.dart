@@ -2,7 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'sources/antigravity_runtime.dart';
+import 'sources/antigravity/runtime.dart';
 import 'text.dart';
 import 'transcript.dart';
 
@@ -231,7 +231,7 @@ ToolCallSummary _summarizeToolCall(
           mcpToolArgument: final String tool,
         },
       ) =>
-        'mcp_${server}_$tool',
+        mcpToolName(server, tool),
       _ => name,
     },
     outcome: outcome,

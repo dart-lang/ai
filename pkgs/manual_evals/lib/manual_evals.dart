@@ -25,7 +25,8 @@ export 'src/loading.dart'
         loadConversationTree,
         loadTranscript,
         resolveConversationId;
-export 'src/sources/antigravity.dart' show AntigravityTranscriptSource;
+export 'src/sources/antigravity/transcripts.dart'
+    show AntigravityTranscriptSource;
 export 'src/token_report.dart' show formatTokenReport;
 export 'src/token_usage.dart'
     show
