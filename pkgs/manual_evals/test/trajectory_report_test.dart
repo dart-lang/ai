@@ -83,7 +83,7 @@ void main() {
   line 6
   line 7
   ```
-- Replied: `Fixed it.`
+- Last message: `Fixed it.`
 
 ## `sub`
 
@@ -104,7 +104,7 @@ void main() {
 | write_file | 1 | 0 | – |
 | **Total** | 6 | 1 | 80.0% |
 
-1 call hadn't finished, so it isn't counted in success rates.
+1 call didn't finish, so it isn't counted in success rates.
 
 ## Files modified
 
@@ -116,6 +116,47 @@ Some transcripts weren't fully understood, so some steps may be missing.
 
 - root: Something odd.
 ''');
+  });
+
+  test('numbers the requests, and not the turn before the first one', () {
+    final tree = ConversationTree(
+      transcripts: [
+        transcript([modelCall(), userInput('First'), userInput('Second')]),
+      ],
+    );
+
+    expect(
+      formatTrajectoryReport(tree),
+      stringContainsInOrder([
+        '### Before the first request\n',
+        '### Turn 1: `First`\n',
+        '### Turn 2: `Second`\n',
+      ]),
+    );
+  });
+
+  test('shows the last message of a turn, which may precede tool calls', () {
+    final tree = ConversationTree(
+      transcripts: [
+        transcript([
+          userInput('Go'),
+          modelCall(
+            content: 'I will look first.',
+            calls: [toolCall('read_file')],
+          ),
+          toolResult('contents'),
+          modelCall(),
+        ]),
+      ],
+    );
+
+    expect(
+      formatTrajectoryReport(tree),
+      stringContainsInOrder([
+        '- ✅ `read_file`\n',
+        '- Last message: `I will look first.`\n',
+      ]),
+    );
   });
 
   test('says when there are no turns or tool calls', () {
@@ -271,7 +312,7 @@ No tool calls.
     expect(
       report,
       contains(
-        "2 calls hadn't finished, so they aren't counted in success "
+        "2 calls didn't finish, so they aren't counted in success "
         'rates.',
       ),
     );
@@ -296,7 +337,7 @@ No tool calls.
     expect(
       report,
       contains(
-        "1 call hadn't finished, so it isn't counted in success rates. "
+        "1 call didn't finish, so it isn't counted in success rates. "
         "1 command didn't report an exit code, so it isn't counted in "
         'success rates.\n',
       ),

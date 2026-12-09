@@ -21,6 +21,7 @@ import 'package:skills/src/core/git_sync.dart';
 import 'package:skills/src/core/git_repos.dart';
 import 'package:skills/src/core/skill_installer.dart';
 import 'package:skills/src/core/skill_scanner.dart';
+import 'package:skills/src/core/terminal_text.dart';
 import 'package:skills/src/core/workspace_resolver.dart';
 import 'package:skills/src/agent/agent.dart';
 import 'package:skills/src/core/dialog_support.dart';
@@ -745,7 +746,7 @@ Future<_PromptResult> _promptForSkillsToInstall({
     }
 
     hasAnyChangesToPrint = true;
-    final options = <String>[];
+    final options = <SelectOption>[];
     final initialSelected = <int>{};
     final dialogOptions = <_DialogOption>[];
 
@@ -794,7 +795,14 @@ Future<_PromptResult> _promptForSkillsToInstall({
     });
 
     for (var i = 0; i < dialogOptions.length; i++) {
-      options.add(dialogOptions[i].label);
+      options.add(
+        SelectOption(
+          dialogOptions[i].label,
+          description: stripTerminalControls(
+            dialogOptions[i].skill.description,
+          ),
+        ),
+      );
       if (dialogOptions[i].isSelected) {
         initialSelected.add(i);
       }
@@ -808,7 +816,7 @@ Future<_PromptResult> _promptForSkillsToInstall({
         logger.info('  ${opt.label}');
       }
     } else {
-      final selectedIndices = await dialogSupport.showMultiSelectDialog(
+      final selectedIndices = await dialogSupport.showMultiSelectOptionsDialog(
         options,
         title: 'Select skills to install/update from $displayName:',
         initialSelected: initialSelected,
@@ -1004,6 +1012,10 @@ class OrphanedSkill implements ScannedSkill {
 
   @override
   String? get path => null;
+
+  /// Not a real skill, has no description
+  @override
+  String? get description => null;
 
   @override
   String get sourceUri => gitUrl ?? 'package:${packageName!}';

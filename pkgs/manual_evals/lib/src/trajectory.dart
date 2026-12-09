@@ -2,7 +2,7 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'sources/antigravity_runtime.dart';
+import 'sources/antigravity/runtime.dart';
 import 'text.dart';
 import 'transcript.dart';
 
@@ -43,8 +43,11 @@ final class TurnSummary({
   /// The first sentence of the model's first reasoning in the turn, if any.
   final String? firstThought,
 
-  /// The model's last message in the turn, on one line, if any.
-  final String? reply,
+  /// The last text the model wrote in the turn, on one line, if any.
+  ///
+  /// The model may have written it before calling tools, so it isn't always
+  /// its reply to the request.
+  final String? lastMessage,
 
   Iterable<ToolCallSummary> toolCalls = const [],
 }) {
@@ -143,7 +146,7 @@ Trajectory summarizeTrajectory(ConversationTranscript transcript) {
           .map((step) => _firstSentence(step.thinking))
           .nonNulls
           .firstOrNull,
-      reply: modelCalls
+      lastMessage: modelCalls
           .map((step) => oneLine(step.content))
           .where((message) => message.isNotEmpty)
           .lastOrNull,
@@ -228,7 +231,7 @@ ToolCallSummary _summarizeToolCall(
           mcpToolArgument: final String tool,
         },
       ) =>
-        'mcp_${server}_$tool',
+        mcpToolName(server, tool),
       _ => name,
     },
     outcome: outcome,
@@ -261,7 +264,7 @@ ToolCallSummary _summarizeToolCall(
         _absolutePathPattern.hasMatch(value) &&
         !commandArguments.contains(name) &&
         !queryArguments.contains(name) &&
-        !_workingDirectoryArgumentPattern.hasMatch(name)) {
+        !workingDirectoryArgumentPattern.hasMatch(name)) {
       return (name: name, path: value);
     }
   }
@@ -275,13 +278,6 @@ ToolCallSummary _summarizeToolCall(
 /// slash command, such as `/plan the work in lib/src`, doesn't match.
 final _absolutePathPattern = RegExp(
   r'^(?:/[^/\s]+/|~/|[A-Za-z]:[/\\])[^\r\n]*$',
-);
-
-/// Matches the name of an argument for the directory a call runs in, such as
-/// `Cwd`.
-final _workingDirectoryArgumentPattern = RegExp(
-  'cwd|working',
-  caseSensitive: false,
 );
 
 /// How a tool call ended, and its output if it failed.

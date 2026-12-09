@@ -71,3 +71,44 @@ class FakeDialogSupport implements DialogSupport {
     return multiSelectResults[_multiSelectCallCount++];
   }
 }
+
+/// A fake [EnhancedDialogSupport] that also records multi-select descriptions.
+class FakeEnhancedDialogSupport extends FakeDialogSupport
+    implements EnhancedDialogSupport {
+  // Recorded multi-select descriptions, parallel to [allMultiSelectOptions].
+  final List<List<String?>> allMultiSelectDescriptions = [];
+
+  FakeEnhancedDialogSupport({super.skipSuggestedRepos});
+
+  @override
+  void reset() {
+    super.reset();
+    allMultiSelectDescriptions.clear();
+  }
+
+  @override
+  Future<int?> showEnhancedSingleSelectDialog(
+    List<SelectOption> options, {
+    String? title,
+  }) =>
+      showSingleSelectDialog([for (final o in options) o.label], title: title);
+
+  @override
+  Future<Set<int>?> showEnhancedMultiSelectDialog(
+    List<SelectOption> options, {
+    String? title,
+    Set<int> initialSelected = const {},
+  }) {
+    final recordedCount = allMultiSelectOptions.length;
+    final result = showMultiSelectDialog(
+      [for (final o in options) o.label],
+      title: title,
+      initialSelected: initialSelected,
+    );
+    // Only record descriptions when the dialog wasn't skipped.
+    if (allMultiSelectOptions.length > recordedCount) {
+      allMultiSelectDescriptions.add([for (final o in options) o.description]);
+    }
+    return result;
+  }
+}
