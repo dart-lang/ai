@@ -4,18 +4,19 @@
 
 part of 'shared.dart';
 
-/// Cancels the one request it is passed to.
+/// Lets you cancel a request that you pair it with.
 ///
-/// A token belongs to the first request it is passed to, and passing it to a
-/// second request throws a [StateError]. Once that request finishes the token
-/// is disposed, and [cancel] does nothing.
+/// Pair a token with a request by passing it alongside that request, then call
+/// [cancel] to stop waiting on it and let the peer know it can stop working.
+/// A token can only be paired with one request, and pairing it with another
+/// throws a [StateError]. Once the request finishes, [cancel] does nothing.
 final class CancellationToken {
   bool _isCancelled = false;
   String? _reason;
   bool _isClaimed = false;
   bool _isDisposed = false;
   void Function()? _abortInFlight;
-  Completer<Never>? _whenCancelled;
+  void Function()? _onCancel;
 
   /// Whether [cancel] ran before the request finished.
   bool get isCancelled => _isCancelled;
@@ -27,12 +28,12 @@ final class CancellationToken {
   ///
   /// The request fails with a [RequestCancelledException]. Calling this again,
   /// or after the request finished, does nothing.
-  void cancel([String? reason]) {
+  void cancel({String? reason}) {
     if (_isCancelled || _isDisposed) return;
     _isCancelled = true;
     _reason = reason;
     _abortInFlight?.call();
-    _whenCancelled?.completeError(RequestCancelledException(reason));
+    _onCancel?.call();
   }
 
   void _throwIfCancelled() {
@@ -63,12 +64,27 @@ Future<T> runWithCancellation<T>(
   token._isClaimed = true;
   token._throwIfCancelled();
 
-  final cancelled = token._whenCancelled = Completer<Never>();
+  final result = Completer<T>();
+  token._onCancel = () {
+    if (!result.isCompleted) {
+      result.completeError(RequestCancelledException(token.reason));
+    }
+  };
+  unawaited(
+    Future.sync(request).then(
+      (value) {
+        if (!result.isCompleted) result.complete(value);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!result.isCompleted) result.completeError(error, stackTrace);
+      },
+    ),
+  );
   try {
-    return await Future.any([request(), cancelled.future]);
+    return await result.future;
   } finally {
     token
-      .._whenCancelled = null
+      .._onCancel = null
       .._abortInFlight = null
       .._isDisposed = true;
   }

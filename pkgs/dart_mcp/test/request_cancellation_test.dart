@@ -21,7 +21,7 @@ void main() {
       );
       await pumpEventQueue();
 
-      token.cancel('user said so');
+      token.cancel(reason: 'user said so');
 
       await expectLater(
         result,
@@ -78,7 +78,7 @@ void main() {
 
     test('sends nothing for a token cancelled before the call', () async {
       final wire = _ClientWire();
-      final token = CancellationToken()..cancel('never mind');
+      final token = CancellationToken()..cancel(reason: 'never mind');
 
       await expectLater(
         wire.connection.callTool(
@@ -126,8 +126,8 @@ void main() {
       await pumpEventQueue();
 
       token
-        ..cancel('first')
-        ..cancel('second');
+        ..cancel(reason: 'first')
+        ..cancel(reason: 'second');
 
       await expectLater(
         result,
@@ -302,7 +302,7 @@ void main() {
       );
       await pumpEventQueue();
 
-      token.cancel('too slow');
+      token.cancel(reason: 'too slow');
 
       await expectLater(result, throwsA(isA<RequestCancelledException>()));
       await pumpEventQueue();
