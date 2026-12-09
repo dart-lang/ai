@@ -60,6 +60,22 @@ String formatTokenReport(ConversationTree tree) {
     );
 
   for (final usage in usages) {
+    // Only requests are numbered, as in the trajectory report, so that a turn
+    // has the same number in both.
+    var requestNumber = 0;
+    final turnRows = <List<String>>[];
+    for (final turn in usage.turns) {
+      if (turn.request != null) requestNumber++;
+      turnRows.add([
+        if (turn.request == null) '–' else '$requestNumber',
+        switch (turn.request) {
+          final request? => shorten(request, _maxRequestLength),
+          null => '(before the first request)',
+        },
+        formatNumber(turn.modelCalls),
+        ..._tokenCells(turn.tokens),
+      ]);
+    }
     buffer
       ..writeln()
       ..writeln('## ${conversationName(usage.conversationId, rootId)}')
@@ -75,18 +91,7 @@ String formatTokenReport(ConversationTree tree) {
             'Output',
             'Total',
           ],
-          [
-            for (final (index, turn) in usage.turns.indexed)
-              [
-                '${index + 1}',
-                switch (turn.request) {
-                  final request? => shorten(request, _maxRequestLength),
-                  null => '(before the first request)',
-                },
-                formatNumber(turn.modelCalls),
-                ..._tokenCells(turn.tokens),
-              ],
-          ],
+          turnRows,
           textColumns: 2,
         ),
       );

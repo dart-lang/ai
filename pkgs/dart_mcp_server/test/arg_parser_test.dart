@@ -32,8 +32,8 @@ void main() async {
     expect(
       () => checkTransitiveDependencies(
         packageConfig,
-        Uri.parse('package:test/test.dart'),
-        const ['test_api'],
+        Uri.parse('package:dart_mcp_server/dart_mcp_server.dart'),
+        const ['dart_mcp_server'],
       ),
       throwsA(
         isA<TestFailure>().having(
@@ -41,9 +41,10 @@ void main() async {
           'message',
           allOf(
             contains(
-              'Library package:test/test.dart references disallowed packages',
+              'Library package:dart_mcp_server/src/server.dart references '
+              'disallowed packages',
             ),
-            contains('test_core'),
+            contains('dart_mcp'),
           ),
         ),
       ),

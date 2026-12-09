@@ -17,14 +17,16 @@ export 'src/code_analysis.dart'
         ProcessRunner,
         analyzeCode,
         parseAnalyzerOutput;
-export 'src/command.dart' show runConversationCommand;
+export 'src/code_quality_report.dart' show formatCodeQualityReport;
+export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
 export 'src/loading.dart'
     show
         defaultTranscriptSources,
         loadConversationTree,
         loadTranscript,
         resolveConversationId;
-export 'src/sources/antigravity.dart' show AntigravityTranscriptSource;
+export 'src/sources/antigravity/transcripts.dart'
+    show AntigravityTranscriptSource;
 export 'src/token_report.dart' show formatTokenReport;
 export 'src/token_usage.dart'
     show

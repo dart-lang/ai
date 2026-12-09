@@ -403,11 +403,13 @@ void main() {
     test('delivers notifications emitted during initialization', () async {
       final servers = <_RootsTrackingDispatcherServer>[];
       final notifications = <Map<String, Object?>>[];
-      // Without the roots capability, roots tracking logs a warning as it
-      // initializes, before the dispatched message is handled.
+      // 2026-07-28 skips the missing roots warning this test relies on.
       await handleRequestScopedMessage(
         _listTools(),
-        _initialization(logLevel: LoggingLevel.warning),
+        _initialization(
+          protocolVersion: ProtocolVersion.v2025_11_25,
+          logLevel: LoggingLevel.warning,
+        ),
         (channel) {
           final server = _RootsTrackingDispatcherServer(channel);
           servers.add(server);

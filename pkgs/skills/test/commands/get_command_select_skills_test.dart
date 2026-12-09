@@ -303,4 +303,119 @@ void main() {
       });
     },
   );
+
+  group('Given a dependency with skills that have descriptions', () {
+    late String projectPath;
+
+    setUp(() async {
+      await d.dir('dep1', [
+        pubspec('dep1'),
+        d.dir('skills', [
+          d.dir('dep1-described', [
+            d.file(
+              'SKILL.md',
+              '---\nname: dep1-described\n'
+                  'description: Does useful things.\n---\n',
+            ),
+          ]),
+          d.dir('dep1-undescribed', [
+            d.file('SKILL.md', '---\nname: dep1-undescribed\n---\n'),
+          ]),
+          d.dir('dep1-escaped', [
+            d.file(
+              'SKILL.md',
+              '---\nname: dep1-escaped\n'
+                  r'description: "Hi\e[2J there\e]8;;http://x\e\\ link\a end"'
+                  '\n---\n',
+            ),
+          ]),
+        ]),
+      ]).create();
+
+      final projectRootDir = d.dir('project', [
+        pubspec('project', dependencies: [.new('dep1')]),
+      ]);
+      await projectRootDir.create();
+      projectPath = projectRootDir.io.path;
+    });
+
+    Future<void> runGet(FakeDialogSupport dialogSupport) async {
+      dialogSupport.multiSelectResults.add({});
+      final getCommand = GetCommand(
+        dialogSupport: dialogSupport,
+        gitRunner: GitRunner(isAvailableOverride: () async => false),
+      );
+      final runner = SkillsCommandRunner('skills', 'Test')
+        ..addCommand(getCommand);
+
+      await overrideAnsiOutput(false, () async {
+        await runner.run([
+          'get',
+          '--directory',
+          projectPath,
+          '--agent',
+          Agent.generic.cliName,
+          '--package',
+          'dep1',
+        ]);
+      });
+    }
+
+    test(
+      'when using EnhancedDialogSupport, then descriptions are passed to the '
+      'dialog',
+      () async {
+        final fakeDialogSupport = FakeEnhancedDialogSupport();
+        await runGet(fakeDialogSupport);
+
+        expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
+        final options = fakeDialogSupport.allMultiSelectOptions.single;
+        final descriptions =
+            fakeDialogSupport.allMultiSelectDescriptions.single;
+        expect(descriptions, hasLength(options.length));
+        final describedIndex = options.indexWhere(
+          (o) => o.contains('dep1-described'),
+        );
+        final undescribedIndex = options.indexWhere(
+          (o) => o.contains('dep1-undescribed'),
+        );
+        expect(descriptions[describedIndex], 'Does useful things.');
+        expect(descriptions[undescribedIndex], isNull);
+      },
+    );
+
+    test(
+      'when a description contains terminal escapes, then they are stripped',
+      () async {
+        final fakeDialogSupport = FakeEnhancedDialogSupport();
+        await runGet(fakeDialogSupport);
+
+        final options = fakeDialogSupport.allMultiSelectOptions.single;
+        final descriptions =
+            fakeDialogSupport.allMultiSelectDescriptions.single;
+        final escapedIndex = options.indexWhere(
+          (o) => o.contains('dep1-escaped'),
+        );
+        expect(descriptions[escapedIndex], 'Hi there link end');
+      },
+    );
+
+    test(
+      'when using basic DialogSupport, then the dialog falls back to labels',
+      () async {
+        final fakeDialogSupport = FakeDialogSupport();
+        await runGet(fakeDialogSupport);
+
+        expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
+        expect(
+          fakeDialogSupport.allMultiSelectOptions.single,
+          unorderedEquals([
+            contains('dep1-described'),
+            contains('dep1-undescribed'),
+            contains('dep1-escaped'),
+          ]),
+        );
+      },
+    );
+  });
 }
