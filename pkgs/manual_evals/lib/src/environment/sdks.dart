@@ -23,6 +23,9 @@ final class const DartSdk({
 /// A script that an agent runs with `dart run` is run by the `dart` on the
 /// agent's path, so this is also the SDK that the agent's `dart` commands
 /// use.
+///
+/// For a program that has been compiled to an executable, this is the SDK it
+/// was compiled with, and [DartSdk.executable] is the program itself.
 Known<DartSdk> currentDartSdk() => Known(
   DartSdk(
     // The version is followed by details, as in `3.13.4 (stable) (...)`.

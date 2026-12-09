@@ -35,7 +35,8 @@ Future<ProcessResult> defaultProcessRunner(
 const _utf8 = Utf8Codec(allowMalformed: true);
 
 /// The first line of [output] that isn't blank, or `null` if there is none.
-String? firstLine(Object? output) =>
-    LineSplitter.split('$output')
-        .where((line) => line.trim().isNotEmpty)
-        .firstOrNull;
+String? firstLine(Object? output) => output == null
+    ? null
+    : LineSplitter.split('$output')
+          .where((line) => line.trim().isNotEmpty)
+          .firstOrNull;
