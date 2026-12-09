@@ -4,7 +4,7 @@
 
 import 'dart:convert';
 
-import 'text.dart';
+import 'sources/antigravity/runtime.dart';
 
 /// The type of a [TranscriptStep].
 ///
@@ -141,27 +141,14 @@ extension type TranscriptStep(Map<String, Object?> json) {
   /// `<USER_REQUEST>` tags and add `<ADDITIONAL_METADATA>`. This is the text
   /// inside the tags if there is any, and otherwise the whole [content]
   /// without the metadata and tags.
-  String get userRequest {
-    final request = oneLine(
-      _userRequestPattern.firstMatch(content)?.group(1) ?? '',
-    );
-    if (request.isNotEmpty) return request;
-    return oneLine(
-      content.replaceAll(_metadataPattern, ' ').replaceAll(_tagPattern, ' '),
-    );
-  }
+  String get userRequest => userRequestText(content);
 
   /// The slash commands, skills, and other items that a [StepType.userInput]
   /// step says the user explicitly triggered, in order.
   ///
   /// Agents built on the Antigravity runtime describe each one outside the
   /// `<USER_REQUEST>` tags, as in `/plan is a [Slash Command]:`.
-  List<TriggeredItem> get triggeredItems => [
-    for (final match in _triggeredItemPattern.allMatches(
-      content.replaceAll(_userRequestPattern, ' '),
-    ))
-      (name: match[1]!, kind: match[2]!),
-  ];
+  List<TriggeredItem> get triggeredItems => explicitlyTriggeredItems(content);
 
   /// The model's reasoning for the step (`thinking`), if any.
   String get thinking => _string('thinking') ?? '';
@@ -206,27 +193,6 @@ extension type TranscriptStep(Map<String, Object?> json) {
     _ => null,
   };
 }
-
-/// Matches the text of a user request, which agents built on the Antigravity
-/// runtime wrap in `<USER_REQUEST>` tags.
-final _userRequestPattern = RegExp(
-  r'<USER_REQUEST>(.*?)</USER_REQUEST>',
-  dotAll: true,
-);
-
-/// Matches the metadata that agents built on the Antigravity runtime add to a
-/// user request.
-final _metadataPattern = RegExp(
-  r'<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>',
-  dotAll: true,
-);
-
-/// Matches an XML-style tag, such as `<USER_REQUEST>` or `</USER_REQUEST>`.
-final _tagPattern = RegExp(r'</?[A-Z_]+>');
-
-/// Matches the description of an explicitly triggered item in a user input,
-/// as in `/plan is a [Slash Command]:`.
-final _triggeredItemPattern = RegExp(r'([/\w-]+) is a \[([^\]\n]+)\]:');
 
 /// A slash command, skill, or other item that a user explicitly triggered,
 /// such as `(name: '/plan', kind: 'Slash Command')`.

@@ -4,7 +4,7 @@
 
 import 'dart:convert';
 
-import 'sources/antigravity_runtime.dart';
+import 'sources/antigravity/runtime.dart';
 import 'trajectory.dart';
 import 'transcript.dart';
 
@@ -112,7 +112,7 @@ final class _ModelCall {
 
 /// Returns signs that the tools called in [tree], their arguments, or the
 /// text of their results don't follow the conventions that reports on tool
-/// calls rely on (see `sources/antigravity_runtime.dart`).
+/// calls rely on (see `sources/antigravity/runtime.dart`).
 Iterable<TranscriptWarning> _checkToolConventions(ConversationTree tree) sync* {
   var commands = 0;
   var commandsWithExitCode = 0;
