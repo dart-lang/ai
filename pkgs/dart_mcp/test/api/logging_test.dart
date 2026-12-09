@@ -3,6 +3,8 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:dart_mcp/server.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
+import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/test.dart';
 
 import '../test_utils.dart';
@@ -35,6 +37,37 @@ void main() {
       SetLevelRequest(level: LoggingLevel.error),
     );
     expect(server.loggingLevel, LoggingLevel.error);
+  });
+
+  test('setting an unknown level reports invalid params', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithLogging.new,
+    );
+    await environment.initializeServer();
+
+    for (final params in [
+      {'level': 'verbose'},
+      {'level': 3},
+      <String, Object?>{},
+    ]) {
+      await expectLater(
+        environment.serverConnection.setLogLevel(
+          SetLevelRequest.fromMap(params),
+        ),
+        throwsA(
+          isA<RpcException>()
+              .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('"${params['level']}"'),
+              ),
+        ),
+        reason: '$params',
+      );
+    }
+    expect(environment.server.loggingLevel, LoggingLevel.warning);
   });
 
   test('client can receive log messages', () async {
