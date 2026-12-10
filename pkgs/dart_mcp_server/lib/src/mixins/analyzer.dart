@@ -500,11 +500,10 @@ base mixin DartAnalyzerSupport
             ? noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled)
             : emptyRootsGivenResponse;
       }
-      final rootUris = [
+      final knownRoots = await ensureRootsForUris([
         for (final config in rootConfigs)
           if (config[ParameterNames.root] case final String uri) uri,
-      ];
-      final knownRoots = await ensureRoots(rootUris);
+      ], discover: false);
       explicitRoots = <Root>[];
       for (final rootConfig in rootConfigs) {
         final validated = validateRootConfig(
@@ -513,43 +512,24 @@ base mixin DartAnalyzerSupport
           knownRoots: knownRoots,
           rootsFallbackEnabled: rootsFallbackEnabled,
         );
-        final rootUri = rootConfig[ParameterNames.root] as String?;
-        if (validated.errorResult case final error?) {
-          if (!rootsFallbackEnabled ||
-              error.failureReason == CallToolFailureReason.invalidRootScheme ||
-              rootUri == null) {
-            return error;
-          }
-        }
-        if (rootUri != null) {
-          final parsed = Uri.tryParse(rootUri);
-          final rawPath = parsed == null
-              ? null
-              : tryFromFileUri(parsed, fileSystem);
-          if (rawPath != null) {
-            var isDir = false;
-            try {
-              isDir = await fileSystem.isDirectory(
-                fileSystem.path.normalize(fileSystem.path.absolute(rawPath)),
-              );
-            } on FileSystemException {
-              isDir = false;
-            }
-            if (!isDir) {
-              return CallToolResult(
-                isError: true,
-                content: [
-                  TextContent(
-                    text: 'Root `$rootUri` is not an existing directory.',
-                  ),
-                ],
-              )..failureReason = CallToolFailureReason.invalidRootPath;
-            }
-          }
-        }
-        if (validated.errorResult case final error?) {
+        final error = validated.errorResult;
+        if (error != null &&
+            (!rootsFallbackEnabled ||
+                (error.failureReason != CallToolFailureReason.noRootsSet &&
+                    error.failureReason !=
+                        CallToolFailureReason.invalidRootPath))) {
           return error;
         }
+        final rootUri = rootConfig[ParameterNames.root] as String;
+        final path = tryNormalizedFilePath(rootUri, fileSystem);
+        if (path == null) return error!;
+        if (!await isExistingDirectory(path, fileSystem)) {
+          return rootErrorResult(
+            'Root `$rootUri` is not an existing directory.',
+            CallToolFailureReason.invalidRootPath,
+          );
+        }
+        if (error != null) return error;
         explicitRoots.add(validated.root!);
       }
     } else {

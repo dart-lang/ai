@@ -7,7 +7,6 @@ import 'dart:collection';
 
 import 'package:async/async.dart';
 import 'package:dart_mcp/server.dart';
-import 'package:file/file.dart';
 import 'package:meta/meta.dart';
 
 import '../features_configuration.dart';
@@ -148,10 +147,14 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     return ensureRootsForUris(uris, allowMissing: allowMissing);
   }
 
-  /// Auto-discovers and registers project roots for any `file:` URI in [uris]
-  /// not already under [roots], when [rootsFallbackEnabled] is `true`.
+  /// Registers roots for any `file:` URI in [uris] not already under [roots],
+  /// when [rootsFallbackEnabled] is `true`.
+  ///
+  /// If [discover] is `true`, discovers the enclosing project root; otherwise
+  /// registers each existing directory directly.
   Future<List<Root>> ensureRootsForUris(
     Iterable<String> uris, {
+    bool discover = true,
     bool allowMissing = false,
   }) async {
     final knownRoots = await roots;
@@ -164,58 +167,16 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
     for (final uriString in uris) {
       if (Uri.tryParse(uriString) == null || isCovered(uriString)) continue;
-      final discovered = await discoverRootForUri(
-        uriString,
-        fileSystem,
-        allowMissing: allowMissing,
-      );
-      if (discovered != null && !isCovered(discovered.uri)) {
-        newRoots.add(discovered);
+      final candidate = discover
+          ? await discoverRootForUri(
+              uriString,
+              fileSystem,
+              allowMissing: allowMissing,
+            )
+          : await existingDirectoryRoot(uriString, fileSystem);
+      if (candidate != null && !isCovered(candidate.uri)) {
+        newRoots.add(candidate);
       }
-    }
-
-    if (newRoots.isEmpty) return knownRoots;
-
-    _customRoots.addAll(newRoots);
-    await _notifyAndUpdateRoots();
-    log(
-      LoggingLevel.info,
-      'Auto-added project root(s): ${newRoots.map((r) => r.uri).join(', ')}',
-    );
-    return await roots;
-  }
-
-  /// Registers each existing directory in [rootUris] as a root if
-  /// [rootsFallbackEnabled] is `true` and it isn't already under [roots].
-  Future<List<Root>> ensureRoots(Iterable<String> rootUris) async {
-    final knownRoots = await roots;
-    if (!rootsFallbackEnabled || rootUris.isEmpty) return knownRoots;
-
-    final newRoots = <Root>[];
-    for (final rootUri in rootUris) {
-      final parsed = Uri.tryParse(rootUri);
-      if (parsed == null) continue;
-      if (knownRoots.any((root) => isUnderRoot(root, rootUri, fileSystem)) ||
-          newRoots.any((root) => isUnderRoot(root, rootUri, fileSystem))) {
-        continue;
-      }
-      final rawPath = tryFromFileUri(parsed, fileSystem);
-      if (rawPath == null) continue;
-
-      final normalizedPath = fileSystem.path.normalize(
-        fileSystem.path.absolute(rawPath),
-      );
-      final bool isDir;
-      try {
-        isDir = await fileSystem.isDirectory(normalizedPath);
-      } on FileSystemException {
-        continue;
-      }
-      if (!isDir) continue;
-
-      newRoots.add(
-        Root(uri: fileSystem.directory(normalizedPath).absolute.uri.toString()),
-      );
     }
 
     if (newRoots.isEmpty) return knownRoots;

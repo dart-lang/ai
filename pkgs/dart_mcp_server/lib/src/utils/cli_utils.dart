@@ -395,6 +395,25 @@ String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
   return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
 }
 
+/// Returns whether [path] is an existing directory.
+Future<bool> isExistingDirectory(String path, FileSystem fileSystem) async {
+  try {
+    return await fileSystem.isDirectory(path);
+  } on FileSystemException {
+    return false;
+  }
+}
+
+/// Returns a [Root] for [uriString] if it is an existing directory, or `null`.
+Future<Root?> existingDirectoryRoot(
+  String uriString,
+  FileSystem fileSystem,
+) async {
+  final path = tryNormalizedFilePath(uriString, fileSystem);
+  if (path == null || !await isExistingDirectory(path, fileSystem)) return null;
+  return Root(uri: fileSystem.directory(path).absolute.uri.toString());
+}
+
 /// Walks up from [uriString] to find the nearest ancestor containing
 /// `pubspec.yaml` or `.git`, stopping before the user's home directory and
 /// filesystem root.
