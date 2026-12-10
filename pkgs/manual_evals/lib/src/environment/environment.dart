@@ -19,10 +19,16 @@ final class const ConversationIdentity({
 
   /// The type of agent that this conversation was started as, if it's a
   /// subagent and its type is reported.
+  ///
+  /// Users and plugins can define agents of their own, so any name can be a
+  /// type.
   final String? agentType,
 
   /// The role that this conversation was given when it was started, if it's
   /// a subagent and its role is reported.
+  ///
+  /// This is a description that the agent that started it wrote, such as
+  /// "Test reviewer", not one of a set of roles.
   final String? role,
 
   /// The model that this conversation was started with, if that's reported.

@@ -64,7 +64,7 @@ void main() {
         isA<Known<ConversationMetadata>>().having(
           (known) => known.evidence,
           'evidence',
-          Evidence.reportedByRuntime,
+          Evidence.reportedByAgentRuntime,
         ),
       );
     });
@@ -107,7 +107,7 @@ void main() {
     ConversationIdentity identity(Map<String, Object?> metadata) {
       final Known(:value, :evidence) =
           _read(metadata).identity as Known<ConversationIdentity>;
-      expect(evidence, Evidence.reportedByRuntime);
+      expect(evidence, Evidence.reportedByAgentRuntime);
       return value;
     }
 
@@ -188,7 +188,7 @@ void main() {
               as Known<List<String>>;
 
       expect(paths, [repo, other]);
-      expect(evidence, Evidence.reportedByRuntime);
+      expect(evidence, Evidence.reportedByAgentRuntime);
     });
 
     test('keep a URI that is not for a local file', () {

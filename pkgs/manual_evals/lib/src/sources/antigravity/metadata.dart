@@ -37,7 +37,10 @@ extension type ConversationMetadata._(Map<String, Object?> _json) {
           },
         },
       } =>
-        Known(ConversationMetadata._(metadata), Evidence.reportedByRuntime),
+        Known(
+          ConversationMetadata._(metadata),
+          Evidence.reportedByAgentRuntime,
+        ),
       _ => const Unknown("the runtime's response has no conversation metadata"),
     };
   }
@@ -66,7 +69,7 @@ extension type ConversationMetadata._(Map<String, Object?> _json) {
         role: _text(subagent, 'role'),
         model: model == _unspecifiedModel ? null : model,
       ),
-      Evidence.reportedByRuntime,
+      Evidence.reportedByAgentRuntime,
     );
   }
 
@@ -77,7 +80,7 @@ extension type ConversationMetadata._(Map<String, Object?> _json) {
   Finding<List<String>> get workspacePaths => switch (_json['workspaceUris']) {
     final List<Object?> uris when uris.every((uri) => uri is String) => Known([
       for (final uri in uris.cast<String>()) _filePath(uri),
-    ], Evidence.reportedByRuntime),
+    ], Evidence.reportedByAgentRuntime),
     _ => const Unknown('the metadata has no list of `workspaceUris`'),
   };
 }
