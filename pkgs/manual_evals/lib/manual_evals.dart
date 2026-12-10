@@ -18,7 +18,8 @@ export 'src/code_analysis.dart'
         parseAnalyzerOutput;
 export 'src/code_quality_report.dart' show formatCodeQualityReport;
 export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
-export 'src/environment/environment.dart' show ConversationIdentity;
+export 'src/environment/environment.dart'
+    show AgentEnvironment, ConversationIdentity, EnvironmentSource;
 export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
 export 'src/environment/sdks.dart'
     show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;
@@ -29,6 +30,8 @@ export 'src/loading.dart'
         loadTranscript,
         resolveConversationId;
 export 'src/process.dart' show ProcessRunner;
+export 'src/sources/antigravity/environments.dart'
+    show AntigravityEnvironmentSource;
 export 'src/sources/antigravity/transcripts.dart'
     show AntigravityTranscriptSource;
 export 'src/token_report.dart' show formatTokenReport;
