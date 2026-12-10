@@ -5,7 +5,7 @@
 /// How a fact about the environment that a conversation ran in was learned.
 enum Evidence {
   /// The agent's runtime reported it for the conversation.
-  reportedByRuntime,
+  reportedByAgentRuntime,
 
   /// It was observed on this machine now, so it may have changed since the
   /// conversation ran.
