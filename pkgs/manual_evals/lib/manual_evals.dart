@@ -14,17 +14,20 @@ export 'src/code_analysis.dart'
         CodeGrade,
         Diagnostic,
         DiagnosticSeverity,
-        ProcessRunner,
         analyzeCode,
         parseAnalyzerOutput;
 export 'src/code_quality_report.dart' show formatCodeQualityReport;
 export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
+export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
+export 'src/environment/sdks.dart'
+    show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;
 export 'src/loading.dart'
     show
         defaultTranscriptSources,
         loadConversationTree,
         loadTranscript,
         resolveConversationId;
+export 'src/process.dart' show ProcessRunner;
 export 'src/sources/antigravity/transcripts.dart'
     show AntigravityTranscriptSource;
 export 'src/token_report.dart' show formatTokenReport;
