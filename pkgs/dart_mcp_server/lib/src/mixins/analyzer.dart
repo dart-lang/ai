@@ -309,26 +309,14 @@ base mixin DartAnalyzerSupport
   ///
   /// Waits for any pending analysis before returning.
   Future<CallToolResult> _analyzeFiles(CallToolRequest request) async {
-    var rootConfigs = (request.arguments?[ParameterNames.roots] as List?)
-        ?.cast<Map<String, Object?>>();
     final allRoots = await ensureRootsForRequest(request);
-
-    if (rootConfigs != null && rootConfigs.isEmpty) {
-      // If you provide an empty list of roots, we have nothing to do, but
-      // don't want to default to all roots as you explicitly gave zero.
-      return allRoots.isEmpty
-          ? noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled)
-          : emptyRootsGivenResponse;
-    }
-
-    if (allRoots.isEmpty && rootConfigs == null) {
-      return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
-    }
-
-    // Default to use the known roots if none were specified.
-    rootConfigs ??= [
-      for (final root in allRoots) {ParameterNames.root: root.uri},
-    ];
+    final resolved = resolveRootConfigs(
+      request,
+      knownRoots: allRoots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
+    if (resolved.errorResult case final error?) return error;
+    final rootConfigs = resolved.rootConfigs!;
 
     final requestedUris = <Uri>{};
     final requestedUriRoots = <Uri, Uri>{};
@@ -564,8 +552,8 @@ base mixin DartAnalyzerSupport
         }
         explicitRoots.add(validated.root!);
       }
-    } else if (request.arguments?[ParameterNames.uri] case final String uri) {
-      await ensureRootsForUris([uri]);
+    } else {
+      await ensureRootsForRequest(request);
     }
     return withAnalysisServer((
       analysisServer,
