@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'process.dart';
+
 /// How serious a [Diagnostic] is.
 ///
 /// The severities are in order, with the most serious first.
@@ -138,13 +140,6 @@ final class CodeAnalysisException(
   String toString() => message;
 }
 
-/// Runs [executable] with [arguments] and returns its result, the way
-/// `Process.run` does.
-typedef ProcessRunner = Future<ProcessResult> Function(
-  String executable,
-  List<String> arguments,
-);
-
 /// Analyzes the Dart code in [directory] with `dart analyze`.
 ///
 /// The analyzer is run with [runProcess], which defaults to starting a
@@ -172,7 +167,7 @@ Future<CodeAnalysis> analyzeCode(
 
   final ProcessResult result;
   try {
-    result = await (runProcess ?? _runProcess)(_dartExecutable, [
+    result = await (runProcess ?? defaultProcessRunner)(_dartExecutable, [
       'analyze',
       '--format=json',
       canonicalDirectory,
@@ -185,11 +180,10 @@ Future<CodeAnalysis> analyzeCode(
   // ran, so tell that from its output.
   final output = '${result.stdout}';
   if (output.trim().isEmpty) {
-    final reason = LineSplitter.split('${result.stderr}')
-        .firstWhere((line) => line.trim().isNotEmpty, orElse: () => '');
+    final reason = firstLine(result.stderr);
     throw CodeAnalysisException(
       'The Dart analyzer reported no results (exit code ${result.exitCode})'
-      '${reason.isEmpty ? '.' : ': $reason'}',
+      '${reason == null ? '.' : ': $reason'}',
     );
   }
   return parseAnalyzerOutput(output, directory: canonicalDirectory);
@@ -316,15 +310,3 @@ String get _dartExecutable {
   );
   return File(dart).existsSync() ? dart : 'dart';
 }
-
-/// Runs a process, reading its output as UTF-8, which is what the analyzer
-/// writes even where it isn't the system encoding, as on Windows.
-Future<ProcessResult> _runProcess(String executable, List<String> arguments) =>
-    Process.run(
-      executable,
-      arguments,
-      stdoutEncoding: _utf8,
-      stderrEncoding: _utf8,
-    );
-
-const _utf8 = Utf8Codec(allowMalformed: true);

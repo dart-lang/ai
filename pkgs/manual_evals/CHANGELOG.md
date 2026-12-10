@@ -41,3 +41,8 @@
   in both, the trajectory report says "Last message" for text the model may
   have written before calling tools (`TurnSummary.reply` is now
   `lastMessage`), and it says that canceled calls "didn't finish".
+- Add `currentDartSdk` and `detectFlutterSdk`, which find the Dart and Flutter
+  SDKs in use, and `Finding`, which is what is known about a part of the
+  environment a conversation ran in, or why it's unknown.
+- Add `ConversationIdentity`, which says when and how a conversation was
+  started.
