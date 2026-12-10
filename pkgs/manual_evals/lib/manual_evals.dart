@@ -19,7 +19,11 @@ export 'src/code_analysis.dart'
 export 'src/code_quality_report.dart' show formatCodeQualityReport;
 export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
 export 'src/environment/environment.dart'
-    show AgentEnvironment, ConversationIdentity, EnvironmentSource;
+    show
+        AgentEnvironment,
+        ConversationIdentity,
+        CustomizationKind,
+        EnvironmentSource;
 export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
 export 'src/environment/sdks.dart'
     show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;

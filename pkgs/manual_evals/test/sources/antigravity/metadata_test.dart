@@ -38,6 +38,12 @@ const _subagent = <String, Object?>{
   'nestingDepth': 1,
 };
 
+/// The metadata of a subagent whose agent has the configuration [agentConfig].
+Map<String, Object?> _subagentWith(Map<String, Object?> agentConfig) => {
+  ..._subagent,
+  'staticConfig': {'agentConfig': agentConfig},
+};
+
 /// What `agentapi get-conversation-metadata` prints for [metadata].
 String _output(Map<String, Object?> metadata) => jsonEncode({
   'response': {
@@ -52,6 +58,10 @@ ConversationMetadata _read(Map<String, Object?> metadata) {
   ) as Known<ConversationMetadata>;
   return value;
 }
+
+/// Why a part is unknown for a conversation whose agent's configuration the
+/// runtime doesn't report.
+const _noAgentConfig = "the runtime didn't report the agent's configuration";
 
 Matcher _isUnknown(Object? reason) =>
     isA<Unknown>().having((unknown) => unknown.reason, 'reason', reason);
@@ -237,6 +247,166 @@ void main() {
           _isUnknown('the metadata has no list of `workspaceUris`'),
         );
       }
+    });
+  });
+
+  group('tools', () {
+    test('are the names of the tools the agent was given, in order', () {
+      final Known(value: tools, :evidence) =
+          _read(
+                _subagentWith({
+                  'mixinConfig': {
+                    'tools': [
+                      {'name': 'read_file', 'builtin': true},
+                      {'name': 'run_command', 'builtin': true},
+                      {'name': 'custom', 'builtin': false},
+                    ],
+                    'promptSections': <Object?>[],
+                  },
+                }),
+              ).tools
+              as Known<List<String>>;
+
+      expect(tools, ['read_file', 'run_command', 'custom']);
+      expect(evidence, Evidence.reportedByAgentRuntime);
+    });
+
+    test('are unknown for a conversation that the user started', () {
+      expect(_read(_topLevel).tools, _isUnknown(_noAgentConfig));
+    });
+
+    test('are unknown when the configuration does not list them', () {
+      for (final agentConfig in <Map<String, Object?>>[
+        {},
+        {'mixinConfig': <String, Object?>{}},
+        {
+          'mixinConfig': {'tools': <Object?>[]},
+        },
+        {
+          'mixinConfig': {
+            'tools': [
+              {'name': 'read_file'},
+              {'builtin': true},
+            ],
+          },
+        },
+        {
+          'mixinConfig': {
+            'tools': ['read_file'],
+          },
+        },
+      ]) {
+        expect(
+          _read(_subagentWith(agentConfig)).tools,
+          _isUnknown("the agent's configuration doesn't list its tools"),
+        );
+      }
+    });
+  });
+
+  group('inheritsUserCustomizations', () {
+    const prefix = 'CUSTOMIZATION_INHERITANCE_MODE_';
+
+    /// What an agent with the customization [discovery] configuration
+    /// inherits.
+    Map<CustomizationKind, bool> inherits(Map<String, Object?> discovery) {
+      final Known(:value, :evidence) =
+          _read(_subagentWith({'customizationDiscovery': discovery}))
+                  .inheritsUserCustomizations
+              as Known<Map<CustomizationKind, bool>>;
+      expect(evidence, Evidence.reportedByAgentRuntime);
+      expect(value.keys, CustomizationKind.values);
+      return value;
+    }
+
+    test('is what each kind says', () {
+      expect(
+        inherits({
+          'skills': {'inheritUser': true, 'skillsPaths': <Object?>[]},
+          'agents': {'inheritUser': true},
+          'mcp': {'inheritUser': false, 'servers': <Object?>[]},
+          'plugins': {'inheritUser': true},
+          'rules': {'inheritUser': false},
+          'hooks': {'inheritUser': true},
+          'kindEnablement': <String, Object?>{},
+          'inheritanceMode': '${prefix}UNSPECIFIED',
+        }),
+        {
+          CustomizationKind.skills: true,
+          CustomizationKind.plugins: true,
+          CustomizationKind.rules: false,
+          CustomizationKind.agents: true,
+          CustomizationKind.hooks: true,
+          CustomizationKind.mcpServers: false,
+        },
+      );
+    });
+
+    test('is everything when the kinds do not say and no mode is chosen', () {
+      for (final discovery in <Map<String, Object?>>[
+        {},
+        {
+          'skills': {'skillsPaths': <Object?>[]},
+          'mcp': null,
+          'rules': null,
+          'kindEnablement': {'skill': true, 'mcp': true},
+          'inheritanceMode': '${prefix}UNSPECIFIED',
+        },
+      ]) {
+        expect(inherits(discovery).values, everyElement(isTrue));
+      }
+    });
+
+    for (final (mode, inherited) in [
+      ('ALL', true),
+      ('NONE', false),
+      ('REPO_AND_ORG', false),
+      ('ORG_ONLY', false),
+    ]) {
+      test('follows the mode $mode for a kind that does not say', () {
+        final inheritance = inherits({
+          'skills': {'inheritUser': !inherited},
+          'inheritanceMode': '$prefix$mode',
+        });
+
+        expect(inheritance[CustomizationKind.skills], !inherited);
+        inheritance.remove(CustomizationKind.skills);
+        expect(inheritance.values, everyElement(inherited));
+      });
+    }
+
+    test('is nothing for a kind that is disabled', () {
+      final inheritance = inherits({
+        'skills': {'inheritUser': true},
+        'kindEnablement': {'skill': false, 'mcp': false, 'plugin': true},
+      });
+
+      expect(inheritance[CustomizationKind.skills], isFalse);
+      expect(inheritance[CustomizationKind.mcpServers], isFalse);
+      expect(inheritance[CustomizationKind.plugins], isTrue);
+      expect(inheritance[CustomizationKind.rules], isTrue);
+    });
+
+    test('is unknown for a conversation that the user started', () {
+      expect(
+        _read(_topLevel).inheritsUserCustomizations,
+        _isUnknown(_noAgentConfig),
+      );
+    });
+
+    test('is unknown when the configuration is not understood', () {
+      expect(
+        _read(_subagentWith({})).inheritsUserCustomizations,
+        _isUnknown("the agent's configuration has no `customizationDiscovery`"),
+      );
+      expect(
+        _read(
+          _subagentWith({
+            'customizationDiscovery': {'inheritanceMode': '${prefix}SOME'},
+          }),
+        ).inheritsUserCustomizations,
+        _isUnknown("the inheritance mode `${prefix}SOME` isn't known"),
+      );
     });
   });
 }

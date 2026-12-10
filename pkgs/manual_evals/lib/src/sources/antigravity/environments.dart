@@ -31,12 +31,16 @@ final class AntigravityEnvironmentSource extends EnvironmentSource {
           conversationId: conversationId,
           identity: metadata.identity,
           workspacePaths: metadata.workspacePaths,
+          tools: metadata.tools,
+          inheritsUserCustomizations: metadata.inheritsUserCustomizations,
         ),
         // Without the metadata, nothing is known, for the same reason.
         final Unknown unknown => AgentEnvironment(
           conversationId: conversationId,
           identity: unknown,
           workspacePaths: unknown,
+          tools: unknown,
+          inheritsUserCustomizations: unknown,
         ),
       };
 
