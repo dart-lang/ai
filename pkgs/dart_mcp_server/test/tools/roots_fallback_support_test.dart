@@ -237,6 +237,11 @@ void main() {
     late MemoryFileSystem fileSystem;
     late TestProcessManager processManager;
 
+    Future<List<String>> rootUris([TestHarness? target]) async =>
+        (await (target ?? harness).serverConnectionPair.server!.roots)
+            .map((r) => r.uri)
+            .toList();
+
     setUp(() async {
       fileSystem = MemoryFileSystem();
       processManager = TestProcessManager();
@@ -246,16 +251,6 @@ void main() {
       fileSystem.file('/repo/pkg/lib/pkg.dart')
         ..createSync(recursive: true)
         ..writeAsStringSync('const greeting = "hi";\n');
-      fileSystem.file('/repo/pkg/.dart_tool/package_config.json')
-        ..createSync(recursive: true)
-        ..writeAsStringSync(
-          jsonEncode({
-            'configVersion': 2,
-            'packages': [
-              {'name': 'pkg', 'rootUri': '../', 'packageUri': 'lib/'},
-            ],
-          }),
-        );
       fileSystem.directory('/repo/pkg/lib/sub').createSync(recursive: true);
 
       harness = await TestHarness.start(
@@ -273,8 +268,7 @@ void main() {
     });
 
     test('pub auto-discovers nearest pubspec.yaml root', () async {
-      final server = harness.serverConnectionPair.server!;
-      expect(await server.roots, isEmpty);
+      expect(await rootUris(), isEmpty);
 
       final result = await harness.callTool(
         CallToolRequest(
@@ -288,12 +282,11 @@ void main() {
         ),
       );
       expect(result.isError, isNot(true));
-      expect((await server.roots).map((r) => r.uri), ['file:///repo/pkg/']);
+      expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test('dart_fix and dart_format auto-discover root from subdir', () async {
-      final server = harness.serverConnectionPair.server!;
-      expect(await server.roots, isEmpty);
+      expect(await rootUris(), isEmpty);
 
       final formatResult = await harness.callTool(
         CallToolRequest(
@@ -306,7 +299,7 @@ void main() {
         ),
       );
       expect(formatResult.isError, isNot(true));
-      expect((await server.roots).map((r) => r.uri), ['file:///repo/pkg/']);
+      expect(await rootUris(), ['file:///repo/pkg/']);
 
       final fixResult = await harness.callTool(
         CallToolRequest(
@@ -322,8 +315,7 @@ void main() {
     });
 
     test('run_tests auto-discovers root and validates coverage path', () async {
-      final server = harness.serverConnectionPair.server!;
-      expect(await server.roots, isEmpty);
+      expect(await rootUris(), isEmpty);
 
       final escapedResult = await harness.callTool(
         CallToolRequest(
@@ -341,7 +333,7 @@ void main() {
         (escapedResult.content.single as TextContent).text,
         contains('not allowed to escape'),
       );
-      expect((await server.roots).map((r) => r.uri), ['file:///repo/pkg/']);
+      expect(await rootUris(), ['file:///repo/pkg/']);
 
       final okResult = await harness.callTool(
         CallToolRequest(
@@ -360,7 +352,6 @@ void main() {
     test('create_project auto-discovers .git root', () async {
       fileSystem.directory('/git_repo/.git').createSync(recursive: true);
       fileSystem.directory('/git_repo/apps').createSync(recursive: true);
-      final server = harness.serverConnectionPair.server!;
 
       final result = await harness.callTool(
         CallToolRequest(
@@ -373,14 +364,13 @@ void main() {
         ),
       );
       expect(result.isError, isNot(true));
-      expect((await server.roots).map((r) => r.uri), ['file:///git_repo/']);
+      expect(await rootUris(), ['file:///git_repo/']);
     });
 
     test(
       'create_project auto-discovers .git root for a missing target dir',
       () async {
         fileSystem.directory('/git_repo/.git').createSync(recursive: true);
-        final server = harness.serverConnectionPair.server!;
 
         final result = await harness.callTool(
           CallToolRequest(
@@ -393,7 +383,7 @@ void main() {
           ),
         );
         expect(result.isError, isNot(true));
-        expect((await server.roots).map((r) => r.uri), ['file:///git_repo/']);
+        expect(await rootUris(), ['file:///git_repo/']);
       },
     );
 
@@ -418,7 +408,6 @@ void main() {
         inProcess: true,
         startFakeEditorExtension: false,
       );
-      final server = localHarness.serverConnectionPair.server!;
       final pkgUri = localHarness.rootForPath(pkgDir.io.path).uri;
       final libUri = localHarness
           .rootForPath(pkgDir.io.uri.resolve('lib').toFilePath())
@@ -437,12 +426,10 @@ void main() {
         result.content.map((c) => (c as TextContent).text).join('\n'),
         contains('const greeting = "hi";'),
       );
-      expect((await server.roots).map((r) => r.uri), [pkgUri]);
+      expect(await rootUris(localHarness), [pkgUri]);
     });
 
     test('rip_grep_packages auto-discovers root', () async {
-      final server = harness.serverConnectionPair.server!;
-
       // Auto-discovery registers the root before package_config lookup runs.
       final result = await harness.callTool(
         CallToolRequest(
@@ -459,12 +446,10 @@ void main() {
         (result.content.single as TextContent).text,
         contains('No package config found'),
       );
-      expect((await server.roots).map((r) => r.uri), ['file:///repo/pkg/']);
+      expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test('launch_app auto-discovers root', () async {
-      final server = harness.serverConnectionPair.server!;
-
       // Disallowed args short-circuit right after root auto-discovery.
       final result = await harness.callTool(
         CallToolRequest(
@@ -481,7 +466,7 @@ void main() {
         (result.content.single as TextContent).text,
         contains('disallowed flutter run options'),
       );
-      expect((await server.roots).map((r) => r.uri), ['file:///repo/pkg/']);
+      expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test(
@@ -522,7 +507,6 @@ void main() {
           disabledNames: {ToolNames.roots.name},
         ),
       );
-      final server = restrictedHarness.serverConnectionPair.server!;
 
       final result = await restrictedHarness.callTool(
         CallToolRequest(
@@ -536,7 +520,7 @@ void main() {
         ),
         expectError: true,
       );
-      expect(await server.roots, isEmpty);
+      expect(await rootUris(restrictedHarness), isEmpty);
       expect(
         (result.content.single as TextContent).text,
         allOf(contains('No roots set'), isNot(contains('`roots` tool'))),

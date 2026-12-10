@@ -680,39 +680,16 @@ void printIt({required int x}) {
       );
     });
 
-    test('auto-discovers root for lsp hover from uri argument', () async {
-      final example = d.dir('auto_hover', [
-        d.file('pubspec.yaml', 'name: auto_hover\n'),
-        d.dir('lib', [
-          d.file('main.dart', '/// Greets the caller.\nvoid greet() {}\n'),
-        ]),
-      ]);
-      await example.create();
-      final fileUri = Uri.file(
-        p.join(example.io.path, 'lib', 'main.dart'),
-      ).toString();
-
-      final result = await testHarness.callToolWithRetry(
-        CallToolRequest(
-          name: DartAnalyzerSupport.lspTool.name,
-          arguments: {
-            ParameterNames.command: LspCommands.hover,
-            ParameterNames.uri: fileUri,
-            ParameterNames.line: 1,
-            ParameterNames.column: 6,
-          },
-        ),
-      );
-      expect(
-        (result.content.single as TextContent).text,
-        contains('Greets the caller.'),
-      );
-    });
-
     test(
-      'auto-discovers root for lsp signatureHelp from uri argument',
+      'auto-discovers roots for lsp hover and signatureHelp from uri',
       () async {
-        final example = d.dir('auto_sig', [
+        final hoverDir = d.dir('auto_hover', [
+          d.file('pubspec.yaml', 'name: auto_hover\n'),
+          d.dir('lib', [
+            d.file('main.dart', '/// Greets the caller.\nvoid greet() {}\n'),
+          ]),
+        ]);
+        final sigDir = d.dir('auto_sig', [
           d.file('pubspec.yaml', 'name: auto_sig\n'),
           d.dir('lib', [
             d.file(
@@ -721,24 +698,42 @@ void printIt({required int x}) {
             ),
           ]),
         ]);
-        await example.create();
-        final fileUri = Uri.file(
-          p.join(example.io.path, 'lib', 'main.dart'),
-        ).toString();
+        await hoverDir.create();
+        await sigDir.create();
 
-        final result = await testHarness.callToolWithRetry(
+        final hoverResult = await testHarness.callToolWithRetry(
+          CallToolRequest(
+            name: DartAnalyzerSupport.lspTool.name,
+            arguments: {
+              ParameterNames.command: LspCommands.hover,
+              ParameterNames.uri: Uri.file(
+                p.join(hoverDir.io.path, 'lib', 'main.dart'),
+              ).toString(),
+              ParameterNames.line: 1,
+              ParameterNames.column: 6,
+            },
+          ),
+        );
+        expect(
+          (hoverResult.content.single as TextContent).text,
+          contains('Greets the caller.'),
+        );
+
+        final sigResult = await testHarness.callToolWithRetry(
           CallToolRequest(
             name: DartAnalyzerSupport.lspTool.name,
             arguments: {
               ParameterNames.command: LspCommands.signatureHelp,
-              ParameterNames.uri: fileUri,
+              ParameterNames.uri: Uri.file(
+                p.join(sigDir.io.path, 'lib', 'main.dart'),
+              ).toString(),
               ParameterNames.line: 1,
               ParameterNames.column: 20,
             },
           ),
         );
         expect(
-          (result.content.single as TextContent).text,
+          (sigResult.content.single as TextContent).text,
           contains('greet(String name)'),
         );
       },

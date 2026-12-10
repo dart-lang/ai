@@ -588,145 +588,144 @@ void main() {
   });
 
   group('discoverRootForUri', () {
-    test('finds pubspec.yaml in the directory itself', () async {
-      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
+    Future<String?> discover(
+      String uri, {
+      List<String> files = const [],
+      List<String> dirs = const [],
+      bool allowMissing = false,
+      String? homeDirectory,
+      MemoryFileSystem? fs,
+    }) async {
+      final targetFs = fs ?? fileSystem;
+      for (final file in files) {
+        targetFs.file(file).createSync(recursive: true);
+      }
+      for (final dir in dirs) {
+        targetFs.directory(dir).createSync(recursive: true);
+      }
+      return (await discoverRootForUri(
+        uri,
+        targetFs,
+        allowMissing: allowMissing,
+        homeDirectory: homeDirectory,
+      ))?.uri;
+    }
 
-      final root = await discoverRootForUri('file:///repo/pkg', fileSystem);
-      expect(root?.uri, 'file:///repo/pkg/');
+    test('finds pubspec.yaml in the directory itself', () async {
+      expect(
+        await discover('file:///repo/pkg', files: ['/repo/pkg/pubspec.yaml']),
+        'file:///repo/pkg/',
+      );
     });
 
     test('walks up from a subdirectory to the nearest pubspec.yaml', () async {
-      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
-      fileSystem.file('/repo/pkgs/a/pubspec.yaml').createSync(recursive: true);
-      fileSystem.directory('/repo/pkgs/a/lib/src').createSync(recursive: true);
-
-      final root = await discoverRootForUri(
-        'file:///repo/pkgs/a/lib/src',
-        fileSystem,
+      expect(
+        await discover(
+          'file:///repo/pkgs/a/lib/src',
+          files: ['/repo/pubspec.yaml', '/repo/pkgs/a/pubspec.yaml'],
+          dirs: ['/repo/pkgs/a/lib/src'],
+        ),
+        'file:///repo/pkgs/a/',
       );
-      expect(root?.uri, 'file:///repo/pkgs/a/');
     });
 
     test('walks up from a file URI to the nearest pubspec.yaml', () async {
-      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
-      fileSystem.file('/repo/pkg/lib/main.dart').createSync(recursive: true);
-
-      final root = await discoverRootForUri(
-        'file:///repo/pkg/lib/main.dart',
-        fileSystem,
+      expect(
+        await discover(
+          'file:///repo/pkg/lib/main.dart',
+          files: ['/repo/pkg/pubspec.yaml', '/repo/pkg/lib/main.dart'],
+        ),
+        'file:///repo/pkg/',
       );
-      expect(root?.uri, 'file:///repo/pkg/');
     });
 
-    test('falls back to .git directory when no pubspec.yaml exists', () async {
-      fileSystem.directory('/repo/.git').createSync(recursive: true);
-      fileSystem.directory('/repo/sub/dir').createSync(recursive: true);
-
-      final root = await discoverRootForUri('file:///repo/sub/dir', fileSystem);
-      expect(root?.uri, 'file:///repo/');
-    });
-
-    test(
-      'falls back to .git file (worktree) when no pubspec.yaml exists',
-      () async {
-        fileSystem.file('/worktree/.git').createSync(recursive: true);
-        fileSystem.directory('/worktree/sub').createSync(recursive: true);
-
-        final root = await discoverRootForUri(
+    test('falls back to .git directory or file (worktree)', () async {
+      expect(
+        await discover(
+          'file:///repo/sub/dir',
+          dirs: ['/repo/.git', '/repo/sub/dir'],
+        ),
+        'file:///repo/',
+      );
+      expect(
+        await discover(
           'file:///worktree/sub',
-          fileSystem,
-        );
-        expect(root?.uri, 'file:///worktree/');
-      },
-    );
+          files: ['/worktree/.git'],
+          dirs: ['/worktree/sub'],
+        ),
+        'file:///worktree/',
+      );
+    });
 
     test(
       'stops at .git instead of climbing to an outer pubspec.yaml',
       () async {
-        fileSystem.file('/outer/pubspec.yaml').createSync(recursive: true);
-        fileSystem.directory('/outer/inner/.git').createSync(recursive: true);
-        fileSystem.directory('/outer/inner/sub').createSync(recursive: true);
-
-        final root = await discoverRootForUri(
-          'file:///outer/inner/sub',
-          fileSystem,
+        expect(
+          await discover(
+            'file:///outer/inner/sub',
+            files: ['/outer/pubspec.yaml'],
+            dirs: ['/outer/inner/.git', '/outer/inner/sub'],
+          ),
+          'file:///outer/inner/',
         );
-        expect(root?.uri, 'file:///outer/inner/');
       },
     );
 
-    test('returns null when neither pubspec.yaml nor .git exists', () async {
-      fileSystem.directory('/plain/dir').createSync(recursive: true);
-
-      final root = await discoverRootForUri('file:///plain/dir', fileSystem);
-      expect(root, isNull);
+    test('returns null when no marker exists or URI is non-file', () async {
+      expect(await discover('file:///plain/dir', dirs: ['/plain/dir']), isNull);
+      expect(await discover('http://example.com/repo'), isNull);
+      expect(await discover('/repo/pkg'), isNull);
     });
 
-    test('returns null when path does not exist', () async {
-      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
-
-      final root = await discoverRootForUri(
-        'file:///repo/nonexistent',
-        fileSystem,
-      );
-      expect(root, isNull);
-    });
-
-    test('returns null for non-file URIs', () async {
+    test('handles missing paths according to allowMissing', () async {
       expect(
-        await discoverRootForUri('http://example.com/repo', fileSystem),
+        await discover(
+          'file:///repo/nonexistent',
+          files: ['/repo/pubspec.yaml'],
+        ),
         isNull,
       );
-      expect(await discoverRootForUri('/repo/pkg', fileSystem), isNull);
+      expect(
+        await discover(
+          'file:///repo/nonexistent/sub',
+          files: ['/repo/pubspec.yaml'],
+          allowMissing: true,
+        ),
+        'file:///repo/',
+      );
     });
 
     test('preserves path casing on Windows', () async {
       final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
-      windowsFs
-          .file(r'C:\Users\Dev\MyPkg\pubspec.yaml')
-          .createSync(recursive: true);
-      windowsFs
-          .directory(r'C:\Users\Dev\MyPkg\lib\src')
-          .createSync(recursive: true);
-
-      final root = await discoverRootForUri(
-        'file:///C:/Users/Dev/MyPkg/lib/src',
-        windowsFs,
-        homeDirectory: r'C:\Users\Dev',
+      expect(
+        await discover(
+          'file:///C:/Users/Dev/MyPkg/lib/src',
+          files: [r'C:\Users\Dev\MyPkg\pubspec.yaml'],
+          dirs: [r'C:\Users\Dev\MyPkg\lib\src'],
+          homeDirectory: r'C:\Users\Dev',
+          fs: windowsFs,
+        ),
+        'file:///C:/Users/Dev/MyPkg/',
       );
-      expect(root?.uri, 'file:///C:/Users/Dev/MyPkg/');
     });
 
     test('does not register home directory or filesystem root', () async {
-      fileSystem.directory('/.git').createSync(recursive: true);
-      fileSystem.directory('/home/user/.git').createSync(recursive: true);
-      fileSystem.directory('/home/user/notes').createSync(recursive: true);
-      fileSystem.directory('/tmp/scratch').createSync(recursive: true);
-
-      expect(
-        await discoverRootForUri(
-          'file:///home/user/notes',
-          fileSystem,
-          homeDirectory: '/home/user',
-        ),
-        isNull,
-      );
-      expect(
-        await discoverRootForUri(
-          'file:///home/user',
-          fileSystem,
-          homeDirectory: '/home/user',
-        ),
-        isNull,
-      );
-      expect(
-        await discoverRootForUri(
-          'file:///tmp/scratch',
-          fileSystem,
-          homeDirectory: '/home/user',
-        ),
-        isNull,
-      );
+      const dirs = [
+        '/.git',
+        '/home/user/.git',
+        '/home/user/notes',
+        '/tmp/scratch',
+      ];
+      for (final uri in [
+        'file:///home/user/notes',
+        'file:///home/user',
+        'file:///tmp/scratch',
+      ]) {
+        expect(
+          await discover(uri, dirs: dirs, homeDirectory: '/home/user'),
+          isNull,
+        );
+      }
     });
   });
 }

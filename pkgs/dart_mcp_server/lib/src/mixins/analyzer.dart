@@ -491,9 +491,7 @@ base mixin DartAnalyzerSupport
   /// Dispatches the request to the appropriate handler based on the `command`
   /// argument.
   Future<CallToolResult> _lsp(CallToolRequest request) async {
-    if (request.arguments?[ParameterNames.uri] case final String uri) {
-      await ensureRootsForUris([uri]);
-    }
+    await ensureRootsForRequest(request);
     return withAnalysisServer((
       analysisServer,
       analyzerReadyTimeMs,

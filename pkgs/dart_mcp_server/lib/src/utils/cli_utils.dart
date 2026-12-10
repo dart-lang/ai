@@ -386,25 +386,30 @@ String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
   }
 }
 
+/// Parses a `file:` [uriString] into a normalized absolute path, or `null`.
+String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
+  final uri = Uri.tryParse(uriString);
+  if (uri == null) return null;
+  final rawPath = tryFromFileUri(uri, fileSystem);
+  if (rawPath == null) return null;
+  return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
+}
+
 /// Walks up from [uriString] to find the nearest ancestor containing
 /// `pubspec.yaml` or `.git`, stopping before the user's home directory and
 /// filesystem root.
 ///
+/// When [allowMissing] is `true`, walks up past missing path segments first.
 /// Returns `null` if no marker is found or [uriString] is invalid.
 Future<Root?> discoverRootForUri(
   String uriString,
   FileSystem fileSystem, {
+  bool allowMissing = false,
   @visibleForTesting String? homeDirectory,
 }) async {
-  final uri = Uri.tryParse(uriString);
-  if (uri == null) return null;
+  final normalizedPath = tryNormalizedFilePath(uriString, fileSystem);
+  if (normalizedPath == null) return null;
 
-  final rawPath = tryFromFileUri(uri, fileSystem);
-  if (rawPath == null) return null;
-
-  final normalizedPath = fileSystem.path.normalize(
-    fileSystem.path.absolute(rawPath),
-  );
   final FileSystemEntityType entityType;
   try {
     entityType = await fileSystem.type(normalizedPath);
@@ -417,6 +422,16 @@ Future<Root?> discoverRootForUri(
     current = fileSystem.directory(normalizedPath).absolute;
   } else if (entityType == FileSystemEntityType.file) {
     current = fileSystem.file(normalizedPath).parent.absolute;
+  } else if (allowMissing && entityType == FileSystemEntityType.notFound) {
+    current = fileSystem.directory(normalizedPath).absolute;
+    try {
+      while (!await current.exists() && current.parent.path != current.path) {
+        current = current.parent;
+      }
+      if (!await current.exists()) return null;
+    } on FileSystemException {
+      return null;
+    }
   } else {
     return null;
   }
@@ -438,11 +453,9 @@ Future<Root?> discoverRootForUri(
       break;
     }
     try {
-      if (await current.childFile('pubspec.yaml').exists()) {
-        return Root(uri: current.uri.toString());
-      }
-      final gitPath = fileSystem.path.join(current.path, '.git');
-      if (await fileSystem.type(gitPath) != FileSystemEntityType.notFound) {
+      if (await current.childFile('pubspec.yaml').exists() ||
+          await fileSystem.type(fileSystem.path.join(current.path, '.git')) !=
+              FileSystemEntityType.notFound) {
         return Root(uri: current.uri.toString());
       }
     } on FileSystemException {
@@ -535,29 +548,23 @@ CallToolResult invalidRootPathResponse(
 }
 
 /// The schema for the `roots` parameter for any tool that accepts it.
-ListSchema rootsSchema({bool supportsPaths = false, String? rootDescription}) =>
-    Schema.list(
-      title: 'The project roots to run this tool in.',
-      items: Schema.object(
-        properties: {
-          ParameterNames.root: rootDescription == null
-              ? rootSchema
-              : Schema.string(
-                  title: rootSchema.title,
-                  description: rootDescription,
-                ),
-          if (supportsPaths)
-            ParameterNames.paths: Schema.list(
-              title:
-                  'Paths to run this tool on. Must resolve to a path that is '
-                  'within the "root".',
-              items: Schema.string(),
-            ),
-        },
-        required: [ParameterNames.root],
-        additionalProperties: false,
-      ),
-    );
+ListSchema rootsSchema({bool supportsPaths = false}) => Schema.list(
+  title: 'The project roots to run this tool in.',
+  items: Schema.object(
+    properties: {
+      ParameterNames.root: rootSchema,
+      if (supportsPaths)
+        ParameterNames.paths: Schema.list(
+          title:
+              'Paths to run this tool on. Must resolve to a path that is '
+              'within the "root".',
+          items: Schema.string(),
+        ),
+    },
+    required: [ParameterNames.root],
+    additionalProperties: false,
+  ),
+);
 
 final rootSchema = Schema.string(
   title: 'The file URI of the project root to run this tool in.',

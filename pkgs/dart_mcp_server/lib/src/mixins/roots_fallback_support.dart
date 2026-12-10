@@ -128,45 +128,48 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     return ListRootsResult(roots: allRoots);
   }
 
-  /// Auto-discovers and registers project roots for any `root` or `roots`
-  /// arguments in [request] not already covered by [roots].
-  Future<List<Root>> ensureRootsForRequest(CallToolRequest request) async {
+  /// Auto-discovers and registers project roots for any `root`, `roots`, or
+  /// `uri` arguments in [request] not already covered by [roots].
+  Future<List<Root>> ensureRootsForRequest(
+    CallToolRequest request, {
+    bool allowMissing = false,
+  }) async {
     final args = request.arguments;
     if (args == null) return await roots;
 
-    final uris = <String>[];
-    if (args[ParameterNames.root] case final String rootUri) {
-      uris.add(rootUri);
-    }
-    if (args[ParameterNames.roots] case final List<Object?> rootConfigs) {
-      for (final config in rootConfigs) {
-        if (config is Map) {
-          if (config[ParameterNames.root] case final String rootUri) {
-            uris.add(rootUri);
-          }
-        }
-      }
-    }
-    return ensureRootsForUris(uris);
+    final uris = <String>[
+      if (args[ParameterNames.root] case final String rootUri) rootUri,
+      if (args[ParameterNames.uri] case final String uri) uri,
+      if (args[ParameterNames.roots] case final List<Object?> rootConfigs)
+        for (final config in rootConfigs)
+          if (config is Map && config[ParameterNames.root] is String)
+            config[ParameterNames.root] as String,
+    ];
+    return ensureRootsForUris(uris, allowMissing: allowMissing);
   }
 
   /// Auto-discovers and registers project roots for any `file:` URI in [uris]
   /// not already under [roots], when [rootsFallbackEnabled] is `true`.
-  Future<List<Root>> ensureRootsForUris(Iterable<String> uris) async {
+  Future<List<Root>> ensureRootsForUris(
+    Iterable<String> uris, {
+    bool allowMissing = false,
+  }) async {
     final knownRoots = await roots;
     if (!rootsFallbackEnabled || uris.isEmpty) return knownRoots;
 
     final newRoots = <Root>[];
+    bool isCovered(String uri) =>
+        knownRoots.any((r) => isUnderRoot(r, uri, fileSystem)) ||
+        newRoots.any((r) => isUnderRoot(r, uri, fileSystem));
+
     for (final uriString in uris) {
-      if (Uri.tryParse(uriString) == null) continue;
-      if (knownRoots.any((root) => isUnderRoot(root, uriString, fileSystem)) ||
-          newRoots.any((root) => isUnderRoot(root, uriString, fileSystem))) {
-        continue;
-      }
-      final discovered = await discoverRootForUri(uriString, fileSystem);
-      if (discovered != null &&
-          !knownRoots.any((r) => isUnderRoot(r, discovered.uri, fileSystem)) &&
-          !newRoots.any((r) => isUnderRoot(r, discovered.uri, fileSystem))) {
+      if (Uri.tryParse(uriString) == null || isCovered(uriString)) continue;
+      final discovered = await discoverRootForUri(
+        uriString,
+        fileSystem,
+        allowMissing: allowMissing,
+      );
+      if (discovered != null && !isCovered(discovered.uri)) {
         newRoots.add(discovered);
       }
     }
