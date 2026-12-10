@@ -387,6 +387,22 @@ void main() {
       expect(inheritance[CustomizationKind.rules], isTrue);
     });
 
+    test('knows the name the runtime uses to disable each kind', () {
+      // The names are singular, except for hooks.
+      final inheritance = inherits({
+        'kindEnablement': {
+          'skill': false,
+          'plugin': false,
+          'rule': false,
+          'agent': false,
+          'hooks': false,
+          'mcp': false,
+        },
+      });
+
+      expect(inheritance.values, everyElement(isFalse));
+    });
+
     test('is unknown for a conversation that the user started', () {
       expect(
         _read(_topLevel).inheritsUserCustomizations,

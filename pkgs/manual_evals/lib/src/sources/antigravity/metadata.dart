@@ -175,6 +175,7 @@ const _modesInheritingUser = {
   ),
   CustomizationKind.rules => (discoveryKey: 'rules', enablementKey: 'rule'),
   CustomizationKind.agents => (discoveryKey: 'agents', enablementKey: 'agent'),
+  // The runtime's name for enabling hooks is plural, unlike the others.
   CustomizationKind.hooks => (discoveryKey: 'hooks', enablementKey: 'hooks'),
   CustomizationKind.mcpServers => (discoveryKey: 'mcp', enablementKey: 'mcp'),
 };
