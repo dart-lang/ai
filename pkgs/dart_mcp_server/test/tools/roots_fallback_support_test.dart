@@ -430,8 +430,8 @@ void main() {
     });
 
     test('rip_grep_packages auto-discovers root', () async {
-      // Auto-discovery registers the root before package_config lookup runs.
-      final result = await harness.callTool(
+      // Auto-discovery runs before ripgrep or package_config checks.
+      final result = await harness.mcpServerConnection.callTool(
         CallToolRequest(
           name: GrepSupport.ripGrepPackagesTool.name,
           arguments: {
@@ -440,11 +440,13 @@ void main() {
             ParameterNames.arguments: ['-e', 'greeting'],
           },
         ),
-        expectError: true,
       );
       expect(
         (result.content.single as TextContent).text,
-        contains('No package config found'),
+        anyOf(
+          contains('No package config found'),
+          contains('ripgrep not found in PATH'),
+        ),
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
     });
