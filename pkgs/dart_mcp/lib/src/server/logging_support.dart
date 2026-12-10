@@ -85,16 +85,15 @@ base mixin LoggingSupport on MCPServer {
   /// one of the [LoggingLevel] names. See
   /// https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging#error-handling.
   FutureOr<EmptyResult> handleSetLevel(SetLevelRequest request) {
-    try {
-      loggingLevel = request.level;
-      // ignore: avoid_catching_errors
-    } on ArgumentError {
-      final rawLevel = (request as Map<String, Object?>)[Keys.level];
+    final rawLevel = (request as Map<String, Object?>)[Keys.level];
+    final level = LoggingLevel.values.asNameMap()[rawLevel];
+    if (level == null) {
       throw RpcException.invalidParams(
         'The level was "$rawLevel", which is not one of the logging levels: '
         '${LoggingLevel.values.map((level) => level.name).join(', ')}',
       );
     }
+    loggingLevel = level;
     return EmptyResult();
   }
 }
