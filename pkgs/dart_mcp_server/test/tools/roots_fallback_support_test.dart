@@ -35,29 +35,31 @@ void main() {
       );
     });
 
-    Future<CallToolResult> addRoots(List<String> roots) {
-      return harness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.add,
-            ParameterNames.uris: roots,
-          },
-        ),
-      );
-    }
+    Future<CallToolResult> addRoots(
+      List<String> roots, {
+      TestHarness? target,
+    }) => (target ?? harness).mcpServerConnection.callTool(
+      CallToolRequest(
+        name: ToolNames.roots.name,
+        arguments: {
+          ParameterNames.command: RootsCommands.add,
+          ParameterNames.uris: roots,
+        },
+      ),
+    );
 
-    Future<CallToolResult> removeRoots(List<String> roots) {
-      return harness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.remove,
-            ParameterNames.uris: roots,
-          },
-        ),
-      );
-    }
+    Future<CallToolResult> removeRoots(
+      List<String> roots, {
+      TestHarness? target,
+    }) => (target ?? harness).mcpServerConnection.callTool(
+      CallToolRequest(
+        name: ToolNames.roots.name,
+        arguments: {
+          ParameterNames.command: RootsCommands.remove,
+          ParameterNames.uris: roots,
+        },
+      ),
+    );
 
     test('registers roots tool', () async {
       final tools = await harness.mcpServerConnection.listTools(
@@ -86,49 +88,26 @@ void main() {
       );
       final server = posixHarness.serverConnectionPair.server!;
 
-      final addResult = await posixHarness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.add,
-            ParameterNames.uris: ['/my/project'],
-          },
-        ),
-      );
+      final addResult = await addRoots(['/my/project'], target: posixHarness);
       expect(addResult.isError, isNot(true));
       expect(
         (await server.roots).map((r) => r.uri),
         unorderedEquals(['file:///my/project/']),
       );
 
-      final duplicateAddResult = await posixHarness.mcpServerConnection
-          .callTool(
-            CallToolRequest(
-              name: ToolNames.roots.name,
-              arguments: {
-                ParameterNames.command: RootsCommands.add,
-                ParameterNames.uris: [
-                  'file:///my/project',
-                  'file:///my/project/',
-                ],
-              },
-            ),
-          );
+      final duplicateAddResult = await addRoots([
+        'file:///my/project',
+        'file:///my/project/',
+      ], target: posixHarness);
       expect(duplicateAddResult.isError, isNot(true));
       expect(
         (await server.roots).map((r) => r.uri),
         equals(['file:///my/project/']),
       );
 
-      final removeResult = await posixHarness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.remove,
-            ParameterNames.uris: ['file:///my/project'],
-          },
-        ),
-      );
+      final removeResult = await removeRoots([
+        'file:///my/project',
+      ], target: posixHarness);
       expect(removeResult.isError, isNot(true));
       expect(await server.roots, isEmpty);
     });
@@ -143,31 +122,18 @@ void main() {
         );
         final server = windowsHarness.serverConnectionPair.server!;
 
-        final driveLessResult = await windowsHarness.mcpServerConnection
-            .callTool(
-              CallToolRequest(
-                name: ToolNames.roots.name,
-                arguments: {
-                  ParameterNames.command: RootsCommands.add,
-                  ParameterNames.uris: ['/my/project'],
-                },
-              ),
-            );
+        final driveLessResult = await addRoots([
+          '/my/project',
+        ], target: windowsHarness);
         expect(driveLessResult.isError, isTrue);
         expect(
           (driveLessResult.content.single as TextContent).text,
           contains('not a relative path'),
         );
 
-        final driveResult = await windowsHarness.mcpServerConnection.callTool(
-          CallToolRequest(
-            name: ToolNames.roots.name,
-            arguments: {
-              ParameterNames.command: RootsCommands.add,
-              ParameterNames.uris: [r'C:\my\project'],
-            },
-          ),
-        );
+        final driveResult = await addRoots([
+          r'C:\my\project',
+        ], target: windowsHarness);
         expect(driveResult.isError, isNot(true));
         expect(
           (await server.roots).map((r) => r.uri),

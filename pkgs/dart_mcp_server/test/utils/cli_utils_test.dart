@@ -515,19 +515,25 @@ void main() {
   });
 
   group('runCommandInRoots error handling', () {
+    Future<CallToolResult> runFakeCommand({
+      Map<String, Object?>? arguments,
+      List<Root> knownRoots = const [],
+      bool rootsFallbackEnabled = true,
+    }) => runCommandInRoots(
+      CallToolRequest(name: 'foo', arguments: arguments),
+      commandForRoot: (_, _, _) => 'fake',
+      commandDescription: '',
+      processManager: FakeProcessManager(),
+      knownRoots: knownRoots,
+      fileSystem: fileSystem,
+      sdk: Sdk(),
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
+
     test(
       'returns noRootsSet when roots omitted and knownRoots is empty',
       () async {
-        final result = await runCommandInRoots(
-          CallToolRequest(name: 'foo'),
-          commandForRoot: (_, _, _) => 'fake',
-          commandDescription: '',
-          processManager: FakeProcessManager(),
-          knownRoots: const [],
-          fileSystem: fileSystem,
-          sdk: Sdk(),
-        );
-
+        final result = await runFakeCommand();
         expect(result.isError, isTrue);
         expect(result.failureReason, CallToolFailureReason.noRootsSet);
         expect(
@@ -538,17 +544,7 @@ void main() {
     );
 
     test('omits roots tool hint when rootsFallbackEnabled is false', () async {
-      final result = await runCommandInRoots(
-        CallToolRequest(name: 'foo'),
-        commandForRoot: (_, _, _) => 'fake',
-        commandDescription: '',
-        processManager: FakeProcessManager(),
-        knownRoots: const [],
-        fileSystem: fileSystem,
-        sdk: Sdk(),
-        rootsFallbackEnabled: false,
-      );
-
+      final result = await runFakeCommand(rootsFallbackEnabled: false);
       expect(result.isError, isTrue);
       expect(result.failureReason, CallToolFailureReason.noRootsSet);
       expect(
@@ -558,19 +554,10 @@ void main() {
     });
 
     test('rejects an explicitly empty roots list', () async {
-      final result = await runCommandInRoots(
-        CallToolRequest(
-          name: 'foo',
-          arguments: {ParameterNames.roots: <Object?>[]},
-        ),
-        commandForRoot: (_, _, _) => 'fake',
-        commandDescription: '',
-        processManager: FakeProcessManager(),
+      final result = await runFakeCommand(
+        arguments: {ParameterNames.roots: <Object?>[]},
         knownRoots: [Root(uri: 'file:///foo/')],
-        fileSystem: fileSystem,
-        sdk: Sdk(),
       );
-
       expect(result.isError, isTrue);
       expect(result.failureReason, CallToolFailureReason.noRootsSet);
       expect(
@@ -587,23 +574,14 @@ void main() {
     });
 
     test('preserves failureReason from runCommandInRoot', () async {
-      final result = await runCommandInRoots(
-        CallToolRequest(
-          name: 'foo',
-          arguments: {
-            ParameterNames.roots: [
-              {ParameterNames.root: '/missing/scheme'},
-            ],
-          },
-        ),
-        commandForRoot: (_, _, _) => 'fake',
-        commandDescription: '',
-        processManager: FakeProcessManager(),
+      final result = await runFakeCommand(
+        arguments: {
+          ParameterNames.roots: [
+            {ParameterNames.root: '/missing/scheme'},
+          ],
+        },
         knownRoots: [Root(uri: 'file:///foo/')],
-        fileSystem: fileSystem,
-        sdk: Sdk(),
       );
-
       expect(result.isError, isTrue);
       expect(result.failureReason, CallToolFailureReason.invalidRootScheme);
     });
