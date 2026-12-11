@@ -9,6 +9,7 @@ import 'package:args/args.dart';
 
 import 'code_analysis.dart';
 import 'loading.dart';
+import 'process.dart';
 import 'transcript.dart';
 
 /// The exit code of a tool that did what it was asked to.

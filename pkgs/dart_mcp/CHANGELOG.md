@@ -1,5 +1,15 @@
 ## 0.6.0-wip
 
+- Add `CancellationToken` to cancel an outgoing request. Pass one to a request
+  method such as `callTool` and call `cancel`. The call fails with a
+  `RequestCancelledException` and the peer gets `notifications/cancelled`, or
+  on 2026-07-28 Streamable HTTP the response stream closes. A token belongs to
+  one request and is disposed once it finishes.
+- **Breaking**: The request of `listTools`, `listResources`,
+  `listResourceTemplates` and `listPrompts` is now the named `request`
+  parameter, next to `cancellationToken`.
+- **Breaking**: `MCPBase.sendRequest` now takes `request` and
+  `cancellationToken` as named arguments.
 - **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
   `structuredContent` on `CallToolResult` and `ToolResultContent` from
   `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in
@@ -25,6 +35,8 @@
   instead of a `-32000` error with a stack trace.
 - **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
   `RpcException` with `data.name` instead of returning an `isError` result.
+- Answer `logging/setLevel` with a level that is not a `LoggingLevel` name
+  with a `-32602` error instead of a `-32000` error with a stack trace.
 - Stop `RootsTrackingSupport` from sending `roots/list` on 2026-07-28, which
   removed it. `roots` resolves to an empty list there without logging an
   error, and `rootsListChanged` stays `null` since the notification is gone

@@ -31,7 +31,7 @@ void main() {
     );
 
     expect(
-      environment.serverConnection.listTools(ListToolsRequest()),
+      environment.serverConnection.listTools(request: ListToolsRequest()),
       throwsA(
         isA<RpcException>().having((e) => e.code, 'code', METHOD_NOT_FOUND),
       ),
@@ -41,7 +41,7 @@ void main() {
     expect(
       environment.server.sendRequest<CreateMessageResult>(
         CreateMessageRequest.methodName,
-        CreateMessageRequest(messages: [], maxTokens: 1),
+        request: CreateMessageRequest(messages: [], maxTokens: 1),
       ),
       throwsA(
         isA<RpcException>().having((e) => e.code, 'code', METHOD_NOT_FOUND),
@@ -276,7 +276,7 @@ void main() {
 
     final onDone = server.sendRequest<ListRootsResult>(
       ListRootsRequest.methodName,
-      request,
+      request: request,
     );
     await onDone;
     environment.clientChannel.sink.add({

@@ -192,7 +192,7 @@ void main() {
 
       final elicitationRequest = server.sendRequest<ElicitResult>(
         ElicitRequest.methodName,
-        ElicitRequest.form(
+        request: ElicitRequest.form(
           message: 'What is your name?',
           requestedSchema: ObjectSchema(
             properties: {'name': StringSchema(description: 'Your name')},
