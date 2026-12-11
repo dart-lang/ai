@@ -140,8 +140,7 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
       if (args[ParameterNames.root] case final String rootUri) rootUri,
       if (args[ParameterNames.roots] case final List<Object?> rootConfigs)
         for (final config in rootConfigs)
-          if (config is Map && config[ParameterNames.root] is String)
-            config[ParameterNames.root] as String,
+          if (config case {ParameterNames.root: final String rootUri}) rootUri,
     ];
     return ensureRootsForUris(uris, allowMissing: allowMissing);
   }

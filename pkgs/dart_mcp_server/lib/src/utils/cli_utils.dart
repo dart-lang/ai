@@ -492,7 +492,7 @@ Future<Root?> discoverRootForUri(
         return Root(uri: current.uri.toString());
       }
     } on FileSystemException {
-      return null;
+      // Ignore and continue walking up.
     }
     current = parent;
   }
