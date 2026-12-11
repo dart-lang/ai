@@ -433,6 +433,24 @@ void main() {
       );
     });
 
+    test('fails if root is a malformed URI', () {
+      final result = validateRootConfig(
+        {ParameterNames.root: 'file://[::1'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+      );
+
+      expect(result.errorResult!.isError, isTrue);
+      expect(
+        result.errorResult!.failureReason,
+        CallToolFailureReason.invalidRootPath,
+      );
+      expect(
+        (result.errorResult!.content.single as TextContent).text,
+        contains('Invalid file URI'),
+      );
+    });
+
     test('fails with paths that escape the root', () {
       final paths = ['../outside.dart', '/other/place.dart'];
       final result = validateRootConfig(
