@@ -1287,61 +1287,98 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
 
   /// Whether or not this schema looks like an untitled single-select enum.
   bool get isUntitledSingleSelect =>
-      type == JsonType.string && _value[Keys.enum_] != null;
+      _value[Keys.type] == JsonType.string.typeName &&
+      _value[Keys.enum_] != null;
 
   /// Whether or not this schema looks like a titled single-select enum.
   bool get isTitledSingleSelect =>
-      type == JsonType.string && _value[Keys.oneOf] != null;
+      _value[Keys.type] == JsonType.string.typeName &&
+      _value[Keys.oneOf] != null;
 
   /// Whether or not this schema looks like an untitled multi-select enum.
-  bool get isUntitledMultiSelect =>
-      type == JsonType.list &&
-      (_value[Keys.items] as Map?)?[Keys.enum_] != null;
+  bool get isUntitledMultiSelect {
+    final items = _value[Keys.items];
+    return _value[Keys.type] == JsonType.list.typeName &&
+        items is Map<String, Object?> &&
+        items[Keys.enum_] != null;
+  }
 
   /// Whether or not this schema looks like a titled multi-select enum.
-  bool get isTitledMultiSelect =>
-      type == JsonType.list &&
-      (_value[Keys.items] as Map?)?[Keys.anyOf] != null;
+  bool get isTitledMultiSelect {
+    final items = _value[Keys.items];
+    return _value[Keys.type] == JsonType.list.typeName &&
+        items is Map<String, Object?> &&
+        items[Keys.anyOf] != null;
+  }
 
   /// Whether this schema is a valid single-select or multi-select enum.
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
   bool get isWellFormed => isWellFormedSingleSelect || isWellFormedMultiSelect;
 
-  /// Whether this schema is a valid untitled or titled single-select enum.
+  /// Whether this schema is a valid single-select enum (untitled or titled).
   ///
-  /// Unlike [isUntitledSingleSelect] and [isTitledSingleSelect], this validates
-  /// the option list structure so reading `values` will not throw.
+  /// Checks structure and types only, not option uniqueness.
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
   bool get isWellFormedSingleSelect {
     if (_value[Keys.type] != JsonType.string.typeName) return false;
     final hasEnum = _value.containsKey(Keys.enum_);
     final hasOneOf = _value.containsKey(Keys.oneOf);
     if (hasEnum && hasOneOf) return false;
-    if (hasEnum) return _isStringList(_value[Keys.enum_]);
-    if (hasOneOf) return _isTitledOptionList(_value[Keys.oneOf]);
+    if (hasEnum) {
+      if (_hasCombinators(_value)) return false;
+      if (!_isStringList(_value[Keys.enum_])) return false;
+      if (_value.containsKey(Keys.enumNames) &&
+          !_isStringList(_value[Keys.enumNames])) {
+        return false;
+      }
+      return true;
+    }
+    if (hasOneOf) {
+      if (_hasCombinators(_value, except: Keys.oneOf)) return false;
+      if (_value.containsKey(Keys.enumNames)) return false;
+      return _isTitledOptionList(_value[Keys.oneOf]);
+    }
     return false;
   }
 
-  /// Whether or not this schema is a multi-select enum matching what
-  /// [UntitledMultiSelectEnumSchema.new] and [TitledMultiSelectEnumSchema.new]
-  /// write.
+  /// Whether this schema is a valid multi-select enum (untitled or titled).
   ///
-  /// [isUntitledMultiSelect] and [isTitledMultiSelect] stop at the key `items`
-  /// carries, and still hold where reading `values` would throw.
+  /// Checks structure and types only, not option uniqueness.
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
   bool get isWellFormedMultiSelect {
     if (_value[Keys.type] != JsonType.list.typeName) return false;
+    if (_hasCombinators(_value) || _value.containsKey(Keys.prefixItems)) {
+      return false;
+    }
     final items = _value[Keys.items];
     if (items is! Map<String, Object?>) return false;
     final hasEnum = items.containsKey(Keys.enum_);
     final hasAnyOf = items.containsKey(Keys.anyOf);
     if (hasEnum && hasAnyOf) return false;
     if (hasEnum) {
+      if (_hasCombinators(items)) return false;
       if (items[Keys.type] != JsonType.string.typeName) return false;
       return _isStringList(items[Keys.enum_]);
     }
     if (hasAnyOf) {
+      if (_hasCombinators(items, except: Keys.anyOf)) return false;
+      if (items.containsKey(Keys.type) &&
+          items[Keys.type] != JsonType.string.typeName) {
+        return false;
+      }
       return _isTitledOptionList(items[Keys.anyOf]);
     }
     return false;
   }
+
+  static bool _hasCombinators(Map<String, Object?> value, {String? except}) =>
+      (except != Keys.allOf && value.containsKey(Keys.allOf)) ||
+      (except != Keys.anyOf && value.containsKey(Keys.anyOf)) ||
+      (except != Keys.oneOf && value.containsKey(Keys.oneOf)) ||
+      (except != Keys.not && value.containsKey(Keys.not));
 
   static bool _isStringList(Object? values) =>
       values is List<Object?> && values.every((value) => value is String);
@@ -1352,7 +1389,10 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
         (value) =>
             value is Map<String, Object?> &&
             value[Keys.const_] is String &&
-            value[Keys.title] is String,
+            value[Keys.title] is String &&
+            !_hasCombinators(value) &&
+            (!value.containsKey(Keys.type) ||
+                value[Keys.type] == JsonType.string.typeName),
       );
 }
 

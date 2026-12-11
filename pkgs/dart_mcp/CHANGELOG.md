@@ -1,7 +1,8 @@
 ## 0.6.0-wip
 
-- Accept titled single-select enum schemas in form elicitation requests and
-  validate single-select enum shapes.
+- Support titled single-select enums in form elicitation requests, add
+  `EnumSchema.isWellFormed` and `EnumSchema.isWellFormedSingleSelect`, and
+  tighten elicitation schema validation.
 - **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
   `structuredContent` on `CallToolResult` and `ToolResultContent` from
   `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in

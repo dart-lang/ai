@@ -351,6 +351,11 @@ void main() {
           EnumSchema.titledSingleSelect(
             values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
           ),
+          EnumSchema.fromMap({
+            'type': 'string',
+            'enum': ['a', 'b'],
+            'enumNames': ['A', 'B'],
+          }),
         ];
         final multiSelects = [
           EnumSchema.untitledMultiSelect(values: ['a', 'b']),
@@ -368,16 +373,119 @@ void main() {
           expect(schema.isWellFormedMultiSelect, isTrue);
           expect(schema.isWellFormed, isTrue);
         }
-        final invalid = EnumSchema.fromMap({
-          'type': 'string',
+
+        final invalidSchemas = <Map<String, Object?>>[
+          // Non-enum schemas.
+          {'type': 'string'},
+          {'type': 'array'},
+          {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+          {'type': 'object'},
+          // Missing or non-string type.
+          {
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          // Null option lists and invalid maps.
+          {'type': 'string', 'enum': null},
+          {'type': 'string', 'oneOf': null},
+          {'type': 'array', 'items': 'not-a-map'},
+          {'type': 'array', 'items': null},
+          {
+            'type': 'array',
+            'items': <Object?, Object?>{
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              <Object?, Object?>{'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'array',
+            'items': {'type': 'string', 'enum': null},
+          },
+          {
+            'type': 'array',
+            'items': {'anyOf': null},
+          },
+          // Mixed keys and disallowed combinators.
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+          {
+            'type': 'array',
+            'oneOf': [
+              {'type': 'object'},
+            ],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+        ];
+        for (final map in invalidSchemas) {
+          final schema = EnumSchema.fromMap(map);
+          expect(schema.isWellFormedSingleSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormedMultiSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormed, isFalse, reason: '$map');
+        }
+
+        // Shape getters must not throw on malformed values.
+        final badType = EnumSchema.fromMap({
+          'type': 7,
           'enum': ['a'],
-          'oneOf': [
-            {'const': 'a', 'title': 'A'},
-          ],
         });
-        expect(invalid.isWellFormedSingleSelect, isFalse);
-        expect(invalid.isWellFormedMultiSelect, isFalse);
-        expect(invalid.isWellFormed, isFalse);
+        expect(badType.isUntitledSingleSelect, isFalse);
+        expect(badType.isTitledSingleSelect, isFalse);
+        expect(badType.isUntitledMultiSelect, isFalse);
+        expect(badType.isTitledMultiSelect, isFalse);
+
+        final badItems = EnumSchema.fromMap({'type': 'array', 'items': 'red'});
+        expect(badItems.isUntitledMultiSelect, isFalse);
+        expect(badItems.isTitledMultiSelect, isFalse);
       });
     });
 

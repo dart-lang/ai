@@ -54,6 +54,7 @@ extension Keys on Never {
   static const elicitationId = 'elicitationId';
   static const embeddedResource = 'embeddedResource';
   static const enum_ = 'enum';
+  static const enumNames = 'enumNames';
   static const error = 'error';
   static const exclusiveMaximum = 'exclusiveMaximum';
   static const exclusiveMinimum = 'exclusiveMinimum';

@@ -88,36 +88,48 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
   /// Required for [ElicitationMode.url].
   String? get url => _value[Keys.url] as String?;
 
-  /// A JSON schema that describes the expected response.
+  /// A flat object schema of primitive or enum properties describing the
+  /// expected response.
   ///
   /// Required for [ElicitationMode.form].
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#primitiveschemadefinition.
   ObjectSchema? get requestedSchema =>
       _value[Keys.requestedSchema] as ObjectSchema?;
 
-  /// Validates the [schema] to make sure that it conforms to the
-  /// limitations of the spec.
+  /// Whether [schema] is a valid flat object of primitive or enum properties.
   ///
-  /// See also: [requestedSchema] for a description of the spec limitations.
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#primitiveschemadefinition.
   static bool validateRequestedSchema(ObjectSchema schema) {
-    if (schema.type != JsonType.object) {
+    final value = schema._value;
+    if (value[Keys.type] != JsonType.object.typeName) {
+      return false;
+    }
+    if (EnumSchema._hasCombinators(value)) {
       return false;
     }
 
-    final properties = schema.properties;
-    if (properties == null) {
-      return true; // No properties to validate.
+    if (!value.containsKey(Keys.properties)) {
+      return true;
+    }
+    final properties = value[Keys.properties];
+    if (properties is! Map<String, Object?>) {
+      return false;
     }
 
-    return properties.values.every(_isValidPropertySchema);
+    for (final propertySchema in properties.values) {
+      if (propertySchema is! Map<String, Object?> ||
+          !_isValidPropertySchema(Schema.fromMap(propertySchema))) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   static bool _isValidPropertySchema(Schema propertySchema) {
     final value = propertySchema._value;
-    // Top-level `allOf`, `anyOf`, and `not` are disallowed (`oneOf` is only
-    // valid for titled single-select enums).
-    if (value.containsKey(Keys.allOf) ||
-        value.containsKey(Keys.anyOf) ||
-        value.containsKey(Keys.not)) {
+    if (EnumSchema._hasCombinators(value, except: Keys.oneOf)) {
       return false;
     }
 
@@ -132,24 +144,35 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
 
     switch (propertySchema.type) {
       case JsonType.string:
-        if (value.containsKey(Keys.enum_)) {
+        if (value.containsKey(Keys.enum_) ||
+            value.containsKey(Keys.enumNames)) {
           return enumeration.isWellFormedSingleSelect;
         }
         return true;
       case JsonType.num:
       case JsonType.int:
       case JsonType.bool:
+        if (value.containsKey(Keys.enum_) ||
+            value.containsKey(Keys.enumNames)) {
+          return false;
+        }
+        return true;
       case JsonType
           .enumeration: // ignore: deprecated_member_use_from_same_package
+        if (value.containsKey(Keys.enum_) &&
+            !EnumSchema._isStringList(value[Keys.enum_])) {
+          return false;
+        }
+        if (value.containsKey(Keys.enumNames) &&
+            !EnumSchema._isStringList(value[Keys.enumNames])) {
+          return false;
+        }
         return true;
       case JsonType.list:
-        // A multi-select enum is the one array the spec lists, and
-        // [EnumSchema] already knows both of its shapes.
         return enumeration.isWellFormedMultiSelect;
       case JsonType.object:
       case JsonType.nil:
       case null:
-        // Disallowed, or no type specified.
         return false;
     }
   }
