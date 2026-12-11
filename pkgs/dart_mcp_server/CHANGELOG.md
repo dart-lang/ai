@@ -1,5 +1,10 @@
 ## 1.2.3-wip
 
+- Improve missing/invalid root error messages with instructions to call the
+  `roots` tool when enabled.
+- Validate and normalize URIs in the `roots` tool, await root updates before
+  returning, and in `runCommandInRoots` reject empty `roots: []` lists and
+  preserve `failureReason`.
 - Resolve the Dart SDK via `package:cli_util` (`^0.6.0`) when `--dart-sdk`,
   `DART_ROOT`, and `DART_SDK` are unset, fixing startup crashes when running as
   a standalone AOT executable (such as via `dart install dart_mcp_server`).

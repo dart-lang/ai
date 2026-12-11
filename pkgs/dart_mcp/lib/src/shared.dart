@@ -17,6 +17,8 @@ import 'api/api.dart';
 import 'utils/constants.dart';
 import 'utils/json_rpc_2_object.dart';
 
+part 'cancellation.dart';
+
 /// Cancels one request without closing its channel.
 abstract interface class RequestCancellation {
   /// Cancels the request named by [requestId].
@@ -268,16 +270,23 @@ base class MCPBase {
   ///
   /// Closes any progress streams for [request] once the response has been
   /// received.
+  ///
+  /// [cancellationToken] cancels the request, see [CancellationToken].
   Future<T> sendRequest<T extends Result?>(
-    String methodName, [
+    String methodName, {
     Request? request,
-  ]) async {
+    CancellationToken? cancellationToken,
+  }) => runWithCancellation(cancellationToken, () async {
     try {
-      return await sendRequestKeepingProgress<T>(methodName, request: request);
+      return await sendRequestKeepingProgress<T>(
+        methodName,
+        request: request,
+        cancellationToken: cancellationToken,
+      );
     } finally {
       await closeProgress(request);
     }
-  }
+  });
 
   /// Sends [methodName] and hands back the JSON-RPC ID it goes out under.
   ///
@@ -323,10 +332,14 @@ base class MCPBase {
   /// hands it back with [closeProgress] once it stops sending.
   /// Throws a [StateError] after the handler's request is cancelled, since
   /// nothing it sends can reach the peer any more.
+  ///
+  /// When [cancellationToken] is cancelled while the request is in flight, the
+  /// peer is told and this throws a [RequestCancelledException].
   @protected
   Future<T> sendRequestKeepingProgress<T extends Result?>(
     String methodName, {
     Request? request,
+    CancellationToken? cancellationToken,
   }) async {
     final currentRequest = Zone.current[_currentRequestKey];
     if (currentRequest is _IncomingRequest && currentRequest.cancelled) {
@@ -334,10 +347,49 @@ base class MCPBase {
         'The request that started this operation was cancelled.',
       );
     }
-    return ((await _peer.sendRequest(methodName, request)) as Map?)
-            ?.cast<String, Object?>()
-        as T;
+    if (cancellationToken == null) {
+      return ((await _peer.sendRequest(methodName, request)) as Map?)
+              ?.cast<String, Object?>()
+          as T;
+    }
+    if (methodName == InitializeRequest.methodName) {
+      throw ArgumentError.value(
+        cancellationToken,
+        'cancellationToken',
+        'An initialize request must not be cancelled.',
+      );
+    }
+    cancellationToken._throwIfCancelled();
+
+    final sent = sendRequestWithId<T>(methodName, request: request);
+    cancellationToken._abortInFlight = () {
+      completeRequestLocally(this, sent.id);
+      sent.sent
+          .then((_) => sendCancellation(sent.id, cancellationToken.reason))
+          .ignore();
+    };
+    final T result;
+    try {
+      result = await sent.result;
+    } on Object {
+      cancellationToken._throwIfCancelled();
+      rethrow;
+    } finally {
+      cancellationToken._abortInFlight = null;
+    }
+    cancellationToken._throwIfCancelled();
+    return result;
   }
+
+  /// Tells the peer this side cancelled the request [id].
+  @protected
+  Future<void> sendCancellation(RequestId id, String? reason) async =>
+      runOutsideRequest(
+        () => sendNotification(
+          CancelledNotification.methodName,
+          CancelledNotification(requestId: id, reason: reason),
+        ),
+      );
 
   /// The peer may ping us at any time, and we should respond with an empty
   /// response.
@@ -546,7 +598,7 @@ base class MCPBase {
     PingRequest? request,
   }) => sendRequest<EmptyResult>(
     PingRequest.methodName,
-    request,
+    request: request,
   ).then((_) => true).timeout(timeout, onTimeout: () => false);
 
   /// Writes [message] to the protocol log, if the caller asked for one.

@@ -20,9 +20,11 @@ import '../utils/constants.dart';
 import '../utils/file_system.dart';
 import '../utils/names.dart';
 import '../utils/package_uris.dart';
+import 'roots_fallback_support.dart';
 
 /// Adds a tool for reading package URIs to an MCP server.
-base mixin PackageUriSupport on ToolsSupport, RootsTrackingSupport
+base mixin PackageUriSupport
+    on ToolsSupport, RootsTrackingSupport, RootsFallbackSupport
     implements FileSystemSupport {
   @override
   FutureOr<InitializeResult> initialize(InitializeRequest request) {
@@ -39,6 +41,7 @@ base mixin PackageUriSupport on ToolsSupport, RootsTrackingSupport
       args,
       fileSystem: fileSystem,
       knownRoots: await roots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
     if (validated.errorResult case final error?) {
       return error;

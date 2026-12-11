@@ -649,7 +649,7 @@ void printIt({required int x}) {
         isA<TextContent>().having(
           (t) => t.text,
           'text',
-          contains('No roots set'),
+          allOf(contains('No roots set'), contains('`roots` tool')),
         ),
       );
     });
