@@ -101,6 +101,10 @@ abstract base class MCPServer extends MCPBase {
   ///
   /// If `null` then the client doesn't support these notifications.
   ///
+  /// Always `null` on 2026-07-28 and later, which removed
+  /// `notifications/roots/list_changed`. See
+  /// https://modelcontextprotocol.io/specification/2026-07-28/changelog#major-changes.
+  ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
   Stream<RootsListChangedNotification?>? get rootsListChanged =>
@@ -172,7 +176,10 @@ abstract base class MCPServer extends MCPBase {
     _inputRequiredProtocolVersion = protocolVersion;
     clientCapabilities = initialization.clientCapabilities;
     clientInfo = initialization.clientInfo;
-    if (clientCapabilities.roots?.listChanged == true) {
+    if (clientCapabilities.roots?.listChanged == true &&
+        protocolVersion.methodIsValid(
+          RootsListChangedNotification.methodName,
+        )) {
       _rootsListChangedController =
           StreamController<RootsListChangedNotification?>.broadcast();
       registerNotificationHandler(
@@ -327,8 +334,7 @@ abstract base class MCPServer extends MCPBase {
   bool get supportsSampling => clientCapabilities.supportsSampling;
 }
 
-/// The error [_rejectRemovedMethod] throws when [protocolVersion] does not
-/// have [method].
+/// The error for [method] when [protocolVersion] does not have it.
 ///
 /// Only a revision with an `InputRequiredResult` can be pointed at it, and
 /// `elicit` also lands here on the revisions before 2025-06-18 added
@@ -345,16 +351,6 @@ RpcException _removedMethod(String method, ProtocolVersion protocolVersion) {
     'Protocol version ${protocolVersion.versionString} does not have '
     '$method.$replacement',
   );
-}
-
-/// Refuses to send [method] when [ProtocolVersion.methodIsValid] says
-/// [protocolVersion] does not have it.
-///
-/// Each sender calls this first, so a method the revision does not have fails
-/// for that reason instead of for a missing client capability.
-void _rejectRemovedMethod(String method, ProtocolVersion protocolVersion) {
-  if (protocolVersion.methodIsValid(method)) return;
-  throw _removedMethod(method, protocolVersion);
 }
 
 /// The error a server must return when handling a request needs [capability],
@@ -376,13 +372,15 @@ RpcException get _missingRoots => _missingClientCapability(
 );
 
 /// The refusal for a client that did not declare `sampling`.
-RpcException get _missingSampling =>
-    _missingClientCapability('sampling', ClientCapabilities(sampling: {}));
+RpcException get _missingSampling => _missingClientCapability(
+  'sampling',
+  ClientCapabilities(sampling: SamplingCapability()),
+);
 
 /// The refusal for a client whose `sampling` left out `tools`.
 RpcException get _missingSamplingTools => _missingClientCapability(
   'sampling.tools',
-  ClientCapabilities(sampling: {Keys.tools: <String, Object?>{}}),
+  ClientCapabilities(sampling: SamplingCapability(tools: {})),
 );
 
 /// The refusal for a client that did not declare `elicitation.form`.
@@ -410,7 +408,7 @@ extension on ClientCapabilities {
 
   /// Whether or not the client can answer a sampling request carrying `tools`
   /// or `toolChoice`.
-  bool get supportsSamplingTools => sampling?[Keys.tools] != null;
+  bool get supportsSamplingTools => sampling?.tools != null;
 
   bool get supportsFormElicitation {
     final elicitation = this.elicitation;

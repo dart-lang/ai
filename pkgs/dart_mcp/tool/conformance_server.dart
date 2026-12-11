@@ -5,7 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'dart:math' show Random, max;
 
 import 'package:crypto/crypto.dart';
 import 'package:dart_mcp/server.dart';
@@ -75,6 +75,8 @@ const _mixedContentTool = 'test_multiple_content_types';
 const _errorTool = 'test_error_handling';
 const _progressTool = 'test_tool_with_progress';
 const _missingCapabilityTool = 'test_missing_capability';
+const _streamingElicitationTool = 'test_streaming_elicitation';
+const _loggingTool = 'test_logging_tool';
 const _headerTool = 'test_x_mcp_header';
 const _jsonSchemaTool = 'json_schema_2020_12_tool';
 const _toolChangeTool = 'test_trigger_tool_change';
@@ -230,6 +232,7 @@ base class _ConformanceServer extends MCPServer
         ResourcesSupport,
         PromptsSupport,
         CompletionsSupport,
+        LoggingSupport,
         SubscriptionsSupport {
   _ConformanceServer(super.channel)
     : super.fromStreamChannel(
@@ -357,6 +360,25 @@ base class _ConformanceServer extends MCPServer
         inputSchema: ObjectSchema(),
       ),
       _requireSampling,
+    );
+    registerTool(
+      Tool(
+        name: _streamingElicitationTool,
+        description: _streamingElicitationTool,
+        inputSchema: ObjectSchema(),
+      ),
+      _requestElicitationInput,
+    );
+    registerTool(
+      Tool(
+        name: _loggingTool,
+        description: _loggingTool,
+        inputSchema: ObjectSchema(),
+      ),
+      (_) {
+        log(LoggingLevel.info, 'Conformance test log message');
+        return CallToolResult(content: [TextContent(text: 'Logged.')]);
+      },
     );
     registerTool(
       Tool(

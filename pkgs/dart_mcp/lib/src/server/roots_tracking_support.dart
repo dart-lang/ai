@@ -8,6 +8,10 @@ part of 'server.dart';
 /// by the client in an opinionated way.
 ///
 /// Listens to change events and updates the set of [roots].
+@Deprecated(
+  'Roots are deprecated as of 2026-07-28, see '
+  'https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577',
+)
 base mixin RootsTrackingSupport on LoggingSupport {
   /// All known workspace [Root]s from the last roots request.
   ///
@@ -34,26 +38,30 @@ base mixin RootsTrackingSupport on LoggingSupport {
   ///
   /// Only safe to call after calling [initialize] on `super` since this
   /// is based on the client capabilities.
+  ///
+  /// Always `false` on 2026-07-28 and later, which removed
+  /// `notifications/roots/list_changed`. See
+  /// https://modelcontextprotocol.io/specification/2026-07-28/changelog#major-changes.
   bool get supportsRootsChanged =>
-      clientCapabilities.roots?.listChanged == true;
+      clientCapabilities.roots?.listChanged == true &&
+      protocolVersion.methodIsValid(RootsListChangedNotification.methodName);
 
   @override
   FutureOr<void> initialize(MCPServerInitialization initialization) {
     initialized.then((_) async {
-      if (!supportsRoots) {
+      if (supportsRootsChanged) {
+        rootsListChanged!.listen((event) {
+          updateRoots();
+        });
+      } else if (!supportsRoots &&
+          protocolVersion.methodIsValid(ListRootsRequest.methodName)) {
         log(
           LoggingLevel.warning,
           'Client does not support the roots capability, some functionality '
           'may be disabled.',
         );
-      } else {
-        if (supportsRootsChanged) {
-          rootsListChanged!.listen((event) {
-            updateRoots();
-          });
-        }
-        await updateRoots();
       }
+      await updateRoots();
     });
     return super.initialize(initialization);
   }
@@ -67,6 +75,12 @@ base mixin RootsTrackingSupport on LoggingSupport {
   /// complete it until we get an updated list of roots, so that we don't get
   /// stale results from roots requests that are still in flight during a
   /// change notification.
+  ///
+  /// Resolves [roots] to an empty list without asking the client when it did
+  /// not declare the roots capability, or on 2026-07-28 and later, where
+  /// `roots/list` is only sent as an input request inside an
+  /// `InputRequiredResult`. See
+  /// https://modelcontextprotocol.io/specification/2026-07-28/client/roots#listing-roots.
   @mustCallSuper
   Future<void> updateRoots() async {
     _rootsState = _RootsState.pending;
@@ -84,12 +98,13 @@ base mixin RootsTrackingSupport on LoggingSupport {
 
     ListRootsResult? result;
     try {
-      _rejectRemovedMethod(ListRootsRequest.methodName, protocolVersion);
-      if (!supportsRoots) throw _missingRoots;
-      result = await sendRequest<ListRootsResult>(
-        ListRootsRequest.methodName,
-        ListRootsRequest(),
-      );
+      if (supportsRoots &&
+          protocolVersion.methodIsValid(ListRootsRequest.methodName)) {
+        result = await sendRequest<ListRootsResult>(
+          ListRootsRequest.methodName,
+          ListRootsRequest(),
+        );
+      }
     } on RpcException catch (e) {
       log(LoggingLevel.error, 'Error requesting roots: $e');
       // json_rpc_2 completes requests which are still pending when the

@@ -18,8 +18,9 @@ environment:
 dependencies:
   args: ^2.7.0
   async: ^2.13.0
-  cli_util: ^0.5.0
+  cli_util: ^0.6.0
   collection: ^1.19.1
+  crypto: ^3.0.7
   dart_mcp: ^0.5.0
   dds_service_extensions: ^2.0.1
   devtools_shared: ^13.0.0

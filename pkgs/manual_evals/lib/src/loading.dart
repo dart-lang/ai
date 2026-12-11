@@ -5,14 +5,17 @@
 import 'dart:collection';
 import 'dart:io';
 
-import 'sources/antigravity.dart';
+import 'sources/antigravity/transcripts.dart';
 import 'transcript.dart';
 
 /// The transcript sources used when none are given: currently only
 /// [AntigravityTranscriptSource].
-List<TranscriptSource> defaultTranscriptSources() => [
-  AntigravityTranscriptSource(),
-];
+///
+/// The sources find transcripts using [environment], which defaults to
+/// [Platform.environment].
+List<TranscriptSource> defaultTranscriptSources({
+  Map<String, String>? environment,
+}) => [AntigravityTranscriptSource(environment: environment)];
 
 /// Resolves the conversation ID to inspect.
 ///

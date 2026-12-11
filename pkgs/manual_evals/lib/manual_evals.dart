@@ -7,14 +7,30 @@
 library;
 
 export 'src/check.dart' show checkTranscriptFormat;
-export 'src/command.dart' show loadConversationTreeFromArgs;
+export 'src/code_analysis.dart'
+    show
+        CodeAnalysis,
+        CodeAnalysisException,
+        CodeGrade,
+        Diagnostic,
+        DiagnosticSeverity,
+        analyzeCode,
+        parseAnalyzerOutput;
+export 'src/code_quality_report.dart' show formatCodeQualityReport;
+export 'src/command.dart' show runCodeAnalysisCommand, runConversationCommand;
+export 'src/environment/environment.dart' show ConversationIdentity;
+export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
+export 'src/environment/sdks.dart'
+    show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;
 export 'src/loading.dart'
     show
         defaultTranscriptSources,
         loadConversationTree,
         loadTranscript,
         resolveConversationId;
-export 'src/sources/antigravity.dart' show AntigravityTranscriptSource;
+export 'src/process.dart' show ProcessRunner;
+export 'src/sources/antigravity/transcripts.dart'
+    show AntigravityTranscriptSource;
 export 'src/token_report.dart' show formatTokenReport;
 export 'src/token_usage.dart'
     show
@@ -23,10 +39,19 @@ export 'src/token_usage.dart'
         ToolUsage,
         TurnUsage,
         measureTokenUsage;
+export 'src/trajectory.dart'
+    show
+        ToolCallOutcome,
+        ToolCallSummary,
+        Trajectory,
+        TurnSummary,
+        summarizeTrajectory;
+export 'src/trajectory_report.dart' show formatTrajectoryReport;
 export 'src/transcript.dart'
     show
         ConversationTranscript,
         ConversationTree,
+        PairedToolCall,
         StepSource,
         StepStatus,
         StepType,
@@ -35,6 +60,8 @@ export 'src/transcript.dart'
         TranscriptSource,
         TranscriptStep,
         TranscriptWarning,
+        TriggeredItem,
+        pairToolCalls,
         pairToolResults;
 
 /// Placeholder function for manual evaluations.

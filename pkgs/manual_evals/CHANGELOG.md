@@ -11,4 +11,38 @@
   real transcripts for them.
 - Add the `manual-evals-token-usage` skill, which reports the recorded token
   usage of a conversation and its subagents, and the `measureTokenUsage`,
-  `formatTokenReport`, and `loadConversationTreeFromArgs` APIs behind it.
+  `formatTokenReport`, and `runConversationCommand` APIs behind it.
+- Add the `manual-evals-trajectory` skill, which summarizes what a
+  conversation and its subagents did, turn by turn, and the
+  `summarizeTrajectory` and `formatTrajectoryReport` APIs behind it.
+- `checkTranscriptFormat` also reports signs that tools, their arguments, or
+  the text of their results have been renamed, which reports on tool calls
+  rely on.
+- Add `pairToolCalls` and `PairedToolCall`, which match each tool call to its
+  result, to the error message for a call that couldn't be run, or to nothing
+  if the call wasn't answered.
+- Add `TranscriptStep.userRequest` and `TranscriptStep.triggeredItems`, which
+  read a user input's request and the items it explicitly triggered, and
+  `StepStatus.unrecorded`.
+- Add `analyzeCode` and `parseAnalyzerOutput`, which run the Dart analyzer on a
+  directory and read the problems it reports. This is groundwork for a code
+  quality skill.
+- Add `CodeAnalysis.grade`, which grades analyzed code from A+ to F, and
+  `CodeAnalysis.countsByCode` and `countsByPath`, which count its diagnostics
+  by code and by file.
+- Add `formatCodeQualityReport`, which reports the grade of analyzed code and
+  the problems in it as Markdown.
+- `analyzeCode` now fails when its directory doesn't exist or has no Dart
+  files, instead of reporting that the code has no problems.
+- Add the `manual-evals-code-quality` skill, which grades the Dart code in a
+  directory and reports the problems in it, and `runCodeAnalysisCommand`,
+  which runs a command-line tool that reports on the code in a directory.
+- Fix the trajectory and token usage reports: a turn now has the same number
+  in both, the trajectory report says "Last message" for text the model may
+  have written before calling tools (`TurnSummary.reply` is now
+  `lastMessage`), and it says that canceled calls "didn't finish".
+- Add `currentDartSdk` and `detectFlutterSdk`, which find the Dart and Flutter
+  SDKs in use, and `Finding`, which is what is known about a part of the
+  environment a conversation ran in, or why it's unknown.
+- Add `ConversationIdentity`, which says when and how a conversation was
+  started.
