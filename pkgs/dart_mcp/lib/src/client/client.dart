@@ -1040,7 +1040,7 @@ base class ServerConnection extends MCPBase {
         ];
         for (final handler in handlers) {
           if (cancellationToken?.isCancelled ?? false) {
-            throw RequestCancelledException(cancellationToken!.reason);
+            throw RequestCancelledException(reason: cancellationToken!.reason);
           }
           responses[handler.key] = await handler.value();
         }

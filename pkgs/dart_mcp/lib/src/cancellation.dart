@@ -37,7 +37,7 @@ final class CancellationToken {
   }
 
   void _throwIfCancelled() {
-    if (_isCancelled) throw RequestCancelledException(_reason);
+    if (_isCancelled) throw RequestCancelledException(reason: _reason);
   }
 }
 
@@ -46,7 +46,7 @@ final class RequestCancelledException implements Exception {
   /// The reason passed to [CancellationToken.cancel], if any.
   final String? reason;
 
-  RequestCancelledException([this.reason]);
+  RequestCancelledException({this.reason});
 
   @override
   String toString() =>
@@ -67,7 +67,7 @@ Future<T> runWithCancellation<T>(
   final result = Completer<T>();
   token._onCancel = () {
     if (!result.isCompleted) {
-      result.completeError(RequestCancelledException(token.reason));
+      result.completeError(RequestCancelledException(reason: token.reason));
     }
   };
   unawaited(
