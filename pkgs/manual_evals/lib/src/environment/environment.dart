@@ -2,6 +2,50 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'finding.dart';
+
+/// What is known about the environment that a conversation ran in.
+final class const AgentEnvironment({
+  /// The ID of the conversation.
+  required final String conversationId,
+
+  /// Which conversation this is.
+  required final Finding<ConversationIdentity> identity,
+
+  /// The paths of the workspaces the conversation was started with.
+  required final Finding<List<String>> workspacePaths,
+
+  /// The names of the tools that the conversation's agent was given.
+  required final Finding<List<String>> tools,
+
+  /// For each kind of customization, whether the conversation's agent picks
+  /// up the ones that the user has set up for themselves.
+  ///
+  /// An agent that doesn't is isolated from them, so what it does depends
+  /// less on whose machine it runs on.
+  required final Finding<Map<CustomizationKind, bool>>
+  inheritsUserCustomizations,
+});
+
+/// A kind of customization that a user can set up for an agent.
+enum CustomizationKind { skills, plugins, rules, agents, hooks, mcpServers }
+
+/// Where to learn about the environments that an agent's conversations ran
+/// in.
+///
+/// Extend this to support a new agent.
+abstract base class EnvironmentSource {
+  /// Creates an environment source.
+  const EnvironmentSource();
+
+  /// Loads what is known about the environment of [conversationId].
+  ///
+  /// The parts that can't be learned are [Unknown]. If nothing can be
+  /// learned, for example because the agent doesn't know the conversation,
+  /// they all are.
+  Future<AgentEnvironment> loadEnvironment(String conversationId);
+}
+
 /// Which conversation an environment belongs to: when it was created, and
 /// how it was started.
 final class const ConversationIdentity({
