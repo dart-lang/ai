@@ -2501,7 +2501,7 @@ void main() {
             ),
           ],
         );
-      }, skip: 'unevaluatedProperties ignores combinator annotations');
+      });
 
       test(
         'List with unevaluatedItems: false collects combinator annotations',
@@ -2556,7 +2556,6 @@ void main() {
           });
           expectFailuresMatch(nestedTrueSchema, [1, 'a', true], []);
         },
-        skip: 'unevaluatedItems ignores combinator annotations',
       );
 
       test(

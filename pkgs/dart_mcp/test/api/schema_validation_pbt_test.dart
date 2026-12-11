@@ -533,7 +533,6 @@ void main() {
           seed: 201,
         );
       },
-      skip: 'unevaluatedProperties ignores combinator annotations',
     );
 
     property('unevaluatedItems collects annotations across combinators', () {
@@ -604,7 +603,7 @@ void main() {
         maxExamples: 250,
         seed: 202,
       );
-    }, skip: 'unevaluatedItems ignores combinator annotations');
+    });
   });
 
   group('Schema.validate leaf invariants', () {

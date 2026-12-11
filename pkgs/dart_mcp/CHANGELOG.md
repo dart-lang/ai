@@ -53,6 +53,9 @@
 - Validate `allOf`, `anyOf`, `oneOf`, and `not` sub-schemas independently of
   sibling keywords (inheriting only `type` if omitted) so constraints like
   `additionalProperties: false` do not leak into them.
+- Evaluate `unevaluatedProperties` and `unevaluatedItems` after combinators,
+  using evaluated annotations from passing `allOf`, `anyOf`, and `oneOf`
+  branches.
 
 ## 0.6.0-beta.0
 
