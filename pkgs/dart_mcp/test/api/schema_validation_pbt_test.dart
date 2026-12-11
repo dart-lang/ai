@@ -14,7 +14,7 @@ import '../property_test_utils.dart';
 Gen<Object?> _anyJson({int maxDepth = 2}) {
   final smallKey = constantFrom(['a', 'b', 'c', 'x-1', '']);
   final primitives = oneOf([
-    null_(),
+    null_,
     boolean(),
     integer(min: -10, max: 10),
     constantFrom([0.0, -0.0, 0.1, 0.25, 0.5, 1.0, 1.5, -2.5]),
@@ -37,7 +37,7 @@ Gen<Object?> _anyJson({int maxDepth = 2}) {
 /// Generates edge-case Dart values, including non-finite and large doubles.
 Gen<Object?> _hostileData() {
   final scalars = oneOf([
-    null_(),
+    null_,
     boolean(),
     integer(min: -1000000, max: 1000000),
     float(nan: true, infinity: true),
@@ -66,17 +66,17 @@ Gen<Object?> _hostileData() {
 
 Gen<Schema> _leafSchema() {
   final strSchema = combine3(
-    oneOf([null_(), integer(min: 0, max: 4)]),
-    oneOf([null_(), integer(min: 0, max: 6)]),
-    oneOf([null_(), constant(r'^[a-z]*$'), constant(r'^x-')]),
+    oneOf([null_, integer(min: 0, max: 4)]),
+    oneOf([null_, integer(min: 0, max: 6)]),
+    oneOf([null_, constant(r'^[a-z]*$'), constant(r'^x-')]),
   ).map((t) => Schema.string(minLength: t.$1, maxLength: t.$2, pattern: t.$3));
 
   final numSchema = combine4(
-    oneOf([null_(), integer(min: -5, max: 5)]),
-    oneOf([null_(), integer(min: -5, max: 5)]),
-    oneOf([null_(), integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([
-      null_(),
+      null_,
       constantFrom<num>([0.1, 0.5, 1, 2]),
     ]),
   ).map(
@@ -89,11 +89,11 @@ Gen<Schema> _leafSchema() {
   );
 
   final intSchema = combine4(
-    oneOf([null_(), integer(min: -5, max: 5)]),
-    oneOf([null_(), integer(min: -5, max: 5)]),
-    oneOf([null_(), integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([
-      null_(),
+      null_,
       constantFrom<num>([0.1, 0.5, 1, 2, 3]),
     ]),
   ).map(
@@ -106,7 +106,7 @@ Gen<Schema> _leafSchema() {
   );
 
   final constSchema = oneOf([
-    null_(),
+    null_,
     boolean(),
     integer(min: -2, max: 2),
     constantFrom(['a', '', '😀']),
@@ -132,10 +132,10 @@ Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
       final objSchema = combine6(
         map(propKey, child(), minLength: 0, maxLength: 2),
         list(propKey, minLength: 0, maxLength: 2, unique: true),
-        oneOf([null_(), boolean(), child()]),
-        oneOf([null_(), boolean()]),
-        oneOf([null_(), integer(min: 0, max: 3)]),
-        oneOf([null_(), integer(min: 0, max: 3)]),
+        oneOf([null_, boolean(), child()]),
+        oneOf([null_, boolean()]),
+        oneOf([null_, integer(min: 0, max: 3)]),
+        oneOf([null_, integer(min: 0, max: 3)]),
       ).map(
         (t) => ObjectSchema(
           properties: t.$1,
@@ -148,11 +148,11 @@ Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
       );
 
       final listSchema = combine5(
-        oneOf([null_(), child()]),
-        oneOf([null_(), list(child(), minLength: 1, maxLength: 2)]),
-        oneOf([null_(), boolean()]),
-        oneOf([null_(), integer(min: 0, max: 3)]),
-        oneOf([null_(), boolean()]),
+        oneOf([null_, child()]),
+        oneOf([null_, list(child(), minLength: 1, maxLength: 2)]),
+        oneOf([null_, boolean()]),
+        oneOf([null_, integer(min: 0, max: 3)]),
+        oneOf([null_, boolean()]),
       ).map(
         (t) => ListSchema(
           items: t.$1,
@@ -212,8 +212,8 @@ Gen<ObjectSchema> _simpleObjectSchema({
   return combine4(
     map(propKey, propVal, minLength: 0, maxLength: 2),
     list(propKey, minLength: 0, maxLength: 2, unique: true),
-    oneOf([null_(), boolean()]),
-    allowUnevaluatedProperties ? oneOf([null_(), boolean()]) : constant(null),
+    oneOf([null_, boolean()]),
+    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : constant(null),
   ).map(
     (t) => ObjectSchema(
       properties: t.$1,
@@ -230,10 +230,10 @@ Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
     constant<Schema>(Schema.string()),
   ]);
   return combine4(
-    oneOf([null_(), itemVal]),
-    oneOf([null_(), list(itemVal, minLength: 1, maxLength: 2)]),
-    oneOf([null_(), integer(min: 0, max: 3)]),
-    allowUnevaluatedItems ? oneOf([null_(), boolean()]) : constant(null),
+    oneOf([null_, itemVal]),
+    oneOf([null_, list(itemVal, minLength: 1, maxLength: 2)]),
+    oneOf([null_, integer(min: 0, max: 3)]),
+    allowUnevaluatedItems ? oneOf([null_, boolean()]) : constant(null),
   ).map(
     (t) => ListSchema(
       items: t.$1,
@@ -639,8 +639,8 @@ void main() {
       ]);
       forAll(
         combine3(
-          oneOf([null_(), integer(min: 0, max: 5)]),
-          oneOf([null_(), integer(min: 0, max: 5)]),
+          oneOf([null_, integer(min: 0, max: 5)]),
+          oneOf([null_, integer(min: 0, max: 5)]),
           unicodeStr,
         ),
         (t) {
@@ -702,19 +702,19 @@ void main() {
       forAll(
         combine5(
           oneOf([
-            null_(),
+            null_,
             constantFrom<num>([-3.5, -2, 0, 0.5, 3]),
           ]),
           oneOf([
-            null_(),
+            null_,
             constantFrom<num>([-2.5, 0, 1.5, 3, 5]),
           ]),
           oneOf([
-            null_(),
+            null_,
             constantFrom<num>([-3, -0.5, 0, 2]),
           ]),
           oneOf([
-            null_(),
+            null_,
             constantFrom<num>([0.1, 0.5, 1, 2, 3]),
           ]),
           integer(min: -5, max: 5),
@@ -754,10 +754,10 @@ void main() {
     property('NumberSchema rejects NaN when bounded', () {
       forAll(
         combine4(
-          oneOf([null_(), integer(min: -10, max: 10)]),
-          oneOf([null_(), integer(min: -10, max: 10)]),
-          oneOf([null_(), integer(min: -10, max: 10)]),
-          oneOf([null_(), integer(min: -10, max: 10)]),
+          oneOf([null_, integer(min: -10, max: 10)]),
+          oneOf([null_, integer(min: -10, max: 10)]),
+          oneOf([null_, integer(min: -10, max: 10)]),
+          oneOf([null_, integer(min: -10, max: 10)]),
         ),
         (t) {
           final (min, max, exMin, exMax) = t;

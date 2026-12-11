@@ -47,7 +47,7 @@ void forAll<T>(
 }
 
 /// Always generates `null`.
-Gen<Null> null_() => const Gen(_generateNull);
+const Gen<Null> null_ = Gen(_generateNull);
 
 Null _generateNull(Random _) => null;
 
