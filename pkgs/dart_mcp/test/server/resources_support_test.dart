@@ -74,7 +74,7 @@ void main() {
 
     await resourceListChangedQueue.next;
     final resources = await serverConnection.listResources(
-      ListResourcesRequest(),
+      request: ListResourcesRequest(),
     );
     expect(
       resources.resources,
