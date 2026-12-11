@@ -1759,7 +1759,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
       return false;
     }
-    if (data is! int && (!data.isFinite || data.truncateToDouble() != data)) {
+    if (!data.isFinite || (data is! int && data.truncateToDouble() != data)) {
       accumulatedFailures.add(
         ValidationError(
           ValidationErrorType.typeMismatch,
