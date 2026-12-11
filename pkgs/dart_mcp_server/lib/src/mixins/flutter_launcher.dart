@@ -155,7 +155,7 @@ base mixin FlutterLauncherSupport
     final validation = validateRootConfig(
       request.arguments,
       fileSystem: fileSystem,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       rootsFallbackEnabled: rootsFallbackEnabled,
     );
     if (validation.errorResult != null) return validation.errorResult!;

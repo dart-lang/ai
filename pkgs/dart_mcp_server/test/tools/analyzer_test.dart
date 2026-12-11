@@ -654,6 +654,98 @@ void printIt({required int x}) {
       );
     });
 
+    test('auto-discovers root for analyze_files from roots argument', () async {
+      final example = d.dir('auto_analyze', [
+        d.file('pubspec.yaml', 'name: auto_analyze\n'),
+        d.dir('lib', [
+          d.file('main.dart', "void main() { int x = 'a'; print(x); }"),
+        ]),
+      ]);
+      await example.create();
+      final libRoot = testHarness.rootForPath(p.join(example.io.path, 'lib'));
+
+      final result = await testHarness.callToolWithRetry(
+        CallToolRequest(
+          name: DartAnalyzerSupport.analyzeFilesTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: libRoot.uri},
+            ],
+          },
+        ),
+      );
+      expect(
+        result.content.map((c) => (c as TextContent).text).join('\n'),
+        contains("A value of type 'String' can't be assigned"),
+      );
+    });
+
+    test(
+      'lsp refuses uris outside registered roots without auto-discovering',
+      () async {
+        final pkgA = d.dir('lsp_root_a', [
+          d.file('pubspec.yaml', 'name: lsp_root_a\n'),
+          d.dir('lib', [d.file('main.dart', 'void a() {}\n')]),
+        ]);
+        final pkgB = d.dir('lsp_root_b', [
+          d.file('pubspec.yaml', 'name: lsp_root_b\n'),
+          d.dir('lib', [
+            d.file('main.dart', '/// Greets.\nvoid greet(String name) {}\n'),
+          ]),
+        ]);
+        await pkgA.create();
+        await pkgB.create();
+        final fileBUri = Uri.file(
+          p.join(pkgB.io.path, 'lib', 'main.dart'),
+        ).toString();
+        final server = testHarness.serverConnectionPair.server!;
+
+        // No roots set: does not auto-discover from uri.
+        final noRootsResult = await testHarness.callTool(
+          CallToolRequest(
+            name: DartAnalyzerSupport.lspTool.name,
+            arguments: {
+              ParameterNames.command: LspCommands.hover,
+              ParameterNames.uri: fileBUri,
+              ParameterNames.line: 1,
+              ParameterNames.column: 6,
+            },
+          ),
+          expectError: true,
+        );
+        expect(
+          (noRootsResult.content.single as TextContent).text,
+          contains('No roots set'),
+        );
+        expect(await server.roots, isEmpty);
+
+        // Register pkgA; uri in pkgB is still refused without auto-adding pkgB.
+        final rootA = testHarness.rootForPath(pkgA.io.path);
+        testHarness.mcpClient.addRoot(rootA);
+        await pumpEventQueue();
+
+        for (final command in [LspCommands.hover, LspCommands.signatureHelp]) {
+          final outsideResult = await testHarness.callTool(
+            CallToolRequest(
+              name: DartAnalyzerSupport.lspTool.name,
+              arguments: {
+                ParameterNames.command: command,
+                ParameterNames.uri: fileBUri,
+                ParameterNames.line: 1,
+                ParameterNames.column: 6,
+              },
+            ),
+            expectError: true,
+          );
+          expect(
+            (outsideResult.content.single as TextContent).text,
+            contains('not under any registered project root'),
+          );
+        }
+        expect((await server.roots).map((r) => r.uri), [rootA.uri]);
+      },
+    );
+
     test('cannot get hover information without roots set', () async {
       final result = await testHarness.callTool(
         CallToolRequest(

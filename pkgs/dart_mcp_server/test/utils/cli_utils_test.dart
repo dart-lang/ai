@@ -7,6 +7,7 @@ import 'package:dart_mcp_server/src/utils/analytics.dart';
 import 'package:dart_mcp_server/src/utils/cli_utils.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:dart_mcp_server/src/utils/sdk.dart';
+import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:process/process.dart';
 import 'package:test/fake.dart';
@@ -487,7 +488,11 @@ void main() {
       );
       expect(
         (result.errorResult!.content.single as TextContent).text,
-        allOf(contains('- file:///project/'), contains('`roots` tool')),
+        allOf(
+          contains('- file:///project/'),
+          contains('No `pubspec.yaml` or `.git` was found'),
+          contains('`roots` tool'),
+        ),
       );
     });
 
@@ -600,6 +605,171 @@ void main() {
       expect(result.failureReason, CallToolFailureReason.invalidRootScheme);
     });
   });
+
+  group('discoverRootForUri', () {
+    Future<String?> discover(
+      String uri, {
+      List<String> files = const [],
+      List<String> dirs = const [],
+      bool allowMissing = false,
+      String? homeDirectory,
+      MemoryFileSystem? fs,
+    }) async {
+      final targetFs = fs ?? fileSystem;
+      for (final file in files) {
+        targetFs.file(file).createSync(recursive: true);
+      }
+      for (final dir in dirs) {
+        targetFs.directory(dir).createSync(recursive: true);
+      }
+      return (await discoverRootForUri(
+        uri,
+        targetFs,
+        allowMissing: allowMissing,
+        homeDirectory: homeDirectory,
+      ))?.uri;
+    }
+
+    test('finds pubspec.yaml in the directory itself', () async {
+      expect(
+        await discover('file:///repo/pkg', files: ['/repo/pkg/pubspec.yaml']),
+        'file:///repo/pkg/',
+      );
+    });
+
+    test('walks up from a subdirectory to the nearest pubspec.yaml', () async {
+      expect(
+        await discover(
+          'file:///repo/pkgs/a/lib/src',
+          files: ['/repo/pubspec.yaml', '/repo/pkgs/a/pubspec.yaml'],
+          dirs: ['/repo/pkgs/a/lib/src'],
+        ),
+        'file:///repo/pkgs/a/',
+      );
+    });
+
+    test('walks up from a file URI to the nearest pubspec.yaml', () async {
+      expect(
+        await discover(
+          'file:///repo/pkg/lib/main.dart',
+          files: ['/repo/pkg/pubspec.yaml', '/repo/pkg/lib/main.dart'],
+        ),
+        'file:///repo/pkg/',
+      );
+    });
+
+    test('falls back to .git directory or file (worktree)', () async {
+      expect(
+        await discover(
+          'file:///repo/sub/dir',
+          dirs: ['/repo/.git', '/repo/sub/dir'],
+        ),
+        'file:///repo/',
+      );
+      expect(
+        await discover(
+          'file:///worktree/sub',
+          files: ['/worktree/.git'],
+          dirs: ['/worktree/sub'],
+        ),
+        'file:///worktree/',
+      );
+    });
+
+    test(
+      'stops at .git instead of climbing to an outer pubspec.yaml',
+      () async {
+        expect(
+          await discover(
+            'file:///outer/inner/sub',
+            files: ['/outer/pubspec.yaml'],
+            dirs: ['/outer/inner/.git', '/outer/inner/sub'],
+          ),
+          'file:///outer/inner/',
+        );
+      },
+    );
+
+    test('returns null when no marker exists or URI is non-file', () async {
+      expect(await discover('file:///plain/dir', dirs: ['/plain/dir']), isNull);
+      expect(await discover('http://example.com/repo'), isNull);
+      expect(await discover('/repo/pkg'), isNull);
+    });
+
+    test('handles missing paths according to allowMissing', () async {
+      expect(
+        await discover(
+          'file:///repo/nonexistent',
+          files: ['/repo/pubspec.yaml'],
+        ),
+        isNull,
+      );
+      expect(
+        await discover(
+          'file:///repo/nonexistent/sub',
+          files: ['/repo/pubspec.yaml'],
+          allowMissing: true,
+        ),
+        'file:///repo/',
+      );
+    });
+
+    test('preserves path casing on Windows', () async {
+      final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
+      expect(
+        await discover(
+          'file:///C:/Users/Dev/MyPkg/lib/src',
+          files: [r'C:\Users\Dev\MyPkg\pubspec.yaml'],
+          dirs: [r'C:\Users\Dev\MyPkg\lib\src'],
+          homeDirectory: r'C:\Users\Dev',
+          fs: windowsFs,
+        ),
+        'file:///C:/Users/Dev/MyPkg/',
+      );
+    });
+
+    test('does not register home directory or filesystem root', () async {
+      const dirs = [
+        '/.git',
+        '/home/user/.git',
+        '/home/user/notes',
+        '/tmp/scratch',
+      ];
+      for (final uri in [
+        'file:///home/user/notes',
+        'file:///home/user',
+        'file:///tmp/scratch',
+      ]) {
+        expect(
+          await discover(uri, dirs: dirs, homeDirectory: '/home/user'),
+          isNull,
+        );
+      }
+    });
+
+    test('continues walking up on FileSystemException', () async {
+      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
+      fileSystem.directory('/repo/sub').createSync(recursive: true);
+      final fs = _ThrowingTypeFileSystem(fileSystem, '/repo/sub/.git');
+
+      final root = await discoverRootForUri('file:///repo/sub', fs);
+      expect(root?.uri, 'file:///repo/');
+    });
+  });
 }
 
 class FakeProcessManager extends Fake implements ProcessManager {}
+
+class _ThrowingTypeFileSystem extends ForwardingFileSystem {
+  final String failPath;
+
+  _ThrowingTypeFileSystem(super.delegate, this.failPath);
+
+  @override
+  Future<FileSystemEntityType> type(String path, {bool followLinks = true}) {
+    if (path == failPath) {
+      return Future.error(FileSystemException('Permission denied', failPath));
+    }
+    return super.type(path, followLinks: followLinks);
+  }
+}

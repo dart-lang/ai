@@ -69,7 +69,7 @@ This package is a concrete implementation of an MCP server that exposes a rich s
   - **`prompts.dart`**: Implements support for prompts.
   - **`pub_dev_search.dart`**: Implements the `pub_dev_search` tool for searching for packages on pub.dev.
   - **`pub.dart`**: Provides tools for interacting with the Dart package manager (`pub`), such as adding and removing dependencies.
-  - **`roots_fallback_support.dart`**: Provides a fallback for clients that don't fully support the `roots` capability.
+  - **`roots_fallback_support.dart`**: Manages the `roots` tool and automatic project root discovery from tool arguments.
 
 ### `manual_evals` package
 

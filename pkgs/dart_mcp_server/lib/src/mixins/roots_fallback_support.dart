@@ -26,7 +26,7 @@ import '../utils/names.dart';
 /// on the tool calls.
 base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     implements FileSystemSupport {
-  /// Whether the `roots` tool is enabled.
+  /// Whether the `roots` tool and automatic root discovery are enabled.
   bool get rootsFallbackEnabled => true;
 
   /// Set of custom roots
@@ -126,6 +126,61 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     }
 
     return ListRootsResult(roots: allRoots);
+  }
+
+  /// Auto-discovers and registers project roots for any `root` or `roots`
+  /// arguments in [request] not already covered by [roots].
+  Future<List<Root>> ensureRootsForRequest(
+    CallToolRequest request, {
+    bool allowMissing = false,
+  }) async {
+    final args = request.arguments;
+    if (args == null) return await roots;
+
+    final uris = <String>[
+      if (args[ParameterNames.root] case final String rootUri) rootUri,
+      if (args[ParameterNames.roots] case final List<Object?> rootConfigs)
+        for (final config in rootConfigs)
+          if (config case {ParameterNames.root: final String rootUri}) rootUri,
+    ];
+    return ensureRootsForUris(uris, allowMissing: allowMissing);
+  }
+
+  /// Auto-discovers and registers project roots for any `file:` URI in [uris]
+  /// not already under [roots], when [rootsFallbackEnabled] is `true`.
+  Future<List<Root>> ensureRootsForUris(
+    Iterable<String> uris, {
+    bool allowMissing = false,
+  }) async {
+    final knownRoots = await roots;
+    if (!rootsFallbackEnabled || uris.isEmpty) return knownRoots;
+
+    final newRoots = <Root>[];
+    bool isCovered(String uri) =>
+        knownRoots.any((r) => isUnderRoot(r, uri, fileSystem)) ||
+        newRoots.any((r) => isUnderRoot(r, uri, fileSystem));
+
+    for (final uriString in uris) {
+      if (Uri.tryParse(uriString) == null || isCovered(uriString)) continue;
+      final discovered = await discoverRootForUri(
+        uriString,
+        fileSystem,
+        allowMissing: allowMissing,
+      );
+      if (discovered != null && !isCovered(discovered.uri)) {
+        newRoots.add(discovered);
+      }
+    }
+
+    if (newRoots.isEmpty) return knownRoots;
+
+    _customRoots.addAll(newRoots);
+    await _notifyAndUpdateRoots();
+    log(
+      LoggingLevel.info,
+      'Auto-added project root(s): ${newRoots.map((r) => r.uri).join(', ')}',
+    );
+    return await roots;
   }
 
   /// Handles requests to the roots tool, delegating to the subcommand.
@@ -234,7 +289,11 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
   static final rootsTool = Tool(
     name: ToolNames.roots.name,
-    description: 'Manage project roots.',
+    description:
+        'Manage project roots. Tools taking `root` or `roots` auto-discover '
+        'roots from the nearest `pubspec.yaml` or `.git`; only call this for '
+        'tools without a root argument (e.g. `lsp`) or directories without '
+        '`pubspec.yaml` or `.git`.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(

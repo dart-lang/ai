@@ -63,7 +63,7 @@ base mixin DashCliSupport
       arguments: ['fix', '--apply'],
       commandDescription: 'dart fix',
       processManager: processManager,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       fileSystem: fileSystem,
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
@@ -79,7 +79,7 @@ base mixin DashCliSupport
       commandDescription: 'dart format',
       processManager: processManager,
       defaultPaths: ['.'],
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       fileSystem: fileSystem,
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
@@ -92,7 +92,7 @@ base mixin DashCliSupport
         request.arguments?[ParameterNames.arguments] as Map<String, Object?>?;
     final hasReporterArg =
         testRunnerArguments?.containsKey('reporter') ?? false;
-    final knownRoots = await roots;
+    final knownRoots = await ensureRootsForRequest(request);
 
     // `file-reporter` (`<reporter>:<path>`) and `coverage` (`<dir>`) cause the
     // test runner to write to a caller-supplied path. Apply the same
@@ -249,7 +249,7 @@ base mixin DashCliSupport
       commandDescription: '$projectType create',
       fileSystem: fileSystem,
       processManager: processManager,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request, allowMissing: true),
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
     );

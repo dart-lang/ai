@@ -40,7 +40,7 @@ base mixin PackageUriSupport
     final validated = validateRootConfig(
       args,
       fileSystem: fileSystem,
-      knownRoots: await roots,
+      knownRoots: await ensureRootsForRequest(request),
       rootsFallbackEnabled: rootsFallbackEnabled,
     );
     if (validated.errorResult case final error?) {

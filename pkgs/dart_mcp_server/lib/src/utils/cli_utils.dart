@@ -8,6 +8,7 @@ import 'dart:io' as io;
 import 'package:collection/collection.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:file/file.dart';
+import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 import 'package:yaml/yaml.dart';
 
@@ -392,6 +393,97 @@ String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
   }
 }
 
+/// Parses a `file:` [uriString] into a normalized absolute path, or `null`.
+String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
+  final uri = Uri.tryParse(uriString);
+  if (uri == null) return null;
+  final rawPath = tryFromFileUri(uri, fileSystem);
+  if (rawPath == null) return null;
+  return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
+}
+
+/// Walks up from [uriString] to find the nearest ancestor containing
+/// `pubspec.yaml` or `.git`, stopping before the user's home directory and
+/// filesystem root.
+///
+/// When [allowMissing] is `true`, walks up past missing path segments first.
+/// Returns `null` if no marker is found or [uriString] is invalid.
+Future<Root?> discoverRootForUri(
+  String uriString,
+  FileSystem fileSystem, {
+  bool allowMissing = false,
+  @visibleForTesting String? homeDirectory,
+}) async {
+  final normalizedPath = tryNormalizedFilePath(uriString, fileSystem);
+  if (normalizedPath == null) return null;
+
+  final FileSystemEntityType entityType;
+  try {
+    entityType = await fileSystem.type(normalizedPath);
+  } on FileSystemException {
+    return null;
+  }
+
+  Directory current;
+  if (entityType == FileSystemEntityType.directory) {
+    current = fileSystem.directory(normalizedPath).absolute;
+  } else if (entityType == FileSystemEntityType.file) {
+    current = fileSystem.file(normalizedPath).parent.absolute;
+  } else if (allowMissing && entityType == FileSystemEntityType.notFound) {
+    current = fileSystem.directory(normalizedPath).absolute;
+    try {
+      while (!await current.exists() && current.parent.path != current.path) {
+        current = current.parent;
+      }
+      if (!await current.exists()) return null;
+    } on FileSystemException {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  final effectiveHome = homeDirectory ?? _defaultHomeDirectory();
+  final canonicalHome =
+      effectiveHome != null &&
+          effectiveHome.isNotEmpty &&
+          fileSystem.path.isAbsolute(effectiveHome) &&
+          !fileSystem.path.isRootRelative(effectiveHome)
+      ? fileSystem.path.canonicalize(effectiveHome)
+      : null;
+
+  while (true) {
+    final parent = current.parent;
+    if (parent.path == current.path) break;
+    if (canonicalHome != null &&
+        fileSystem.path.canonicalize(current.path) == canonicalHome) {
+      break;
+    }
+    try {
+      if (await current.childFile('pubspec.yaml').exists() ||
+          await fileSystem.type(fileSystem.path.join(current.path, '.git')) !=
+              FileSystemEntityType.notFound) {
+        return Root(uri: current.uri.toString());
+      }
+    } on FileSystemException {
+      // Ignore and continue walking up.
+    }
+    current = parent;
+  }
+  return null;
+}
+
+String? _defaultHomeDirectory() {
+  final env = io.Platform.environment;
+  final home = io.Platform.isWindows
+      ? env['USERPROFILE'] ??
+            (env['HOMEDRIVE'] != null && env['HOMEPATH'] != null
+                ? '${env['HOMEDRIVE']}${env['HOMEPATH']}'
+                : null)
+      : env['HOME'];
+  return (home == null || home.isEmpty) ? null : home;
+}
+
 /// Creates an error [CallToolResult] with [text] and [reason].
 CallToolResult rootErrorResult(String text, CallToolFailureReason reason) =>
     CallToolResult(isError: true, content: [TextContent(text: text)])
@@ -443,14 +535,18 @@ CallToolResult invalidRootPathResponse(
   if (knownRoots.isEmpty) {
     return rootErrorResult(
       rootsFallbackEnabled
-          ? 'No roots set. ${_addRootHint(rootUriString)}'
+          ? 'No roots set, and no `pubspec.yaml` or `.git` was found above '
+                '`$rootUriString`. ${_addRootHint(rootUriString)}'
           : 'No roots set. The client has not registered any project roots.',
       CallToolFailureReason.noRootsSet,
     );
   }
 
   final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
-  final hint = rootsFallbackEnabled ? '\n\n${_addRootHint(rootUriString)}' : '';
+  final hint = rootsFallbackEnabled
+      ? '\n\nNo `pubspec.yaml` or `.git` was found above this path. '
+            '${_addRootHint(rootUriString)}'
+      : '';
   return rootErrorResult(
     'Invalid root $rootUriString, must be under one of the registered project '
     'roots:\n\n$registered$hint',
@@ -480,9 +576,9 @@ ListSchema rootsSchema({bool supportsPaths = false}) => Schema.list(
 final rootSchema = Schema.string(
   title: 'The file URI of the project root to run this tool in.',
   description:
-      'This must be equal to or a subdirectory of one of the roots '
-      'allowed by the client. Must be a URI with a `file:` '
-      'scheme (e.g. file:///absolute/path/to/root).',
+      'Must be a `file:` URI (e.g. file:///absolute/path/to/root). When the '
+      '`${ToolNames.roots.name}` tool is enabled, the nearest `pubspec.yaml` '
+      'or `.git` ancestor is registered automatically.',
 );
 
 /// Very thin extension type for a pubspec just containing what we need.

@@ -3,15 +3,22 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:async/async.dart';
 import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp_server/src/features_configuration.dart';
+import 'package:dart_mcp_server/src/mixins/dash_cli.dart';
+import 'package:dart_mcp_server/src/mixins/flutter_launcher.dart';
+import 'package:dart_mcp_server/src/mixins/grep_packages.dart';
+import 'package:dart_mcp_server/src/mixins/package_uri_reader.dart';
+import 'package:dart_mcp_server/src/mixins/pub.dart';
 import 'package:dart_mcp_server/src/mixins/roots_fallback_support.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:file/memory.dart';
 import 'package:test/test.dart';
+import 'package:test_descriptor/test_descriptor.dart' as d;
 
 import '../test_harness.dart';
 
@@ -223,6 +230,303 @@ void main() {
       next = notifications.next;
       await removeRoots([rootA.uri]);
       await next;
+    });
+  });
+
+  group('automatic root discovery', () {
+    late MemoryFileSystem fileSystem;
+    late TestProcessManager processManager;
+
+    Future<List<String>> rootUris([TestHarness? target]) async =>
+        (await (target ?? harness).serverConnectionPair.server!.roots)
+            .map((r) => r.uri)
+            .toList();
+
+    setUp(() async {
+      fileSystem = MemoryFileSystem();
+      processManager = TestProcessManager();
+      fileSystem.file('/repo/pkg/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('name: pkg\n');
+      fileSystem.file('/repo/pkg/lib/pkg.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('const greeting = "hi";\n');
+      fileSystem.directory('/repo/pkg/lib/sub').createSync(recursive: true);
+
+      harness = await TestHarness.start(
+        inProcess: true,
+        fileSystem: fileSystem,
+        processManager: processManager,
+        startFakeEditorExtension: false,
+        featuresConfig: FeaturesConfiguration(
+          enabledNames: {
+            FeatureCategory.cli.name,
+            FeatureCategory.flutter.name,
+          },
+        ),
+      );
+    });
+
+    test('pub auto-discovers nearest pubspec.yaml root', () async {
+      expect(await rootUris(), isEmpty);
+
+      final result = await harness.callTool(
+        CallToolRequest(
+          name: PubSupport.pubTool.name,
+          arguments: {
+            ParameterNames.command: SupportedPubCommand.get.name,
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg'},
+            ],
+          },
+        ),
+      );
+      expect(result.isError, isNot(true));
+      expect(await rootUris(), ['file:///repo/pkg/']);
+    });
+
+    test('dart_fix and dart_format auto-discover root from subdir', () async {
+      expect(await rootUris(), isEmpty);
+
+      final formatResult = await harness.callTool(
+        CallToolRequest(
+          name: DashCliSupport.dartFormatTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg/lib/sub'},
+            ],
+          },
+        ),
+      );
+      expect(formatResult.isError, isNot(true));
+      expect(await rootUris(), ['file:///repo/pkg/']);
+
+      final fixResult = await harness.callTool(
+        CallToolRequest(
+          name: DashCliSupport.dartFixTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg'},
+            ],
+          },
+        ),
+      );
+      expect(fixResult.isError, isNot(true));
+    });
+
+    test('run_tests auto-discovers root and validates coverage path', () async {
+      expect(await rootUris(), isEmpty);
+
+      final escapedResult = await harness.callTool(
+        CallToolRequest(
+          name: DashCliSupport.runTestsTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg'},
+            ],
+            ParameterNames.arguments: {'coverage': '../outside'},
+          },
+        ),
+        expectError: true,
+      );
+      expect(
+        (escapedResult.content.single as TextContent).text,
+        contains('not allowed to escape'),
+      );
+      expect(await rootUris(), ['file:///repo/pkg/']);
+
+      final okResult = await harness.callTool(
+        CallToolRequest(
+          name: DashCliSupport.runTestsTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg'},
+            ],
+            ParameterNames.arguments: {'coverage': 'coverage'},
+          },
+        ),
+      );
+      expect(okResult.isError, isNot(true));
+    });
+
+    test('create_project auto-discovers .git root', () async {
+      fileSystem.directory('/git_repo/.git').createSync(recursive: true);
+      fileSystem.directory('/git_repo/apps').createSync(recursive: true);
+
+      final result = await harness.callTool(
+        CallToolRequest(
+          name: DashCliSupport.createProjectTool.name,
+          arguments: {
+            ParameterNames.root: 'file:///git_repo/apps',
+            ParameterNames.directory: 'my_app',
+            ParameterNames.projectType: 'dart',
+          },
+        ),
+      );
+      expect(result.isError, isNot(true));
+      expect(await rootUris(), ['file:///git_repo/']);
+    });
+
+    test(
+      'create_project auto-discovers .git root for a missing target dir',
+      () async {
+        fileSystem.directory('/git_repo/.git').createSync(recursive: true);
+
+        final result = await harness.callTool(
+          CallToolRequest(
+            name: DashCliSupport.createProjectTool.name,
+            arguments: {
+              ParameterNames.root: 'file:///git_repo/new_app',
+              ParameterNames.directory: '.',
+              ParameterNames.projectType: 'dart',
+            },
+          ),
+        );
+        expect(result.isError, isNot(true));
+        expect(await rootUris(), ['file:///git_repo/']);
+      },
+    );
+
+    test('read_package_uris auto-discovers root from subdir', () async {
+      final pkgDir = d.dir('read_pkg', [
+        d.file('pubspec.yaml', 'name: read_pkg\n'),
+        d.dir('lib', [d.file('pkg.dart', 'const greeting = "hi";\n')]),
+        d.dir('.dart_tool', [
+          d.file(
+            'package_config.json',
+            jsonEncode({
+              'configVersion': 2,
+              'packages': [
+                {'name': 'read_pkg', 'rootUri': '../', 'packageUri': 'lib/'},
+              ],
+            }),
+          ),
+        ]),
+      ]);
+      await pkgDir.create();
+      final localHarness = await TestHarness.start(
+        inProcess: true,
+        startFakeEditorExtension: false,
+      );
+      final pkgUri = localHarness.rootForPath(pkgDir.io.path).uri;
+      final libUri = localHarness
+          .rootForPath(pkgDir.io.uri.resolve('lib').toFilePath())
+          .uri;
+
+      final result = await localHarness.callTool(
+        CallToolRequest(
+          name: PackageUriSupport.readPackageUris.name,
+          arguments: {
+            ParameterNames.root: libUri,
+            ParameterNames.uris: ['package:read_pkg/pkg.dart'],
+          },
+        ),
+      );
+      expect(
+        result.content.map((c) => (c as TextContent).text).join('\n'),
+        contains('const greeting = "hi";'),
+      );
+      expect(await rootUris(localHarness), [pkgUri]);
+    });
+
+    test('rip_grep_packages auto-discovers root', () async {
+      // Auto-discovery runs before ripgrep or package_config checks.
+      final result = await harness.mcpServerConnection.callTool(
+        CallToolRequest(
+          name: GrepSupport.ripGrepPackagesTool.name,
+          arguments: {
+            ParameterNames.root: 'file:///repo/pkg',
+            ParameterNames.packageNames: ['pkg'],
+            ParameterNames.arguments: ['-e', 'greeting'],
+          },
+        ),
+      );
+      expect(
+        (result.content.single as TextContent).text,
+        anyOf(
+          contains('No package config found'),
+          contains('ripgrep not found in PATH'),
+        ),
+      );
+      expect(await rootUris(), ['file:///repo/pkg/']);
+    });
+
+    test('launch_app auto-discovers root', () async {
+      // Disallowed args short-circuit right after root auto-discovery.
+      final result = await harness.callTool(
+        CallToolRequest(
+          name: FlutterLauncherSupport.launchAppTool.name,
+          arguments: {
+            ParameterNames.root: 'file:///repo/pkg',
+            'device': 'test-device',
+            'args': ['--local-engine'],
+          },
+        ),
+        expectError: true,
+      );
+      expect(
+        (result.content.single as TextContent).text,
+        contains('disallowed flutter run options'),
+      );
+      expect(await rootUris(), ['file:///repo/pkg/']);
+    });
+
+    test(
+      'returns actionable error when no pubspec.yaml or .git exists',
+      () async {
+        fileSystem.directory('/plain/dir').createSync(recursive: true);
+
+        final result = await harness.callTool(
+          CallToolRequest(
+            name: PubSupport.pubTool.name,
+            arguments: {
+              ParameterNames.command: SupportedPubCommand.get.name,
+              ParameterNames.roots: [
+                {ParameterNames.root: 'file:///plain/dir'},
+              ],
+            },
+          ),
+          expectError: true,
+        );
+        expect(
+          (result.content.single as TextContent).text,
+          allOf(
+            contains('No roots set'),
+            contains('no `pubspec.yaml` or `.git` was found'),
+            contains('`roots` tool'),
+          ),
+        );
+      },
+    );
+
+    test('does not auto-discover roots when roots tool is disabled', () async {
+      final restrictedHarness = await TestHarness.start(
+        inProcess: true,
+        fileSystem: fileSystem,
+        processManager: processManager,
+        startFakeEditorExtension: false,
+        featuresConfig: FeaturesConfiguration(
+          disabledNames: {ToolNames.roots.name},
+        ),
+      );
+
+      final result = await restrictedHarness.callTool(
+        CallToolRequest(
+          name: PubSupport.pubTool.name,
+          arguments: {
+            ParameterNames.command: SupportedPubCommand.get.name,
+            ParameterNames.roots: [
+              {ParameterNames.root: 'file:///repo/pkg'},
+            ],
+          },
+        ),
+        expectError: true,
+      );
+      expect(await rootUris(restrictedHarness), isEmpty);
+      expect(
+        (result.content.single as TextContent).text,
+        allOf(contains('No roots set'), isNot(contains('`roots` tool'))),
+      );
     });
   });
 }
