@@ -6,11 +6,12 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:dart_mcp/server.dart';
-import 'package:kiri_check/kiri_check.dart';
 import 'package:test/test.dart';
 
+import '../property_test_utils.dart';
+
 /// Generates bounded-depth JSON values.
-Arbitrary<Object?> _anyJson({int maxDepth = 2}) {
+Gen<Object?> _anyJson({int maxDepth = 2}) {
   final smallKey = constantFrom(['a', 'b', 'c', 'x-1', '']);
   final primitives = oneOf([
     null_(),
@@ -24,18 +25,17 @@ Arbitrary<Object?> _anyJson({int maxDepth = 2}) {
   return recursive<Object?>(
     () => primitives,
     (child) =>
-        () =>
-            frequency([
-              (4, primitives),
-              (3, list(child(), minLength: 0, maxLength: 3)),
-              (3, map(smallKey, child(), minLength: 0, maxLength: 3)),
-            ]).cast<Object?>(),
+        () => frequency([
+          (4, primitives),
+          (3, list(child(), minLength: 0, maxLength: 3)),
+          (3, map(smallKey, child(), minLength: 0, maxLength: 3)),
+        ]),
     maxDepth: maxDepth,
   );
 }
 
 /// Generates edge-case Dart values, including non-finite and large doubles.
-Arbitrary<Object?> _hostileData() {
+Gen<Object?> _hostileData() {
   final scalars = oneOf([
     null_(),
     boolean(),
@@ -64,18 +64,12 @@ Arbitrary<Object?> _hostileData() {
   ]);
 }
 
-Arbitrary<Schema> _leafSchema() {
+Gen<Schema> _leafSchema() {
   final strSchema = combine3(
     oneOf([null_(), integer(min: 0, max: 4)]),
     oneOf([null_(), integer(min: 0, max: 6)]),
     oneOf([null_(), constant(r'^[a-z]*$'), constant(r'^x-')]),
-  ).map(
-    (t) => Schema.string(
-      minLength: t.$1 as int?,
-      maxLength: t.$2 as int?,
-      pattern: t.$3 as String?,
-    ),
-  );
+  ).map((t) => Schema.string(minLength: t.$1, maxLength: t.$2, pattern: t.$3));
 
   final numSchema = combine4(
     oneOf([null_(), integer(min: -5, max: 5)]),
@@ -87,10 +81,10 @@ Arbitrary<Schema> _leafSchema() {
     ]),
   ).map(
     (t) => Schema.num(
-      minimum: t.$1 as num?,
-      maximum: t.$2 as num?,
-      exclusiveMinimum: t.$3 as num?,
-      multipleOf: t.$4 as num?,
+      minimum: t.$1,
+      maximum: t.$2,
+      exclusiveMinimum: t.$3,
+      multipleOf: t.$4,
     ),
   );
 
@@ -104,10 +98,10 @@ Arbitrary<Schema> _leafSchema() {
     ]),
   ).map(
     (t) => Schema.int(
-      minimum: t.$1 as num?,
-      maximum: t.$2 as num?,
-      exclusiveMinimum: t.$3 as num?,
-      multipleOf: t.$4 as num?,
+      minimum: t.$1,
+      maximum: t.$2,
+      exclusiveMinimum: t.$3,
+      multipleOf: t.$4,
     ),
   );
 
@@ -127,13 +121,10 @@ Arbitrary<Schema> _leafSchema() {
     numSchema,
     intSchema,
     constSchema,
-  ]).cast<Schema>();
+  ]);
 }
 
-Arbitrary<Schema> _compositeSchema({
-  int maxDepth = 2,
-  bool includeNot = false,
-}) {
+Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
   return recursive<Schema>(
     _leafSchema,
@@ -150,9 +141,9 @@ Arbitrary<Schema> _compositeSchema({
           properties: t.$1,
           required: t.$2.isEmpty ? null : t.$2,
           additionalProperties: t.$3,
-          unevaluatedProperties: t.$4 as bool?,
-          minProperties: t.$5 as int?,
-          maxProperties: t.$6 as int?,
+          unevaluatedProperties: t.$4,
+          minProperties: t.$5,
+          maxProperties: t.$6,
         ),
       );
 
@@ -164,11 +155,11 @@ Arbitrary<Schema> _compositeSchema({
         oneOf([null_(), boolean()]),
       ).map(
         (t) => ListSchema(
-          items: t.$1 as Schema?,
-          prefixItems: t.$2 as List<Schema>?,
-          unevaluatedItems: t.$3 as bool?,
-          minItems: t.$4 as int?,
-          uniqueItems: t.$5 as bool?,
+          items: t.$1,
+          prefixItems: t.$2,
+          unevaluatedItems: t.$3,
+          minItems: t.$4,
+          uniqueItems: t.$5,
         ),
       );
 
@@ -204,21 +195,20 @@ Arbitrary<Schema> _compositeSchema({
               maxLength: 2,
             ).map((subs) => Schema.combined(not: subs)),
           ),
-      ]).cast<Schema>();
+      ]);
     },
     maxDepth: maxDepth,
   );
 }
 
-Arbitrary<ObjectSchema> _simpleObjectSchema({
+Gen<ObjectSchema> _simpleObjectSchema({
   bool allowUnevaluatedProperties = false,
 }) {
   final propKey = constantFrom(['a', 'b', 'c']);
-  final propVal =
-      oneOf([
-        constant<Schema>(Schema.int()),
-        constant<Schema>(Schema.string()),
-      ]).cast<Schema>();
+  final propVal = oneOf([
+    constant<Schema>(Schema.int()),
+    constant<Schema>(Schema.string()),
+  ]);
   return combine4(
     map(propKey, propVal, minLength: 0, maxLength: 2),
     list(propKey, minLength: 0, maxLength: 2, unique: true),
@@ -229,17 +219,16 @@ Arbitrary<ObjectSchema> _simpleObjectSchema({
       properties: t.$1,
       required: t.$2.isEmpty ? null : t.$2,
       additionalProperties: t.$3,
-      unevaluatedProperties: t.$4 as bool?,
+      unevaluatedProperties: t.$4,
     ),
   );
 }
 
-Arbitrary<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
-  final itemVal =
-      oneOf([
-        constant<Schema>(Schema.int()),
-        constant<Schema>(Schema.string()),
-      ]).cast<Schema>();
+Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
+  final itemVal = oneOf([
+    constant<Schema>(Schema.int()),
+    constant<Schema>(Schema.string()),
+  ]);
   return combine4(
     oneOf([null_(), itemVal]),
     oneOf([null_(), list(itemVal, minLength: 1, maxLength: 2)]),
@@ -247,10 +236,10 @@ Arbitrary<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
     allowUnevaluatedItems ? oneOf([null_(), boolean()]) : constant(null),
   ).map(
     (t) => ListSchema(
-      items: t.$1 as Schema?,
-      prefixItems: t.$2 as List<Schema>?,
-      minItems: t.$3 as int?,
-      unevaluatedItems: t.$4 as bool?,
+      items: t.$1,
+      prefixItems: t.$2,
+      minItems: t.$3,
+      unevaluatedItems: t.$4,
     ),
   );
 }
@@ -295,8 +284,6 @@ Map<String, Object?> _cloneMap(Schema schema) =>
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
-  KiriCheck.verbosity = Verbosity.quiet;
-
   group('Schema.validate combinator laws', () {
     property('allOf matches A && B', () {
       forAll(
@@ -646,11 +633,10 @@ void main() {
     });
 
     property('StringSchema minLength/maxLength count Unicode code points', () {
-      final unicodeStr =
-          oneOf([
-            constantFrom(['', 'a', '😀', '😀😀', 'a😀b', 'e\u0301', '𑚭𑧖']),
-            string(minLength: 0, maxLength: 6),
-          ]).cast<String>();
+      final unicodeStr = oneOf([
+        constantFrom(['', 'a', '😀', '😀😀', 'a😀b', 'e\u0301', '𑚭𑧖']),
+        string(minLength: 0, maxLength: 6),
+      ]);
       forAll(
         combine3(
           oneOf([null_(), integer(min: 0, max: 5)]),
@@ -658,9 +644,7 @@ void main() {
           unicodeStr,
         ),
         (t) {
-          final (minLen, maxLen, value) = t;
-          final min = minLen as int?;
-          final max = maxLen as int?;
+          final (min, max, value) = t;
           final schema = Schema.string(minLength: min, maxLength: max);
           final runeCount = value.runes.length;
           final expected =
@@ -738,10 +722,10 @@ void main() {
         (t) {
           final (min, max, exMin, mult, value) = t;
           final intSchema = IntegerSchema(
-            minimum: min as num?,
-            maximum: max as num?,
-            exclusiveMinimum: exMin as num?,
-            multipleOf: mult as num?,
+            minimum: min,
+            maximum: max,
+            exclusiveMinimum: exMin,
+            multipleOf: mult,
           );
           final numSchema = NumberSchema(
             minimum: min,
@@ -781,10 +765,10 @@ void main() {
             return;
           }
           final schema = NumberSchema(
-            minimum: min as num?,
-            maximum: max as num?,
-            exclusiveMinimum: exMin as num?,
-            exclusiveMaximum: exMax as num?,
+            minimum: min,
+            maximum: max,
+            exclusiveMinimum: exMin,
+            exclusiveMaximum: exMax,
           );
           expect(
             _isValid(schema, double.nan),
