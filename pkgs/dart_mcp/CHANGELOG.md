@@ -1,5 +1,7 @@
 ## 0.6.0-wip
 
+- Accept titled single-select enum schemas in form elicitation requests and
+  validate single-select enum shapes.
 - **Breaking**: Widen `Tool.outputSchema` from `ObjectSchema?` to `Schema?` and
   `structuredContent` on `CallToolResult` and `ToolResultContent` from
   `Map<String, Object?>?` to `Object?`, so any JSON value is accepted as in
@@ -52,7 +54,6 @@
 
 - Count `StringSchema` `minLength` and `maxLength` in Unicode code points
   instead of UTF-16 code units, so an emoji counts as one character.
-- Accept titled single-select enum schemas in form elicitation requests.
 - Validate the `Origin` header against `allowedOrigins` on
   `handleStreamableHttpRequest`, answering 403 when a request carries one the
   list leaves out. Leaving the argument off keeps the header unread.

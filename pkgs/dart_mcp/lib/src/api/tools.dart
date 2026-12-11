@@ -1303,6 +1303,23 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
       type == JsonType.list &&
       (_value[Keys.items] as Map?)?[Keys.anyOf] != null;
 
+  /// Whether this schema is a valid single-select or multi-select enum.
+  bool get isWellFormed => isWellFormedSingleSelect || isWellFormedMultiSelect;
+
+  /// Whether this schema is a valid untitled or titled single-select enum.
+  ///
+  /// Unlike [isUntitledSingleSelect] and [isTitledSingleSelect], this validates
+  /// the option list structure so reading `values` will not throw.
+  bool get isWellFormedSingleSelect {
+    if (_value[Keys.type] != JsonType.string.typeName) return false;
+    final hasEnum = _value.containsKey(Keys.enum_);
+    final hasOneOf = _value.containsKey(Keys.oneOf);
+    if (hasEnum && hasOneOf) return false;
+    if (hasEnum) return _isStringList(_value[Keys.enum_]);
+    if (hasOneOf) return _isTitledOptionList(_value[Keys.oneOf]);
+    return false;
+  }
+
   /// Whether or not this schema is a multi-select enum matching what
   /// [UntitledMultiSelectEnumSchema.new] and [TitledMultiSelectEnumSchema.new]
   /// write.
@@ -1310,25 +1327,33 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
   /// [isUntitledMultiSelect] and [isTitledMultiSelect] stop at the key `items`
   /// carries, and still hold where reading `values` would throw.
   bool get isWellFormedMultiSelect {
+    if (_value[Keys.type] != JsonType.list.typeName) return false;
     final items = _value[Keys.items];
-    if (items is! Map) return false;
-    if (isUntitledMultiSelect) {
+    if (items is! Map<String, Object?>) return false;
+    final hasEnum = items.containsKey(Keys.enum_);
+    final hasAnyOf = items.containsKey(Keys.anyOf);
+    if (hasEnum && hasAnyOf) return false;
+    if (hasEnum) {
       if (items[Keys.type] != JsonType.string.typeName) return false;
-      final values = items[Keys.enum_];
-      return values is List && values.every((value) => value is String);
+      return _isStringList(items[Keys.enum_]);
     }
-    if (isTitledMultiSelect) {
-      final values = items[Keys.anyOf];
-      return values is List &&
-          values.every(
-            (value) =>
-                value is Map &&
-                value[Keys.const_] is String &&
-                value[Keys.title] is String,
-          );
+    if (hasAnyOf) {
+      return _isTitledOptionList(items[Keys.anyOf]);
     }
     return false;
   }
+
+  static bool _isStringList(Object? values) =>
+      values is List<Object?> && values.every((value) => value is String);
+
+  static bool _isTitledOptionList(Object? values) =>
+      values is List<Object?> &&
+      values.every(
+        (value) =>
+            value is Map<String, Object?> &&
+            value[Keys.const_] is String &&
+            value[Keys.title] is String,
+      );
 }
 
 /// Common properties for single-select enum schemas.

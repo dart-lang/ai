@@ -344,6 +344,41 @@ void main() {
           },
         });
       });
+
+      test('isWellFormed helpers', () {
+        final singleSelects = [
+          EnumSchema.untitledSingleSelect(values: ['a', 'b']),
+          EnumSchema.titledSingleSelect(
+            values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+          ),
+        ];
+        final multiSelects = [
+          EnumSchema.untitledMultiSelect(values: ['a', 'b']),
+          EnumSchema.titledMultiSelect(
+            values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+          ),
+        ];
+        for (final schema in singleSelects) {
+          expect(schema.isWellFormedSingleSelect, isTrue);
+          expect(schema.isWellFormedMultiSelect, isFalse);
+          expect(schema.isWellFormed, isTrue);
+        }
+        for (final schema in multiSelects) {
+          expect(schema.isWellFormedSingleSelect, isFalse);
+          expect(schema.isWellFormedMultiSelect, isTrue);
+          expect(schema.isWellFormed, isTrue);
+        }
+        final invalid = EnumSchema.fromMap({
+          'type': 'string',
+          'enum': ['a'],
+          'oneOf': [
+            {'const': 'a', 'title': 'A'},
+          ],
+        });
+        expect(invalid.isWellFormedSingleSelect, isFalse);
+        expect(invalid.isWellFormedMultiSelect, isFalse);
+        expect(invalid.isWellFormed, isFalse);
+      });
     });
 
     test('Schema', () {

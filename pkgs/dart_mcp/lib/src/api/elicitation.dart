@@ -108,47 +108,50 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
       return true; // No properties to validate.
     }
 
-    for (final propertySchema in properties.values) {
-      // Only titled single-select enums may use a property-level oneOf.
-      final oneOf = propertySchema._value[Keys.oneOf];
-      if (propertySchema.allOf != null ||
-          propertySchema.anyOf != null ||
-          (oneOf != null &&
-              (propertySchema._value[Keys.type] != JsonType.string.typeName ||
-                  oneOf is! List<Object?> ||
-                  !oneOf.every(
-                    (value) =>
-                        value is Map<String, Object?> &&
-                        value[Keys.const_] is String &&
-                        value[Keys.title] is String,
-                  ))) ||
-          propertySchema.not != null) {
-        return false;
-      }
+    return properties.values.every(_isValidPropertySchema);
+  }
 
-      switch (propertySchema.type) {
-        case JsonType.string:
-        case JsonType.num:
-        case JsonType.int:
-        case JsonType.bool:
-        case JsonType
-            .enumeration: // ignore: deprecated_member_use_from_same_package
-          break;
-        case JsonType.list:
-          // A multi-select enum is the one array the spec lists, and
-          // [EnumSchema] already knows both of its shapes.
-          final enumeration = EnumSchema.fromMap(propertySchema._value);
-          if (!enumeration.isWellFormedMultiSelect) return false;
-          break;
-        case JsonType.object:
-        case JsonType.nil:
-        case null:
-          // Disallowed, or no type specified.
-          return false;
-      }
+  static bool _isValidPropertySchema(Schema propertySchema) {
+    final value = propertySchema._value;
+    // Top-level `allOf`, `anyOf`, and `not` are disallowed (`oneOf` is only
+    // valid for titled single-select enums).
+    if (value.containsKey(Keys.allOf) ||
+        value.containsKey(Keys.anyOf) ||
+        value.containsKey(Keys.not)) {
+      return false;
     }
 
-    return true;
+    final enumeration = EnumSchema.fromMap(value);
+    if (value.containsKey(Keys.oneOf)) {
+      return enumeration.isWellFormedSingleSelect;
+    }
+
+    if (value[Keys.type] is! String) {
+      return false;
+    }
+
+    switch (propertySchema.type) {
+      case JsonType.string:
+        if (value.containsKey(Keys.enum_)) {
+          return enumeration.isWellFormedSingleSelect;
+        }
+        return true;
+      case JsonType.num:
+      case JsonType.int:
+      case JsonType.bool:
+      case JsonType
+          .enumeration: // ignore: deprecated_member_use_from_same_package
+        return true;
+      case JsonType.list:
+        // A multi-select enum is the one array the spec lists, and
+        // [EnumSchema] already knows both of its shapes.
+        return enumeration.isWellFormedMultiSelect;
+      case JsonType.object:
+      case JsonType.nil:
+      case null:
+        // Disallowed, or no type specified.
+        return false;
+    }
   }
 }
 

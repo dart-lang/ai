@@ -31,8 +31,7 @@ const _validMultiSelectSchemas = <Map<String, Object?>>[
   },
 ];
 
-// TitledSingleSelectEnumSchema at the pinned canonical schema revision.
-// https://github.com/modelcontextprotocol/modelcontextprotocol/blob/84d845729393f79b3fd3d392aa17cb86f5b6f95c/schema/2026-07-28/schema.json#L3571-L3617
+// Valid TitledSingleSelectEnumSchema from the 2026-07-28 MCP schema.
 const _titledSingleSelectSchema = <String, Object?>{
   'type': 'string',
   'title': 'Choice',
@@ -256,7 +255,7 @@ void main() {
       }
     });
 
-    test('titled enum preserves later validation', () {
+    test('validates sibling properties alongside titled enums', () {
       expect(
         ElicitRequest.validateRequestedSchema(
           ObjectSchema(
@@ -268,6 +267,55 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('single-select untitled and legacy titled enums', () {
+      for (final property in <Schema>[
+        EnumSchema.untitledSingleSelect(values: ['a', 'b']),
+        Schema.fromMap({
+          'type': 'string',
+          'enum': ['a', 'b'],
+          'enumNames': ['A', 'B'],
+        }),
+      ]) {
+        expect(
+          ElicitRequest.validateRequestedSchema(
+            ObjectSchema(properties: {'selection': property}),
+          ),
+          isTrue,
+        );
+      }
+    });
+
+    test('invalid untitled and mixed single-select enum shapes', () {
+      for (final property in <Map<String, Object?>>[
+        {'type': 'string', 'enum': 'a'},
+        {'type': 'string', 'enum': null},
+        {
+          'type': 'string',
+          'enum': {'a', 'b'},
+        },
+        {
+          'type': 'string',
+          'enum': [1, 2],
+        },
+        {
+          'type': 'string',
+          'enum': ['a'],
+          'oneOf': _titledSingleSelectSchema['oneOf'],
+        },
+        {'type': 'string', 'allOf': 'invalid'},
+        {'type': 'string', 'anyOf': 'invalid'},
+        {'type': 'string', 'not': 'invalid'},
+      ]) {
+        expect(
+          ElicitRequest.validateRequestedSchema(
+            ObjectSchema(properties: {'selection': Schema.fromMap(property)}),
+          ),
+          isFalse,
+          reason: 'property: $property',
+        );
+      }
     });
 
     test('a form takes both multi-select enum schemas', () {
@@ -358,6 +406,17 @@ void main() {
             'anyOf': {
               {'const': '#FF0000', 'title': 'Red'},
             },
+          },
+        }),
+        // Cannot mix enum and anyOf in items.
+        Schema.fromMap({
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': ['red'],
+            'anyOf': [
+              {'const': '#FF0000', 'title': 'Red'},
+            ],
           },
         }),
       ]) {
