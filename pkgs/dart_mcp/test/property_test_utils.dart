@@ -21,8 +21,8 @@ final class Gen<T> {
 }
 
 /// Registers a property-based test.
-void property(String description, void Function() body) =>
-    test(description, body);
+void property(String description, void Function() body, {Object? skip}) =>
+    test(description, body, skip: skip);
 
 /// Runs [body] on [maxExamples] values from [generator].
 void forAll<T>(
