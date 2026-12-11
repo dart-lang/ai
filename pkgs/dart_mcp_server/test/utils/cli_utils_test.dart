@@ -7,6 +7,7 @@ import 'package:dart_mcp_server/src/utils/analytics.dart';
 import 'package:dart_mcp_server/src/utils/cli_utils.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:dart_mcp_server/src/utils/sdk.dart';
+import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:process/process.dart';
 import 'package:test/fake.dart';
@@ -727,7 +728,30 @@ void main() {
         );
       }
     });
+
+    test('continues walking up on FileSystemException', () async {
+      fileSystem.file('/repo/pubspec.yaml').createSync(recursive: true);
+      fileSystem.directory('/repo/sub').createSync(recursive: true);
+      final fs = _ThrowingTypeFileSystem(fileSystem, '/repo/sub/.git');
+
+      final root = await discoverRootForUri('file:///repo/sub', fs);
+      expect(root?.uri, 'file:///repo/');
+    });
   });
 }
 
 class FakeProcessManager extends Fake implements ProcessManager {}
+
+class _ThrowingTypeFileSystem extends ForwardingFileSystem {
+  final String failPath;
+
+  _ThrowingTypeFileSystem(super.delegate, this.failPath);
+
+  @override
+  Future<FileSystemEntityType> type(String path, {bool followLinks = true}) {
+    if (path == failPath) {
+      return Future.error(FileSystemException('Permission denied', failPath));
+    }
+    return super.type(path, followLinks: followLinks);
+  }
+}
