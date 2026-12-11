@@ -310,32 +310,21 @@ base mixin DartAnalyzerSupport
   /// Waits for any pending analysis before returning.
   Future<CallToolResult> _analyzeFiles(CallToolRequest request) async {
     final allRoots = await ensureRootsForRequest(request);
-    final resolved = resolveRootConfigs(
+    final validated = validateRootConfigs(
       request,
       knownRoots: allRoots,
+      fileSystem: fileSystem,
       rootsFallbackEnabled: rootsFallbackEnabled,
     );
-    if (resolved.errorResult case final error?) return error;
-    final rootConfigs = resolved.rootConfigs!;
+    if (validated.errorResult case final error?) return error;
 
     final requestedUris = <Uri>{};
     final requestedUriRoots = <Uri, Uri>{};
-    for (final rootConfig in rootConfigs) {
-      final validated = validateRootConfig(
-        rootConfig,
-        knownRoots: allRoots,
-        fileSystem: fileSystem,
-        rootsFallbackEnabled: rootsFallbackEnabled,
-      );
+    for (final (:root, :paths) in validated.roots!) {
+      final rootUri = Uri.parse(root.uri);
 
-      if (validated.errorResult case final error?) {
-        return error;
-      }
-
-      final rootUri = Uri.parse(validated.root!.uri);
-
-      if (validated.paths != null && validated.paths!.isNotEmpty) {
-        for (final path in validated.paths!) {
+      if (paths != null && paths.isNotEmpty) {
+        for (final path in paths) {
           final uri = rootUri.resolve(path);
           requestedUris.add(uri);
           requestedUriRoots[uri] = rootUri;
@@ -491,9 +480,21 @@ base mixin DartAnalyzerSupport
   /// Dispatches the request to the appropriate handler based on the `command`
   /// argument.
   Future<CallToolResult> _lsp(CallToolRequest request) async {
+    final allRoots = await ensureRootsForRequest(request);
+    List<Root>? explicitRoots;
+    if (request.arguments?[ParameterNames.roots] != null) {
+      final validated = validateRootConfigs(
+        request,
+        knownRoots: allRoots,
+        fileSystem: fileSystem,
+        rootsFallbackEnabled: rootsFallbackEnabled,
+      );
+      if (validated.errorResult case final error?) return error;
+      explicitRoots = [for (final r in validated.roots!) r.root];
+    }
     if (request.arguments?[ParameterNames.uri] case final String uri) {
-      final knownRoots = await roots;
-      if (knownRoots.isEmpty) {
+      final allowedRoots = explicitRoots ?? allRoots;
+      if (allowedRoots.isEmpty) {
         return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
       }
       final parsedUri = Uri.tryParse(uri);
@@ -503,8 +504,8 @@ base mixin DartAnalyzerSupport
       if (tryFromFileUri(parsedUri, fileSystem) == null) {
         return invalidFileUriResponse(uri);
       }
-      if (!knownRoots.any((r) => isUnderRoot(r, uri, fileSystem))) {
-        final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
+      if (!allowedRoots.any((r) => isUnderRoot(r, uri, fileSystem))) {
+        final registered = allowedRoots.map((r) => '- ${r.uri}').join('\n');
         return rootErrorResult(
           'URI `$uri` is not under any registered project root:\n\n$registered',
           CallToolFailureReason.invalidRootPath,
@@ -526,6 +527,7 @@ base mixin DartAnalyzerSupport
         LspCommands.resolveWorkspaceSymbol => await _resolveWorkspaceSymbol(
           request,
           analysisServer,
+          filterRoots: explicitRoots,
         ),
         _ => CallToolResult(
           isError: true,
@@ -544,13 +546,22 @@ base mixin DartAnalyzerSupport
   /// resolves a given symbol or symbols in a workspace.
   Future<CallToolResult> _resolveWorkspaceSymbol(
     CallToolRequest request,
-    Peer analysisServer,
-  ) async {
+    Peer analysisServer, {
+    List<Root>? filterRoots,
+  }) async {
     final query = request.arguments![ParameterNames.query] as String;
-    final result = await analysisServer.sendRequest(
+    var result = await analysisServer.sendRequest(
       lsp.Method.workspace_symbol.toString(),
       lsp.WorkspaceSymbolParams(query: query).toJson(),
     );
+    if (filterRoots != null && result is List) {
+      result = result.where((item) {
+        if (item case {'location': {'uri': final String uri}}) {
+          return filterRoots.any((root) => isUnderRoot(root, uri, fileSystem));
+        }
+        return false;
+      }).toList();
+    }
     return CallToolResult(content: [TextContent(text: jsonEncode(result))]);
   }
 
@@ -924,14 +935,17 @@ base mixin DartAnalyzerSupport
         '- signatureHelp: Get signature help at a position. '
         'Requires: uri, line, column.\n'
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
-        'Requires: query and a registered project root (call '
-        '`${ToolNames.roots.name}` if none are set).',
+        'Requires: query. Pass `roots` or call `${ToolNames.roots.name}` if '
+        'no roots are set.\n'
+        'Passing `roots` auto-discovers project roots and filters '
+        '`resolveWorkspaceSymbol` results to those roots.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(
           description: 'The LSP command to execute.',
           values: ['hover', 'signatureHelp', 'resolveWorkspaceSymbol'],
         ),
+        ParameterNames.roots: rootsSchema(),
         ParameterNames.uri: Schema.string(
           description:
               'The URI of the file. Required for "hover" and '

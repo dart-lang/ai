@@ -247,6 +247,39 @@ resolveRootConfigs(
   return (rootConfigs: rootConfigs, errorResult: null);
 }
 
+/// Resolves and validates every `roots` entry from [request] against
+/// [knownRoots].
+({List<({Root root, List<String>? paths})>? roots, CallToolResult? errorResult})
+validateRootConfigs(
+  CallToolRequest request, {
+  required FileSystem fileSystem,
+  required List<Root> knownRoots,
+  bool rootsFallbackEnabled = true,
+}) {
+  final resolved = resolveRootConfigs(
+    request,
+    knownRoots: knownRoots,
+    rootsFallbackEnabled: rootsFallbackEnabled,
+  );
+  if (resolved.errorResult case final error?) {
+    return (roots: null, errorResult: error);
+  }
+  final validatedRoots = <({Root root, List<String>? paths})>[];
+  for (final rootConfig in resolved.rootConfigs!) {
+    final validated = validateRootConfig(
+      rootConfig,
+      fileSystem: fileSystem,
+      knownRoots: knownRoots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
+    if (validated.errorResult case final error?) {
+      return (roots: null, errorResult: error);
+    }
+    validatedRoots.add((root: validated.root!, paths: validated.paths));
+  }
+  return (roots: validatedRoots, errorResult: null);
+}
+
 /// Validates a root argument given via [rootConfig], ensuring that it falls
 /// under one of the [knownRoots], and that all `paths` arguments are also under
 /// the given root.

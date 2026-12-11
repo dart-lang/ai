@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:dart_mcp/server.dart';
+import 'package:dart_mcp_server/src/features_configuration.dart';
 import 'package:dart_mcp_server/src/mixins/analyzer.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:path/path.dart' as p;
@@ -681,7 +682,7 @@ void printIt({required int x}) {
     });
 
     test(
-      'lsp refuses uris outside registered roots without auto-discovering',
+      'lsp rejects uris outside registered roots without auto-discovering',
       () async {
         final pkgA = d.dir('lsp_root_a', [
           d.file('pubspec.yaml', 'name: lsp_root_a\n'),
@@ -719,7 +720,8 @@ void printIt({required int x}) {
         );
         expect(await server.roots, isEmpty);
 
-        // Register pkgA; uri in pkgB is still refused without auto-adding pkgB.
+        // Register pkgA; uri in pkgB is still rejected without auto-adding
+        // pkgB.
         final rootA = testHarness.rootForPath(pkgA.io.path);
         testHarness.mcpClient.addRoot(rootA);
         await pumpEventQueue();
@@ -745,6 +747,238 @@ void printIt({required int x}) {
         expect((await server.roots).map((r) => r.uri), [rootA.uri]);
       },
     );
+
+    Future<String> resolveSymbols(
+      String query, {
+      List<String>? roots,
+      TestHarness? harness,
+      bool expectError = false,
+    }) async {
+      final target = harness ?? testHarness;
+      final request = CallToolRequest(
+        name: DartAnalyzerSupport.lspTool.name,
+        arguments: {
+          ParameterNames.command: LspCommands.resolveWorkspaceSymbol,
+          ParameterNames.query: query,
+          if (roots != null)
+            ParameterNames.roots: [
+              for (final root in roots) {ParameterNames.root: root},
+            ],
+        },
+      );
+      final result = expectError
+          ? await target.callTool(request, expectError: true)
+          : await target.callToolWithRetry(request);
+      return (result.content.single as TextContent).text;
+    }
+
+    test(
+      'lsp resolveWorkspaceSymbol auto-discovers root from provided roots',
+      () async {
+        final example = d.dir('lsp_explicit_root', [
+          d.file('pubspec.yaml', 'name: lsp_explicit_root\n'),
+          d.dir('lib', [d.file('main.dart', 'class ExplicitRootSymbol {}\n')]),
+        ]);
+        await example.create();
+        final exampleRoot = testHarness.rootForPath(example.io.path);
+        final server = testHarness.serverConnectionPair.server!;
+
+        expect(
+          await resolveSymbols('ExplicitRootSymbol', roots: [exampleRoot.uri]),
+          contains('ExplicitRootSymbol'),
+        );
+        expect((await server.roots).map((r) => r.uri), [exampleRoot.uri]);
+      },
+    );
+
+    test(
+      'lsp resolveWorkspaceSymbol filters results to the provided roots',
+      () async {
+        final roots = <Root>[];
+        for (final label in ['a', 'b', 'c']) {
+          final dir = d.dir('lsp_filter_$label', [
+            d.file('pubspec.yaml', 'name: lsp_filter_$label\n'),
+            d.dir('lib', [
+              d.file(
+                '$label.dart',
+                'class SharedFilterSymbol${label.toUpperCase()} {}\n',
+              ),
+            ]),
+          ]);
+          await dir.create();
+          roots.add(testHarness.rootForPath(dir.io.path));
+        }
+        final [rootA, rootB, rootC] = roots;
+        final server = testHarness.serverConnectionPair.server!;
+
+        // Register all three roots so the analyzer indexes them.
+        expect(
+          await resolveSymbols(
+            'SharedFilterSymbol',
+            roots: [rootA.uri, rootB.uri, rootC.uri],
+          ),
+          allOf(
+            contains('SharedFilterSymbolA'),
+            contains('SharedFilterSymbolB'),
+            contains('SharedFilterSymbolC'),
+          ),
+        );
+        expect(
+          (await server.roots).map((r) => r.uri),
+          unorderedEquals([rootA.uri, rootB.uri, rootC.uri]),
+        );
+
+        // Filter to a single root.
+        expect(
+          await resolveSymbols('SharedFilterSymbol', roots: [rootA.uri]),
+          allOf(
+            contains('SharedFilterSymbolA'),
+            isNot(contains('SharedFilterSymbolB')),
+            isNot(contains('SharedFilterSymbolC')),
+          ),
+        );
+
+        // Filter to A and C.
+        expect(
+          await resolveSymbols(
+            'SharedFilterSymbol',
+            roots: [rootA.uri, rootC.uri],
+          ),
+          allOf(
+            contains('SharedFilterSymbolA'),
+            contains('SharedFilterSymbolC'),
+            isNot(contains('SharedFilterSymbolB')),
+          ),
+        );
+      },
+    );
+
+    test(
+      'lsp hover auto-discovers from provided roots and validates uri',
+      () async {
+        final workspace = d.dir('lsp_explicit_parent', [
+          d.dir('.git'),
+          d.dir('nested_pkg', [
+            d.file('pubspec.yaml', 'name: nested_pkg\n'),
+            d.dir('lib', [
+              d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
+            ]),
+          ]),
+        ]);
+        final other = d.dir('lsp_other_pkg', [
+          d.file('pubspec.yaml', 'name: lsp_other_pkg\n'),
+          d.dir('lib', [d.file('main.dart', 'void other() {}\n')]),
+        ]);
+        await workspace.create();
+        await other.create();
+        final parentRoot = testHarness.rootForPath(workspace.io.path);
+        final fileUri = Uri.file(
+          p.join(workspace.io.path, 'nested_pkg', 'lib', 'main.dart'),
+        ).toString();
+        final otherFileUri = Uri.file(
+          p.join(other.io.path, 'lib', 'main.dart'),
+        ).toString();
+        final server = testHarness.serverConnectionPair.server!;
+
+        final result = await testHarness.callToolWithRetry(
+          CallToolRequest(
+            name: DartAnalyzerSupport.lspTool.name,
+            arguments: {
+              ParameterNames.command: LspCommands.hover,
+              ParameterNames.roots: [
+                {ParameterNames.root: parentRoot.uri},
+              ],
+              ParameterNames.uri: fileUri,
+              ParameterNames.line: 1,
+              ParameterNames.column: 6,
+            },
+          ),
+        );
+        expect(
+          (result.content.single as TextContent).text,
+          contains('Explicit root doc.'),
+        );
+        expect((await server.roots).map((r) => r.uri), [parentRoot.uri]);
+
+        // URI outside the provided roots is rejected.
+        final outsideResult = await testHarness.callTool(
+          CallToolRequest(
+            name: DartAnalyzerSupport.lspTool.name,
+            arguments: {
+              ParameterNames.command: LspCommands.hover,
+              ParameterNames.roots: [
+                {ParameterNames.root: parentRoot.uri},
+              ],
+              ParameterNames.uri: otherFileUri,
+              ParameterNames.line: 0,
+              ParameterNames.column: 5,
+            },
+          ),
+          expectError: true,
+        );
+        expect(
+          (outsideResult.content.single as TextContent).text,
+          contains('not under any registered project root'),
+        );
+      },
+    );
+
+    test('lsp rejects invalid, empty, or unmarked roots', () async {
+      final server = testHarness.serverConnectionPair.server!;
+
+      expect(
+        await resolveSymbols('Foo', roots: [], expectError: true),
+        contains('No roots set'),
+      );
+      expect(
+        await resolveSymbols(
+          'Foo',
+          roots: ['http://example.com/project'],
+          expectError: true,
+        ),
+        contains('Only file scheme URIs are allowed'),
+      );
+      expect(
+        await resolveSymbols(
+          'Foo',
+          roots: ['file:///nonexistent_lsp_root_dir'],
+          expectError: true,
+        ),
+        allOf(
+          contains('No roots set'),
+          contains('no `pubspec.yaml` or `.git` was found'),
+        ),
+      );
+      expect(await server.roots, isEmpty);
+    });
+
+    test('lsp does not auto-add roots when roots tool is disabled', () async {
+      final example = d.dir('lsp_disabled_roots', [
+        d.file('pubspec.yaml', 'name: lsp_disabled_roots\n'),
+        d.dir('lib', [d.file('main.dart', 'class HiddenSymbol {}\n')]),
+      ]);
+      await example.create();
+      final restrictedHarness = await TestHarness.start(
+        inProcess: true,
+        startFakeEditorExtension: false,
+        featuresConfig: FeaturesConfiguration(
+          disabledNames: {ToolNames.roots.name},
+        ),
+      );
+      final exampleRoot = restrictedHarness.rootForPath(example.io.path);
+      final server = restrictedHarness.serverConnectionPair.server!;
+
+      expect(
+        await resolveSymbols(
+          'HiddenSymbol',
+          roots: [exampleRoot.uri],
+          harness: restrictedHarness,
+          expectError: true,
+        ),
+        allOf(contains('No roots set'), isNot(contains('`roots` tool'))),
+      );
+      expect(await server.roots, isEmpty);
+    });
 
     test('cannot get hover information without roots set', () async {
       final result = await testHarness.callTool(

@@ -1,9 +1,11 @@
 ## 1.2.3-wip
 
+- Add an optional `roots` parameter to the `lsp` tool to auto-discover project
+  roots and filter `resolveWorkspaceSymbol` results.
 - Auto-discover and register project roots from `root` or `roots` tool
   arguments by walking up to the nearest `pubspec.yaml` or `.git` (when the
   `roots` tool is enabled).
-- Refuse `lsp` requests whose `uri` argument is not under a registered root.
+- Reject `lsp` requests whose `uri` is not under a registered root.
 - Improve missing/invalid root error messages with instructions to call the
   `roots` tool when enabled.
 - Validate and normalize URIs in the `roots` tool, await root updates before
