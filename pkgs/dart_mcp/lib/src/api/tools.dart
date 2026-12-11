@@ -506,10 +506,11 @@ extension SchemaValidation on Schema {
   bool _performDirectValidation(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    JsonType? effectiveType,
+  }) {
     var isValid = true;
-    if (type case final schemaType?) {
+    if (effectiveType case final schemaType?) {
       switch (schemaType) {
         case JsonType.object:
           isValid = (this as ObjectSchema)._validateObject(
@@ -590,56 +591,38 @@ extension SchemaValidation on Schema {
   bool _validateSchema(
     Object? data,
     List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
+    HashSet<ValidationError> accumulatedFailures, {
+    JsonType? inheritedType,
+  }) {
     var isValid = true;
+    final effectiveType = type ?? inheritedType;
 
     // Validate data against the non-combinator keywords of the current schema
     // ('this').
     isValid =
-        _performDirectValidation(data, currentPath, accumulatedFailures) &&
+        _performDirectValidation(
+          data,
+          currentPath,
+          accumulatedFailures,
+          effectiveType: effectiveType,
+        ) &&
         isValid;
 
-    // Handle combinator keywords. Create the "base schema" from 'this' schema,
-    // excluding combinator keywords. This base schema's constraints are
-    // effectively ANDed with each sub-schema in combinators.
-    final baseSchemaMapForCombinators = Map<String, Object?>.from(_value);
-    baseSchemaMapForCombinators.remove(Keys.allOf);
-    baseSchemaMapForCombinators.remove(Keys.anyOf);
-    baseSchemaMapForCombinators.remove(Keys.oneOf);
-    baseSchemaMapForCombinators.remove(Keys.not);
-    final baseSchemaForCombinators = Schema.fromMap(
-      baseSchemaMapForCombinators,
-    );
-
-    // Helper to merge a sub-schema with the baseSchemaForCombinators.
-    Schema mergeWithBase(Schema subSchema) {
-      final mergedMap = Map<String, Object?>.from(
-        baseSchemaForCombinators._value,
-      );
-      // Sub-schema's values override base's if keys conflict. This is generally
-      // correct; if sub-schema specifies a conflicting 'type', the merged
-      // schema will use sub-schema's type, and validation will proceed. If this
-      // makes the schema unsatisfiable with base constraints, validation will
-      // fail.
-      mergedMap.addAll(subSchema._value);
-      return Schema.fromMap(mergedMap);
-    }
-
+    // Validate combinator sub-schemas independently, inheriting `type` if
+    // omitted.
     if (allOf case final allOfList?) {
       var allSubSchemasAreValid = true;
 
       for (final subSchemaMember in allOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
         allSubSchemasAreValid =
-            effectiveSubSchema._validateSchema(
+            subSchemaMember._validateSchema(
               data,
               currentPath,
               accumulatedFailures,
+              inheritedType: effectiveType,
             ) &&
             allSubSchemasAreValid;
       }
-      // `allOf` fails if any effective sub-schema (Base AND SubMember) failed.
       if (!allSubSchemasAreValid) {
         isValid = false;
         accumulatedFailures.add(
@@ -650,11 +633,11 @@ extension SchemaValidation on Schema {
     if (anyOf case final anyOfList?) {
       var oneSubSchemaPassed = false;
       anyOfList.any((element) {
-        final effectiveSubSchema = mergeWithBase(element);
-        if (effectiveSubSchema._validateSchema(
+        if (element._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
         )) {
           oneSubSchemaPassed = true;
           return true;
@@ -675,11 +658,11 @@ extension SchemaValidation on Schema {
     if (oneOf case final oneOfList?) {
       var matchingSubSchemaCount = 0;
       for (final subSchemaMember in oneOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
-        if (effectiveSubSchema._validateSchema(
+        if (subSchemaMember._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
         )) {
           matchingSubSchemaCount++;
         }
@@ -699,13 +682,11 @@ extension SchemaValidation on Schema {
     }
     if (not case final notList?) {
       for (final subSchemaInNot in notList) {
-        final effectiveSubSchemaForNot = mergeWithBase(subSchemaInNot);
-        // 'not' is violated if data *validates* against the (Base AND
-        // NotSubSchema).
-        if (effectiveSubSchemaForNot._validateSchema(
+        if (subSchemaInNot._validateSchema(
           data,
           currentPath,
           _createHashSet(),
+          inheritedType: effectiveType,
         )) {
           isValid = false;
           accumulatedFailures.add(
