@@ -528,24 +528,5 @@ void main() {
         allOf(contains('No roots set'), isNot(contains('`roots` tool'))),
       );
     });
-
-    test(
-      'ensureRootsForUris(discover: false) preserves Windows casing',
-      () async {
-        final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
-        windowsFs.directory(r'C:\Users\Dev\MyRoot').createSync(recursive: true);
-        final windowsHarness = await TestHarness.start(
-          inProcess: true,
-          fileSystem: windowsFs,
-          startFakeEditorExtension: false,
-        );
-        final server = windowsHarness.serverConnectionPair.server!;
-
-        final roots = await server.ensureRootsForUris([
-          'file:///C:/Users/Dev/MyRoot',
-        ], discover: false);
-        expect(roots.map((r) => r.uri), ['file:///C:/Users/Dev/MyRoot/']);
-      },
-    );
   });
 }

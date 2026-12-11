@@ -127,8 +127,8 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     return ListRootsResult(roots: allRoots);
   }
 
-  /// Auto-discovers and registers project roots for any `root`, `roots`, or
-  /// `uri` arguments in [request] not already covered by [roots].
+  /// Auto-discovers and registers project roots for any `root` or `roots`
+  /// arguments in [request] not already covered by [roots].
   Future<List<Root>> ensureRootsForRequest(
     CallToolRequest request, {
     bool allowMissing = false,
@@ -138,7 +138,6 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
     final uris = <String>[
       if (args[ParameterNames.root] case final String rootUri) rootUri,
-      if (args[ParameterNames.uri] case final String uri) uri,
       if (args[ParameterNames.roots] case final List<Object?> rootConfigs)
         for (final config in rootConfigs)
           if (config is Map && config[ParameterNames.root] is String)
@@ -147,14 +146,10 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     return ensureRootsForUris(uris, allowMissing: allowMissing);
   }
 
-  /// Registers roots for any `file:` URI in [uris] not already under [roots],
-  /// when [rootsFallbackEnabled] is `true`.
-  ///
-  /// If [discover] is `true`, discovers the enclosing project root; otherwise
-  /// registers each existing directory directly.
+  /// Auto-discovers and registers project roots for any `file:` URI in [uris]
+  /// not already under [roots], when [rootsFallbackEnabled] is `true`.
   Future<List<Root>> ensureRootsForUris(
     Iterable<String> uris, {
-    bool discover = true,
     bool allowMissing = false,
   }) async {
     final knownRoots = await roots;
@@ -167,15 +162,13 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
     for (final uriString in uris) {
       if (Uri.tryParse(uriString) == null || isCovered(uriString)) continue;
-      final candidate = discover
-          ? await discoverRootForUri(
-              uriString,
-              fileSystem,
-              allowMissing: allowMissing,
-            )
-          : await existingDirectoryRoot(uriString, fileSystem);
-      if (candidate != null && !isCovered(candidate.uri)) {
-        newRoots.add(candidate);
+      final discovered = await discoverRootForUri(
+        uriString,
+        fileSystem,
+        allowMissing: allowMissing,
+      );
+      if (discovered != null && !isCovered(discovered.uri)) {
+        newRoots.add(discovered);
       }
     }
 
@@ -297,10 +290,9 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
   static final rootsTool = Tool(
     name: ToolNames.roots.name,
     description:
-        'Manage project roots. Most tools auto-discover roots from the '
-        'nearest `pubspec.yaml` or `.git`, and `lsp` registers explicit '
-        '`roots` directly. Only call this for directories without '
-        '`pubspec.yaml` or `.git`.',
+        'Manage project roots. Tools taking `root` or `roots` auto-discover '
+        'from the nearest `pubspec.yaml` or `.git`; only call this for '
+        'directories without either.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(

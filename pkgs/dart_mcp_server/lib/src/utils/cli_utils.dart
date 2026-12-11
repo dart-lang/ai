@@ -247,6 +247,39 @@ resolveRootConfigs(
   return (rootConfigs: rootConfigs, errorResult: null);
 }
 
+/// Resolves and validates every `roots` entry from [request] against
+/// [knownRoots].
+({List<({Root root, List<String>? paths})>? roots, CallToolResult? errorResult})
+validateRootConfigs(
+  CallToolRequest request, {
+  required FileSystem fileSystem,
+  required List<Root> knownRoots,
+  bool rootsFallbackEnabled = true,
+}) {
+  final resolved = resolveRootConfigs(
+    request,
+    knownRoots: knownRoots,
+    rootsFallbackEnabled: rootsFallbackEnabled,
+  );
+  if (resolved.errorResult case final error?) {
+    return (roots: null, errorResult: error);
+  }
+  final validatedRoots = <({Root root, List<String>? paths})>[];
+  for (final rootConfig in resolved.rootConfigs!) {
+    final validated = validateRootConfig(
+      rootConfig,
+      fileSystem: fileSystem,
+      knownRoots: knownRoots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
+    if (validated.errorResult case final error?) {
+      return (roots: null, errorResult: error);
+    }
+    validatedRoots.add((root: validated.root!, paths: validated.paths));
+  }
+  return (roots: validatedRoots, errorResult: null);
+}
+
 /// Validates a root argument given via [rootConfig], ensuring that it falls
 /// under one of the [knownRoots], and that all `paths` arguments are also under
 /// the given root.
@@ -393,25 +426,6 @@ String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
   final rawPath = tryFromFileUri(uri, fileSystem);
   if (rawPath == null) return null;
   return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
-}
-
-/// Returns whether [path] is an existing directory.
-Future<bool> isExistingDirectory(String path, FileSystem fileSystem) async {
-  try {
-    return await fileSystem.isDirectory(path);
-  } on FileSystemException {
-    return false;
-  }
-}
-
-/// Returns a [Root] for [uriString] if it is an existing directory, or `null`.
-Future<Root?> existingDirectoryRoot(
-  String uriString,
-  FileSystem fileSystem,
-) async {
-  final path = tryNormalizedFilePath(uriString, fileSystem);
-  if (path == null || !await isExistingDirectory(path, fileSystem)) return null;
-  return Root(uri: fileSystem.directory(path).absolute.uri.toString());
 }
 
 /// Walks up from [uriString] to find the nearest ancestor containing
@@ -567,29 +581,23 @@ CallToolResult invalidRootPathResponse(
 }
 
 /// The schema for the `roots` parameter for any tool that accepts it.
-ListSchema rootsSchema({bool supportsPaths = false, String? rootDescription}) =>
-    Schema.list(
-      title: 'The project roots to run this tool in.',
-      items: Schema.object(
-        properties: {
-          ParameterNames.root: rootDescription == null
-              ? rootSchema
-              : Schema.string(
-                  title: rootSchema.title,
-                  description: rootDescription,
-                ),
-          if (supportsPaths)
-            ParameterNames.paths: Schema.list(
-              title:
-                  'Paths to run this tool on. Must resolve to a path that is '
-                  'within the "root".',
-              items: Schema.string(),
-            ),
-        },
-        required: [ParameterNames.root],
-        additionalProperties: false,
-      ),
-    );
+ListSchema rootsSchema({bool supportsPaths = false}) => Schema.list(
+  title: 'The project roots to run this tool in.',
+  items: Schema.object(
+    properties: {
+      ParameterNames.root: rootSchema,
+      if (supportsPaths)
+        ParameterNames.paths: Schema.list(
+          title:
+              'Paths to run this tool on. Must resolve to a path that is '
+              'within the "root".',
+          items: Schema.string(),
+        ),
+    },
+    required: [ParameterNames.root],
+    additionalProperties: false,
+  ),
+);
 
 final rootSchema = Schema.string(
   title: 'The file URI of the project root to run this tool in.',
