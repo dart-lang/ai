@@ -285,7 +285,7 @@ bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
   group('Schema.validate combinator laws', () {
-    property('allOf matches A && B', () {
+    test('allOf matches A && B', () {
       forAll(
         combine3(
           _compositeSchema(maxDepth: 1, includeNot: true),
@@ -308,7 +308,7 @@ void main() {
       );
     });
 
-    property('anyOf matches A || B', () {
+    test('anyOf matches A || B', () {
       forAll(
         combine3(
           _compositeSchema(maxDepth: 1, includeNot: true),
@@ -331,7 +331,7 @@ void main() {
       );
     });
 
-    property('oneOf matches A != B', () {
+    test('oneOf matches A != B', () {
       forAll(
         combine3(
           _compositeSchema(maxDepth: 1, includeNot: true),
@@ -354,7 +354,7 @@ void main() {
       );
     });
 
-    property('not(not(A)) matches A', () {
+    test('not(not(A)) matches A', () {
       forAll(
         combine2(_compositeSchema(maxDepth: 1, includeNot: true), _anyJson()),
         (t) {
@@ -375,7 +375,7 @@ void main() {
       );
     });
 
-    property('not(anyOf(A, B)) matches allOf(not(A), not(B))', () {
+    test('not(anyOf(A, B)) matches allOf(not(A), not(B))', () {
       forAll(
         combine3(
           _compositeSchema(maxDepth: 1),
@@ -408,135 +408,127 @@ void main() {
       );
     });
 
-    property(
-      'sibling object keywords and combinators validate independently',
-      () {
-        final objData = map(
-          constantFrom(['a', 'b', 'c']),
-          oneOf([
-            integer(min: 0, max: 2),
-            constantFrom(['a', 'b']),
-          ]),
-          minLength: 0,
-          maxLength: 3,
-        );
-        forAll(
-          combine5(
-            _simpleObjectSchema(),
-            _simpleObjectSchema(),
-            _simpleObjectSchema(),
-            constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-            objData,
-          ),
-          (t) {
-            final (base, subA, subB, kind, data) = t;
-            final combined = Schema.fromMap({
-              ..._cloneMap(base),
-              kind: [subA, subB],
-            });
-            final baseOk = _isValid(base, data);
-            final aOk = _isValid(subA, data);
-            final bOk = _isValid(subB, data);
-            final combinatorOk = switch (kind) {
-              'allOf' => aOk && bOk,
-              'anyOf' => aOk || bOk,
-              'oneOf' => aOk != bOk,
-              'not' => !aOk && !bOk,
-              _ => throw StateError('Unexpected combinator: $kind'),
-            };
-            expect(
-              _isValid(combined, data),
-              equals(baseOk && combinatorOk),
-              reason:
-                  'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}',
-            );
-          },
-          maxExamples: 500,
-          seed: 106,
-        );
-      },
-    );
+    test('sibling object keywords and combinators validate independently', () {
+      final objData = map(
+        constantFrom(['a', 'b', 'c']),
+        oneOf([
+          integer(min: 0, max: 2),
+          constantFrom(['a', 'b']),
+        ]),
+        minLength: 0,
+        maxLength: 3,
+      );
+      forAll(
+        combine5(
+          _simpleObjectSchema(),
+          _simpleObjectSchema(),
+          _simpleObjectSchema(),
+          constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
+          objData,
+        ),
+        (t) {
+          final (base, subA, subB, kind, data) = t;
+          final combined = Schema.fromMap({
+            ..._cloneMap(base),
+            kind: [subA, subB],
+          });
+          final baseOk = _isValid(base, data);
+          final aOk = _isValid(subA, data);
+          final bOk = _isValid(subB, data);
+          final combinatorOk = switch (kind) {
+            'allOf' => aOk && bOk,
+            'anyOf' => aOk || bOk,
+            'oneOf' => aOk != bOk,
+            'not' => !aOk && !bOk,
+            _ => throw StateError('Unexpected combinator: $kind'),
+          };
+          expect(
+            _isValid(combined, data),
+            equals(baseOk && combinatorOk),
+            reason: 'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}',
+          );
+        },
+        maxExamples: 500,
+        seed: 106,
+      );
+    });
   });
 
   group('Schema.validate unevaluated annotations', () {
-    property(
-      'unevaluatedProperties collects annotations across combinators',
-      () {
-        final objData = map(
-          constantFrom(['a', 'b', 'c']),
-          oneOf([
-            integer(min: 0, max: 2),
-            constantFrom(['a', 'b']),
-          ]),
-          minLength: 0,
-          maxLength: 3,
-        );
-        forAll(
-          combine5(
-            _simpleObjectSchema(),
-            _simpleObjectSchema(allowUnevaluatedProperties: true),
-            _simpleObjectSchema(allowUnevaluatedProperties: true),
-            constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-            objData,
-          ),
-          (t) {
-            final (base, subA, subB, kind, data) = t;
-            final combined = Schema.fromMap({
-              ..._cloneMap(base),
-              'unevaluatedProperties': false,
-              kind: [subA, subB],
-            });
+    test('unevaluatedProperties collects annotations across combinators', () {
+      final objData = map(
+        constantFrom(['a', 'b', 'c']),
+        oneOf([
+          integer(min: 0, max: 2),
+          constantFrom(['a', 'b']),
+        ]),
+        minLength: 0,
+        maxLength: 3,
+      );
+      forAll(
+        combine5(
+          _simpleObjectSchema(),
+          _simpleObjectSchema(allowUnevaluatedProperties: true),
+          _simpleObjectSchema(allowUnevaluatedProperties: true),
+          constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
+          objData,
+        ),
+        (t) {
+          final (base, subA, subB, kind, data) = t;
+          final combined = Schema.fromMap({
+            ..._cloneMap(base),
+            'unevaluatedProperties': false,
+            kind: [subA, subB],
+          });
 
-            final baseOk = _isValid(base, data);
-            final aOk = _isValid(subA, data);
-            final bOk = _isValid(subB, data);
-            final combinatorOk = switch (kind) {
-              'allOf' => aOk && bOk,
-              'anyOf' => aOk || bOk,
-              'oneOf' => aOk != bOk,
-              'not' => !aOk && !bOk,
-              _ => throw StateError('Unexpected combinator: $kind'),
-            };
+          final baseOk = _isValid(base, data);
+          final aOk = _isValid(subA, data);
+          final bOk = _isValid(subB, data);
+          final combinatorOk = switch (kind) {
+            'allOf' => aOk && bOk,
+            'anyOf' => aOk || bOk,
+            'oneOf' => aOk != bOk,
+            'not' => !aOk && !bOk,
+            _ => throw StateError('Unexpected combinator: $kind'),
+          };
 
-            final evaluated = _directEvaluatedProperties(base, data);
-            switch (kind) {
-              case 'allOf':
-              case 'anyOf':
-                if (aOk) {
-                  evaluated.addAll(_directEvaluatedProperties(subA, data));
-                }
-                if (bOk) {
-                  evaluated.addAll(_directEvaluatedProperties(subB, data));
-                }
-              case 'oneOf':
-                if (aOk != bOk) {
-                  evaluated.addAll(
-                    _directEvaluatedProperties(aOk ? subA : subB, data),
-                  );
-                }
-              case 'not':
-                // `not` sub-schemas never contribute annotations.
-                break;
-            }
+          final evaluated = _directEvaluatedProperties(base, data);
+          switch (kind) {
+            case 'allOf':
+            case 'anyOf':
+              if (aOk) {
+                evaluated.addAll(_directEvaluatedProperties(subA, data));
+              }
+              if (bOk) {
+                evaluated.addAll(_directEvaluatedProperties(subB, data));
+              }
+            case 'oneOf':
+              if (aOk != bOk) {
+                evaluated.addAll(
+                  _directEvaluatedProperties(aOk ? subA : subB, data),
+                );
+              }
+            case 'not':
+              // `not` sub-schemas never contribute annotations.
+              break;
+          }
 
-            final expectedValid =
-                baseOk && combinatorOk && data.keys.every(evaluated.contains);
-            expect(
-              _isValid(combined, data),
-              equals(expectedValid),
-              reason:
-                  'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}, '
-                  'expectedValid=$expectedValid',
-            );
-          },
-          maxExamples: 250,
-          seed: 201,
-        );
-      },
-      skip: 'unevaluatedProperties ignores combinator annotations',
-    );
+          final expectedValid =
+              baseOk && combinatorOk && data.keys.every(evaluated.contains);
+          expect(
+            _isValid(combined, data),
+            equals(expectedValid),
+            reason:
+                'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}, '
+                'expectedValid=$expectedValid',
+          );
+        },
+        maxExamples: 250,
+        seed: 201,
+      );
+    }, skip: 'unevaluatedProperties ignores combinator annotations');
 
-    property('unevaluatedItems collects annotations across combinators', () {
+    test('unevaluatedItems collects annotations across combinators', () {
       final listData = list(
         oneOf([
           integer(min: 0, max: 2),
@@ -608,7 +600,7 @@ void main() {
   });
 
   group('Schema.validate leaf invariants', () {
-    property('ConstSchema uses structural equality', () {
+    test('ConstSchema uses structural equality', () {
       forAll(
         combine2(_anyJson(maxDepth: 2), _anyJson(maxDepth: 2)),
         (t) {
@@ -633,7 +625,7 @@ void main() {
       );
     });
 
-    property('StringSchema minLength/maxLength count Unicode code points', () {
+    test('StringSchema minLength/maxLength count Unicode code points', () {
       final unicodeStr = oneOf([
         constantFrom(['', 'a', '😀', '😀😀', 'a😀b', 'e\u0301', '𑚭𑧖']),
         string(minLength: 0, maxLength: 6),
@@ -662,7 +654,7 @@ void main() {
       );
     });
 
-    property('ListSchema(uniqueItems: true) uses structural equality', () {
+    test('ListSchema(uniqueItems: true) uses structural equality', () {
       final item = oneOf([
         integer(min: 0, max: 2),
         constantFrom<Object?>([
@@ -699,7 +691,7 @@ void main() {
       );
     });
 
-    property('IntegerSchema matches NumberSchema on integers', () {
+    test('IntegerSchema matches NumberSchema on integers', () {
       forAll(
         combine5(
           oneOf([
@@ -752,7 +744,7 @@ void main() {
       );
     });
 
-    property('NumberSchema rejects NaN when bounded', () {
+    test('NumberSchema rejects NaN when bounded', () {
       forAll(
         combine4(
           oneOf([null_, integer(min: -10, max: 10)]),
@@ -784,7 +776,7 @@ void main() {
   });
 
   group('Schema.validate purity and safety', () {
-    property('is deterministic and does not mutate inputs', () {
+    test('is deterministic and does not mutate inputs', () {
       forAll(
         combine2(_compositeSchema(maxDepth: 2, includeNot: true), _anyJson()),
         (t) {
@@ -805,7 +797,7 @@ void main() {
       );
     });
 
-    property('never throws on hostile values', () {
+    test('never throws on hostile values', () {
       forAll(
         combine2(
           _compositeSchema(maxDepth: 2, includeNot: true),
