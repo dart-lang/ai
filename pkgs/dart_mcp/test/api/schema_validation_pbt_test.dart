@@ -781,7 +781,7 @@ void main() {
         maxExamples: 150,
         seed: 305,
       );
-    }, skip: 'NumberSchema allows NaN to pass bounds');
+    });
   });
 
   group('Schema.validate purity and safety', () {
@@ -825,6 +825,6 @@ void main() {
         maxExamples: 250,
         seed: 402,
       );
-    }, skip: 'IntegerSchema throws on non-finite doubles');
+    });
   });
 }
