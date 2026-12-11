@@ -1,8 +1,10 @@
 ## 0.6.0-wip
 
-- Support titled single-select enums in form elicitation requests, add
-  `EnumSchema.isWellFormed` and `EnumSchema.isWellFormedSingleSelect`, and
-  tighten elicitation schema validation.
+- Support titled single-select enums in form elicitation requests and tighten
+  elicitation and enum schema validation. Add `EnumSchema.isWellFormed` and
+  `EnumSchema.isWellFormedSingleSelect`.
+- Fix `Schema.type` to return `null` instead of throwing when `type` is not a
+  string.
 - Add `CancellationToken` to cancel an outgoing request. Pass one to a request
   method such as `callTool` and call `cancel`. The call fails with a
   `RequestCancelledException` and the peer gets `notifications/cancelled`, or

@@ -67,6 +67,70 @@ void main() {
       );
     });
 
+    bool isValidProperty(Map<String, Object?> property) =>
+        ElicitRequest.validateRequestedSchema(
+          ObjectSchema(properties: {'selection': Schema.fromMap(property)}),
+        );
+
+    test('valid primitive and root schemas', () {
+      expect(
+        ElicitRequest.validateRequestedSchema(
+          ObjectSchema(
+            title: 'Form',
+            description: 'Details',
+            properties: {
+              'str': StringSchema(
+                title: 'Name',
+                minLength: 1,
+                maxLength: 50,
+                format: StringFormat.email,
+                defaultValue: 'a@b.c',
+              ),
+              'num': NumberSchema(minimum: 0, maximum: 10, defaultValue: 1.5),
+              'int': IntegerSchema(minimum: 0, maximum: 10, defaultValue: 2),
+              'bool': BooleanSchema(defaultValue: true),
+              'untitled': EnumSchema.untitledSingleSelect(values: ['a', 'b']),
+              'titled': EnumSchema.titledSingleSelect(
+                values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+              ),
+              'legacy': Schema.fromMap({
+                'type': 'string',
+                'enum': ['a', 'b'],
+                'enumNames': ['A', 'B'],
+              }),
+              'deprecatedEnum': Schema.fromMap({
+                'type': 'enum',
+                'enum': ['a', 'b'],
+                'enumNames': ['A', 'B'],
+              }),
+              'deprecatedBareEnum': Schema.fromMap({'type': 'enum'}),
+            },
+            required: ['str'],
+            additionalProperties: false,
+          ),
+        ),
+        isTrue,
+      );
+
+      // Omitted or empty properties maps are valid.
+      expect(
+        ElicitRequest.validateRequestedSchema(
+          ObjectSchema.fromMap({'type': 'object'}),
+        ),
+        isTrue,
+      );
+      expect(
+        ElicitRequest.validateRequestedSchema(
+          ObjectSchema.fromMap({
+            r'$schema': 'https://json-schema.org/draft/2020-12/schema',
+            'type': 'object',
+            'properties': {},
+          }),
+        ),
+        isTrue,
+      );
+    });
+
     test('titled enum JSON round trip', () {
       for (final property in <Schema>[
         EnumSchema.titledSingleSelect(
@@ -208,13 +272,8 @@ void main() {
           {'type': 'string'},
         ],
       ]) {
-        final requestedSchema = ObjectSchema(
-          properties: {
-            'selection': Schema.fromMap({'type': 'string', 'oneOf': oneOf}),
-          },
-        );
         expect(
-          ElicitRequest.validateRequestedSchema(requestedSchema),
+          isValidProperty({'type': 'string', 'oneOf': oneOf}),
           isFalse,
           reason: 'oneOf: $oneOf',
         );
@@ -237,14 +296,7 @@ void main() {
         ])
           {'type': type, 'oneOf': _titledSingleSelectSchema['oneOf']},
       ]) {
-        final requestedSchema = ObjectSchema(
-          properties: {'selection': Schema.fromMap(property)},
-        );
-        expect(
-          ElicitRequest.validateRequestedSchema(requestedSchema),
-          isFalse,
-          reason: 'property: $property',
-        );
+        expect(isValidProperty(property), isFalse, reason: '$property');
       }
     });
 
@@ -262,13 +314,8 @@ void main() {
             null,
             <String, Object?>{'type': 'string'},
           ]) {
-            final requestedSchema = ObjectSchema(
-              properties: {
-                'selection': Schema.fromMap({...base, key: combinatorValue}),
-              },
-            );
             expect(
-              ElicitRequest.validateRequestedSchema(requestedSchema),
+              isValidProperty({...base, key: combinatorValue}),
               isFalse,
               reason: '$key: $combinatorValue',
             );
@@ -291,34 +338,29 @@ void main() {
       );
     });
 
-    test('single-select untitled and legacy titled enums', () {
-      for (final property in <Schema>[
-        EnumSchema.untitledSingleSelect(values: ['a', 'b']),
-        Schema.fromMap({
-          'type': 'string',
-          'enum': ['a', 'b'],
-          'enumNames': ['A', 'B'],
-        }),
-      ]) {
-        expect(
-          ElicitRequest.validateRequestedSchema(
-            ObjectSchema(properties: {'selection': property}),
-          ),
-          isTrue,
-        );
-      }
-    });
-
-    test('invalid untitled, legacy, primitive, and root schemas', () {
+    test('invalid primitive, enum, and root schemas', () {
       for (final property in <Map<String, Object?>>[
-        // Missing or non-string type.
+        // Missing or invalid types.
         {},
         {'type': null},
         {'type': 7},
         {
           'type': ['string'],
         },
-        // Invalid untitled single-select enums.
+        {'type': 'null'},
+        {'type': 'unknown'},
+        // Disallowed or mistyped string keywords.
+        {'type': 'string', 'pattern': r'^(a+)+$'},
+        {'type': 'string', 'pattern': '['},
+        {'type': 'string', 'minLength': '1'},
+        {'type': 'string', 'maxLength': '1'},
+        {'type': 'string', 'default': 5},
+        {'type': 'string', 'format': 5},
+        {'type': 'string', 'format': 'bogus'},
+        {'type': 'string', 'title': 5},
+        {'type': 'string', 'description': 5},
+        {'type': 'string', 'const': 'a'},
+        // Invalid single-select and legacy enums.
         {'type': 'string', 'enum': 'a'},
         {'type': 'string', 'enum': null},
         {
@@ -329,11 +371,19 @@ void main() {
           'type': 'string',
           'enum': [1, 2],
         },
-        // Mixed shapes and invalid legacy enumNames.
+        {
+          'type': 'string',
+          'enum': ['a', 1],
+        },
         {
           'type': 'string',
           'enum': ['a'],
           'oneOf': _titledSingleSelectSchema['oneOf'],
+        },
+        {
+          'type': 'string',
+          'enum': ['a', 'b'],
+          'enumNames': ['A'],
         },
         {
           'type': 'string',
@@ -364,33 +414,54 @@ void main() {
           'oneOf': _titledSingleSelectSchema['oneOf'],
           'enumNames': ['A'],
         },
-        // Non-string primitives cannot be enums.
+        // Non-string primitives with enum keys or bad bounds.
         {
           'type': 'number',
           'enum': [1, 2],
         },
         {
+          'type': 'number',
+          'enumNames': ['One'],
+        },
+        {'type': 'number', 'minimum': '0'},
+        {'type': 'number', 'default': '1'},
+        {
           'type': 'integer',
           'enum': [1, 2],
         },
+        {
+          'type': 'integer',
+          'enumNames': ['One'],
+        },
+        {'type': 'integer', 'maximum': '10'},
         {'type': 'boolean', 'enum': 'bad'},
-        // Deprecated `type: 'enum'` with invalid enum lists.
+        {
+          'type': 'boolean',
+          'enumNames': ['True'],
+        },
+        {'type': 'boolean', 'default': 'true'},
+        // Invalid deprecated `type: 'enum'` schemas.
         {'type': 'enum', 'enum': 'bad'},
         {
           'type': 'enum',
           'enum': [1, 2],
         },
+        {
+          'type': 'enum',
+          'enumNames': ['A'],
+        },
+        {
+          'type': 'enum',
+          'enum': ['a', 'b'],
+          'enumNames': ['A'],
+        },
+        {'type': 'enum', 'pattern': '['},
+        {'type': 'enum', 'minLength': '1'},
       ]) {
-        expect(
-          ElicitRequest.validateRequestedSchema(
-            ObjectSchema(properties: {'selection': Schema.fromMap(property)}),
-          ),
-          isFalse,
-          reason: 'property: $property',
-        );
+        expect(isValidProperty(property), isFalse, reason: '$property');
       }
 
-      // Malformed root schemas return false without throwing.
+      // Invalid root schemas.
       for (final root in <Map<String, Object?>>[
         {'type': 7},
         {
@@ -415,11 +486,69 @@ void main() {
         },
         {
           'type': 'object',
+          'properties': {
+            'a': <Object?, Object?>{'type': 'string'},
+          },
+        },
+        {
+          'type': 'object',
           'properties': <String, Object?>{},
           'allOf': [
             {'type': 'object'},
           ],
         },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'oneOf': [
+            {'type': 'object'},
+          ],
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'additionalProperties': {'type': 'object'},
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'patternProperties': {
+            '.*': {'type': 'object'},
+          },
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'propertyNames': {'type': 'string'},
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'const': <String, Object?>{},
+        },
+        {'type': 'object', 'properties': <String, Object?>{}, 'required': 'a'},
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'required': [1],
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'minProperties': '1',
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'maxProperties': '1',
+        },
+        {
+          'type': 'object',
+          'properties': <String, Object?>{},
+          'unevaluatedProperties': 'no',
+        },
+        {'type': 'object', 'properties': <String, Object?>{}, r'$schema': 5},
+        {'type': 'object', 'properties': <String, Object?>{}, 'title': 5},
       ]) {
         expect(
           ElicitRequest.validateRequestedSchema(ObjectSchema.fromMap(root)),
@@ -429,227 +558,203 @@ void main() {
       }
     });
 
-    test('ElicitRequest.form asserts on invalid single-select enums', () {
+    test('a form takes both multi-select enum schemas', () {
+      for (final schema in _validMultiSelectSchemas) {
+        final requestedSchema = ObjectSchema(
+          properties: {'selection': Schema.fromMap(schema)},
+        );
+        expect(ElicitRequest.validateRequestedSchema(requestedSchema), isTrue);
+        final request = ElicitRequest.form(
+          message: 'Pick your colours',
+          requestedSchema: requestedSchema,
+        );
+        final wire = jsonDecode(jsonEncode(request)) as Map<String, Object?>;
+        expect(
+          ElicitRequest.validateRequestedSchema(
+            ObjectSchema.fromMap(
+              wire['requestedSchema'] as Map<String, Object?>,
+            ),
+          ),
+          isTrue,
+        );
+      }
+    });
+
+    test('validateRequestedSchema refuses invalid multi-select arrays', () {
       for (final property in <Map<String, Object?>>[
-        {'type': 'string', 'oneOf': 'invalid'},
+        // Freeform list, non-map items, and null items.
+        Schema.list(items: Schema.string()) as Map<String, Object?>,
+        {'type': 'array', 'items': 'red'},
+        {'type': 'array', 'items': null},
+        // Invalid untitled multi-select items.
         {
-          'type': 'string',
-          'enum': [1, 2],
+          'type': 'array',
+          'items': {
+            'type': 'number',
+            'enum': ['red', 'green'],
+          },
         },
+        {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': [1, 2],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {'type': 'string', 'enum': null},
+        },
+        {
+          'type': 'array',
+          'items': {'type': 'string', 'enum': 'red'},
+        },
+        {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': {'red', 'green'},
+          },
+        },
+        // Invalid titled multi-select items.
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': [
+              {'title': 'Red'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': [
+              {'const': '#FF0000'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {'anyOf': null},
+        },
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': ['red'],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': {'const': '#FF0000', 'title': 'Red'},
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': {
+              {'const': '#FF0000', 'title': 'Red'},
+            },
+          },
+        },
+        // Mixed keys, combinators, bad item type, and prefixItems.
+        {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': ['red'],
+            'anyOf': [
+              {'const': '#FF0000', 'title': 'Red'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'enum': ['red'],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'anyOf': [
+              {'const': '#FF0000', 'title': 'Red'},
+            ],
+            'oneOf': [
+              {'type': 'object'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'type': 'number',
+            'anyOf': [
+              {'const': '#FF0000', 'title': 'Red'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'items': {
+            'type': 7,
+            'anyOf': [
+              {'const': '#FF0000', 'title': 'Red'},
+            ],
+          },
+        },
+        {
+          'type': 'array',
+          'prefixItems': [
+            {'type': 'object'},
+          ],
+          'items': {
+            'type': 'string',
+            'enum': ['red'],
+          },
+        },
+      ]) {
+        expect(isValidProperty(property), isFalse, reason: '$property');
+      }
+    });
+
+    test('ElicitRequest.form asserts on invalid schemas', () {
+      for (final requestedSchema in <ObjectSchema>[
+        ObjectSchema(
+          properties: {
+            'selection': Schema.fromMap({'type': 'string', 'oneOf': 'invalid'}),
+          },
+        ),
+        ObjectSchema(
+          properties: {
+            'selection': Schema.fromMap({
+              'type': 'string',
+              'enum': [1, 2],
+            }),
+          },
+        ),
+        ObjectSchema(
+          properties: {'freeform': Schema.list(items: Schema.string())},
+        ),
+        ObjectSchema(
+          properties: {
+            'selection': Schema.fromMap(_validMultiSelectSchemas.first),
+            'nested': ObjectSchema(),
+          },
+        ),
       ]) {
         expect(
           () => ElicitRequest.form(
-            message: 'Choose an option',
-            requestedSchema: ObjectSchema(
-              properties: {'selection': Schema.fromMap(property)},
-            ),
+            message: 'Pick your colours',
+            requestedSchema: requestedSchema,
           ),
           throwsA(isA<AssertionError>()),
         );
       }
-    }, testOn: '!exe');
-
-    test('a form takes both multi-select enum schemas', () {
-      for (final schema in _validMultiSelectSchemas) {
-        expect(
-          () => ElicitRequest.form(
-            message: 'Pick your colours',
-            requestedSchema: ObjectSchema(
-              properties: {'selection': Schema.fromMap(schema)},
-            ),
-          ),
-          returnsNormally,
-        );
-      }
-    });
-
-    final invalidMultiSelectProperties = <Schema>[
-      // Items the client would have to type into, not choose from.
-      Schema.list(items: Schema.string()),
-      // The items key holds a value, not a schema.
-      Schema.fromMap({'type': 'array', 'items': 'red'}),
-      Schema.fromMap({'type': 'array', 'items': null}),
-      // The values are strings, but the item type is not.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'number',
-          'enum': ['red', 'green'],
-        },
-      }),
-      // The item type says string. The values are numbers.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'string',
-          'enum': [1, 2],
-        },
-      }),
-      // Null enum list.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {'type': 'string', 'enum': null},
-      }),
-      // One value where the spec asks for a list of them.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {'type': 'string', 'enum': 'red'},
-      }),
-      // A Set is iterable but is not a JSON array.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'string',
-          'enum': {'red', 'green'},
-        },
-      }),
-      // A titled entry pairs a const with a title. This one has no const.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': [
-            {'title': 'Red'},
-          ],
-        },
-      }),
-      // And this one has no title.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': [
-            {'const': '#FF0000'},
-          ],
-        },
-      }),
-      // Null anyOf list.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {'anyOf': null},
-      }),
-      // A bare value in `anyOf` is not a titled entry at all.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': ['red'],
-        },
-      }),
-      // One entry sitting in `anyOf` where a list belongs.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': {'const': '#FF0000', 'title': 'Red'},
-        },
-      }),
-      // A Set of titled values is not a JSON array.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': {
-            {'const': '#FF0000', 'title': 'Red'},
-          },
-        },
-      }),
-      // Cannot mix enum and anyOf in items.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'string',
-          'enum': ['red'],
-          'anyOf': [
-            {'const': '#FF0000', 'title': 'Red'},
-          ],
-        },
-      }),
-      // Combinators and invalid types in items.
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'string',
-          'enum': ['red'],
-          'allOf': [
-            {'type': 'object'},
-          ],
-        },
-      }),
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'anyOf': [
-            {'const': '#FF0000', 'title': 'Red'},
-          ],
-          'oneOf': [
-            {'type': 'object'},
-          ],
-        },
-      }),
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 'number',
-          'anyOf': [
-            {'const': '#FF0000', 'title': 'Red'},
-          ],
-        },
-      }),
-      Schema.fromMap({
-        'type': 'array',
-        'items': {
-          'type': 7,
-          'anyOf': [
-            {'const': '#FF0000', 'title': 'Red'},
-          ],
-        },
-      }),
-      // Disallowed prefixItems.
-      Schema.fromMap({
-        'type': 'array',
-        'prefixItems': [
-          {'type': 'object'},
-        ],
-        'items': {
-          'type': 'string',
-          'enum': ['red'],
-        },
-      }),
-    ];
-
-    test('validateRequestedSchema refuses invalid multi-select arrays', () {
-      for (final property in invalidMultiSelectProperties) {
-        expect(
-          ElicitRequest.validateRequestedSchema(
-            ObjectSchema(properties: {'freeform': property}),
-          ),
-          isFalse,
-          reason: 'property: $property',
-        );
-      }
-    });
-
-    test('refuses arrays that are not multi-select enums', () {
-      for (final property in invalidMultiSelectProperties) {
-        expect(
-          () => ElicitRequest.form(
-            message: 'Pick your colours',
-            requestedSchema: ObjectSchema(properties: {'freeform': property}),
-          ),
-          throwsA(isA<AssertionError>()),
-        );
-      }
-    }, testOn: '!exe');
-
-    test('refuses a later invalid property', () {
-      expect(
-        () => ElicitRequest.form(
-          message: 'Pick your colours',
-          requestedSchema: ObjectSchema(
-            properties: {
-              'selection': Schema.fromMap(_validMultiSelectSchemas.first),
-              'nested': ObjectSchema(),
-            },
-          ),
-        ),
-        throwsA(isA<AssertionError>()),
-      );
     }, testOn: '!exe');
 
     test('server can elicit information from client', () async {

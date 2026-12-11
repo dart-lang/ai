@@ -464,9 +464,8 @@ extension type Schema.fromMap(Map<String, Object?> _value) {
   ///
   /// This is not required, and commonly won't be present if one of the schema
   /// combinators ([allOf], [anyOf], [oneOf], or [not]) are used.
-  JsonType? get type => JsonType.values.firstWhereOrNull(
-    (t) => (_value[Keys.type] as String? ?? '') == t.typeName,
-  );
+  JsonType? get type =>
+      JsonType.values.firstWhereOrNull((t) => t.typeName == _value[Keys.type]);
 
   /// A title for this schema, should be short.
   String? get title => _value[Keys.title] as String?;
@@ -1286,102 +1285,146 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
   String? get description => _value[Keys.description] as String?;
 
   /// Whether or not this schema looks like an untitled single-select enum.
+  ///
+  /// Shallow shape check; use [isWellFormedSingleSelect] to validate.
   bool get isUntitledSingleSelect =>
-      _value[Keys.type] == JsonType.string.typeName &&
-      _value[Keys.enum_] != null;
+      type == JsonType.string && _value[Keys.enum_] != null;
 
   /// Whether or not this schema looks like a titled single-select enum.
+  ///
+  /// Shallow shape check; use [isWellFormedSingleSelect] to validate.
   bool get isTitledSingleSelect =>
-      _value[Keys.type] == JsonType.string.typeName &&
-      _value[Keys.oneOf] != null;
+      type == JsonType.string && _value[Keys.oneOf] != null;
 
   /// Whether or not this schema looks like an untitled multi-select enum.
+  ///
+  /// Shallow shape check; use [isWellFormedMultiSelect] to validate.
   bool get isUntitledMultiSelect {
     final items = _value[Keys.items];
-    return _value[Keys.type] == JsonType.list.typeName &&
+    return type == JsonType.list &&
         items is Map<String, Object?> &&
         items[Keys.enum_] != null;
   }
 
   /// Whether or not this schema looks like a titled multi-select enum.
+  ///
+  /// Shallow shape check; use [isWellFormedMultiSelect] to validate.
   bool get isTitledMultiSelect {
     final items = _value[Keys.items];
-    return _value[Keys.type] == JsonType.list.typeName &&
+    return type == JsonType.list &&
         items is Map<String, Object?> &&
         items[Keys.anyOf] != null;
   }
 
-  /// Whether this schema is a valid single-select or multi-select enum.
+  /// Whether this schema is a valid single-select, multi-select, or legacy
+  /// titled (`enumNames`) enum.
+  ///
+  /// Validates structure and types, but not option uniqueness.
   ///
   /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
-  bool get isWellFormed => isWellFormedSingleSelect || isWellFormedMultiSelect;
+  bool get isWellFormed =>
+      isWellFormedSingleSelect ||
+      isWellFormedMultiSelect ||
+      _isWellFormedLegacyTitled;
 
   /// Whether this schema is a valid single-select enum (untitled or titled).
   ///
-  /// Checks structure and types only, not option uniqueness.
+  /// Excludes legacy `enumNames` schemas (use [isWellFormed] to include them).
+  /// Validates structure and types, but not option uniqueness.
   ///
-  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#singleselectenumschema.
   bool get isWellFormedSingleSelect {
-    if (_value[Keys.type] != JsonType.string.typeName) return false;
-    final hasEnum = _value.containsKey(Keys.enum_);
-    final hasOneOf = _value.containsKey(Keys.oneOf);
-    if (hasEnum && hasOneOf) return false;
-    if (hasEnum) {
-      if (_hasCombinators(_value)) return false;
-      if (!_isStringList(_value[Keys.enum_])) return false;
-      if (_value.containsKey(Keys.enumNames) &&
-          !_isStringList(_value[Keys.enumNames])) {
-        return false;
-      }
-      return true;
+    if (type != JsonType.string ||
+        !_hasValidAnnotations(_value) ||
+        _value.containsKey(Keys.const_) ||
+        _value.containsKey(Keys.enumNames) ||
+        _hasDisallowedEnumStringKeywords(_value)) {
+      return false;
     }
-    if (hasOneOf) {
-      if (_hasCombinators(_value, except: Keys.oneOf)) return false;
-      if (_value.containsKey(Keys.enumNames)) return false;
-      return _isTitledOptionList(_value[Keys.oneOf]);
+    if (_value.containsKey(Keys.default_) && _value[Keys.default_] is! String) {
+      return false;
+    }
+    if (_value.containsKey(Keys.enum_)) {
+      return !_hasSchemaCombinators(_value) &&
+          _isStringList(_value[Keys.enum_]);
+    }
+    if (_value.containsKey(Keys.oneOf)) {
+      return !_hasSchemaCombinators(_value, except: Keys.oneOf) &&
+          _isTitledOptionList(_value[Keys.oneOf]);
     }
     return false;
+  }
+
+  bool get _isWellFormedLegacyTitled {
+    if (type != JsonType.string ||
+        _hasSchemaCombinators(_value) ||
+        !_hasValidAnnotations(_value) ||
+        _value.containsKey(Keys.const_) ||
+        _hasDisallowedEnumStringKeywords(_value)) {
+      return false;
+    }
+    if (_value.containsKey(Keys.default_) && _value[Keys.default_] is! String) {
+      return false;
+    }
+    final values = _value[Keys.enum_];
+    final names = _value[Keys.enumNames];
+    return values is List<Object?> &&
+        names is List<Object?> &&
+        _isStringList(values) &&
+        _isStringList(names) &&
+        names.length == values.length;
   }
 
   /// Whether this schema is a valid multi-select enum (untitled or titled).
   ///
   /// Checks structure and types only, not option uniqueness.
   ///
-  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#enumschema.
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#multiselectenumschema.
   bool get isWellFormedMultiSelect {
-    if (_value[Keys.type] != JsonType.list.typeName) return false;
-    if (_hasCombinators(_value) || _value.containsKey(Keys.prefixItems)) {
+    if (type != JsonType.list ||
+        _hasSchemaCombinators(_value) ||
+        _value.containsKey(Keys.prefixItems) ||
+        _value.containsKey(Keys.const_) ||
+        !_hasValidAnnotations(_value)) {
+      return false;
+    }
+    if (_value.containsKey(Keys.minItems) && _value[Keys.minItems] is! int) {
+      return false;
+    }
+    if (_value.containsKey(Keys.maxItems) && _value[Keys.maxItems] is! int) {
+      return false;
+    }
+    if (_value.containsKey(Keys.default_) &&
+        !_isStringList(_value[Keys.default_])) {
+      return false;
+    }
+    if (_value.containsKey(Keys.uniqueItems) &&
+        _value[Keys.uniqueItems] is! bool) {
+      return false;
+    }
+    if (_value.containsKey(Keys.unevaluatedItems) &&
+        _value[Keys.unevaluatedItems] is! bool) {
       return false;
     }
     final items = _value[Keys.items];
-    if (items is! Map<String, Object?>) return false;
-    final hasEnum = items.containsKey(Keys.enum_);
-    final hasAnyOf = items.containsKey(Keys.anyOf);
-    if (hasEnum && hasAnyOf) return false;
-    if (hasEnum) {
-      if (_hasCombinators(items)) return false;
-      if (items[Keys.type] != JsonType.string.typeName) return false;
-      return _isStringList(items[Keys.enum_]);
+    if (items is! Map<String, Object?> ||
+        items.containsKey(Keys.const_) ||
+        _hasDisallowedEnumStringKeywords(items)) {
+      return false;
     }
-    if (hasAnyOf) {
-      if (_hasCombinators(items, except: Keys.anyOf)) return false;
-      if (items.containsKey(Keys.type) &&
-          items[Keys.type] != JsonType.string.typeName) {
-        return false;
-      }
-      return _isTitledOptionList(items[Keys.anyOf]);
+    if (items.containsKey(Keys.enum_)) {
+      return !_hasSchemaCombinators(items) &&
+          items[Keys.type] == JsonType.string.typeName &&
+          _isStringList(items[Keys.enum_]);
+    }
+    if (items.containsKey(Keys.anyOf)) {
+      return !_hasSchemaCombinators(items, except: Keys.anyOf) &&
+          (!items.containsKey(Keys.type) ||
+              items[Keys.type] == JsonType.string.typeName) &&
+          _isTitledOptionList(items[Keys.anyOf]);
     }
     return false;
   }
-
-  static bool _hasCombinators(Map<String, Object?> value, {String? except}) =>
-      (except != Keys.allOf && value.containsKey(Keys.allOf)) ||
-      (except != Keys.anyOf && value.containsKey(Keys.anyOf)) ||
-      (except != Keys.oneOf && value.containsKey(Keys.oneOf)) ||
-      (except != Keys.not && value.containsKey(Keys.not));
-
-  static bool _isStringList(Object? values) =>
-      values is List<Object?> && values.every((value) => value is String);
 
   static bool _isTitledOptionList(Object? values) =>
       values is List<Object?> &&
@@ -1390,7 +1433,10 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
             value is Map<String, Object?> &&
             value[Keys.const_] is String &&
             value[Keys.title] is String &&
-            !_hasCombinators(value) &&
+            _hasValidAnnotations(value) &&
+            !_hasSchemaCombinators(value) &&
+            !value.containsKey(Keys.enum_) &&
+            !_hasDisallowedEnumStringKeywords(value) &&
             (!value.containsKey(Keys.type) ||
                 value[Keys.type] == JsonType.string.typeName),
       );
@@ -2162,6 +2208,25 @@ bool _isMultipleOf(num value, num factor) {
     decimals.length - int.parse(exponent.firstOrNull ?? '0'),
   );
 }
+
+bool _hasSchemaCombinators(Map<String, Object?> value, {String? except}) =>
+    (except != Keys.allOf && value.containsKey(Keys.allOf)) ||
+    (except != Keys.anyOf && value.containsKey(Keys.anyOf)) ||
+    (except != Keys.oneOf && value.containsKey(Keys.oneOf)) ||
+    (except != Keys.not && value.containsKey(Keys.not));
+
+bool _isStringList(Object? values) =>
+    values is List<Object?> && values.every((value) => value is String);
+
+bool _hasValidAnnotations(Map<String, Object?> value) =>
+    (!value.containsKey(Keys.title) || value[Keys.title] is String) &&
+    (!value.containsKey(Keys.description) || value[Keys.description] is String);
+
+bool _hasDisallowedEnumStringKeywords(Map<String, Object?> value) =>
+    value.containsKey(Keys.minLength) ||
+    value.containsKey(Keys.maxLength) ||
+    value.containsKey(Keys.pattern) ||
+    value.containsKey(Keys.format);
 
 /// An omitted `structuredContent`, since JSON `null` is a valid value.
 const _omitted = Object();
