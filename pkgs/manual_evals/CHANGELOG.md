@@ -30,3 +30,19 @@
 - Add `CodeAnalysis.grade`, which grades analyzed code from A+ to F, and
   `CodeAnalysis.countsByCode` and `countsByPath`, which count its diagnostics
   by code and by file.
+- Add `formatCodeQualityReport`, which reports the grade of analyzed code and
+  the problems in it as Markdown.
+- `analyzeCode` now fails when its directory doesn't exist or has no Dart
+  files, instead of reporting that the code has no problems.
+- Add the `manual-evals-code-quality` skill, which grades the Dart code in a
+  directory and reports the problems in it, and `runCodeAnalysisCommand`,
+  which runs a command-line tool that reports on the code in a directory.
+- Fix the trajectory and token usage reports: a turn now has the same number
+  in both, the trajectory report says "Last message" for text the model may
+  have written before calling tools (`TurnSummary.reply` is now
+  `lastMessage`), and it says that canceled calls "didn't finish".
+- Add `currentDartSdk` and `detectFlutterSdk`, which find the Dart and Flutter
+  SDKs in use, and `Finding`, which is what is known about a part of the
+  environment a conversation ran in, or why it's unknown.
+- Add `ConversationIdentity`, which says when and how a conversation was
+  started.

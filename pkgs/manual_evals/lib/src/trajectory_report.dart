@@ -119,7 +119,9 @@ final class _TrajectoryReport({
     for (final call in turn.toolCalls) {
       _writeToolCall(call);
     }
-    if (turn.reply case final reply?) _lines.add('- Replied: ${_quote(reply)}');
+    if (turn.lastMessage case final message?) {
+      _lines.add('- Last message: ${_quote(message)}');
+    }
   }
 
   /// Writes [call] with its outcome, what it acted on, and the end of its
@@ -176,9 +178,9 @@ final class _TrajectoryReport({
     final unknown = _count(toolCalls, ToolCallOutcome.unknown);
     final notes = [
       if (unfinished == 1)
-        "1 call hadn't finished, so it isn't counted in success rates."
+        "1 call didn't finish, so it isn't counted in success rates."
       else if (unfinished > 1)
-        "${formatNumber(unfinished)} calls hadn't finished, so they aren't "
+        "${formatNumber(unfinished)} calls didn't finish, so they aren't "
             'counted in success rates.',
       if (unknown == 1)
         "1 command didn't report an exit code, so it isn't counted in success "

@@ -7,7 +7,11 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'process.dart';
+
 /// How serious a [Diagnostic] is.
+///
+/// The severities are in order, with the most serious first.
 enum DiagnosticSeverity {
   /// The code is invalid, for example because it doesn't compile.
   error,
@@ -136,22 +140,15 @@ final class CodeAnalysisException(
   String toString() => message;
 }
 
-/// Runs [executable] with [arguments] and returns its result, the way
-/// `Process.run` does.
-typedef ProcessRunner = Future<ProcessResult> Function(
-  String executable,
-  List<String> arguments,
-);
-
 /// Analyzes the Dart code in [directory] with `dart analyze`.
 ///
 /// The analyzer is run with [runProcess], which defaults to starting a
 /// process. It's the analyzer of the Dart SDK that is running this program,
 /// if that can be found, and otherwise the `dart` on the path.
 ///
-/// Throws a [CodeAnalysisException] if the analyzer can't be run, if it
-/// reports no results, for example because [directory] doesn't exist, or if
-/// its results aren't understood.
+/// Throws a [CodeAnalysisException] if [directory] isn't a directory or has
+/// no Dart files to analyze, if the analyzer can't be run or reports no
+/// results, or if its results aren't understood.
 Future<CodeAnalysis> analyzeCode(
   String directory, {
   ProcessRunner? runProcess,
@@ -159,9 +156,18 @@ Future<CodeAnalysis> analyzeCode(
   // The analyzer reports the canonical paths of files, so analyze the
   // canonical path of the directory, to tell which files are in it.
   final canonicalDirectory = _canonicalPath(directory);
+  if (!Directory(canonicalDirectory).existsSync()) {
+    throw CodeAnalysisException('Directory not found: $canonicalDirectory');
+  }
+  // The analyzer reports no problems in a directory without code, which
+  // would make it look like the best code there can be.
+  if (!await _hasDartFiles(canonicalDirectory)) {
+    throw CodeAnalysisException('No Dart files in $canonicalDirectory');
+  }
+
   final ProcessResult result;
   try {
-    result = await (runProcess ?? _runProcess)(_dartExecutable, [
+    result = await (runProcess ?? defaultProcessRunner)(_dartExecutable, [
       'analyze',
       '--format=json',
       canonicalDirectory,
@@ -174,11 +180,10 @@ Future<CodeAnalysis> analyzeCode(
   // ran, so tell that from its output.
   final output = '${result.stdout}';
   if (output.trim().isEmpty) {
-    final reason = LineSplitter.split('${result.stderr}')
-        .firstWhere((line) => line.trim().isNotEmpty, orElse: () => '');
+    final reason = firstLine(result.stderr);
     throw CodeAnalysisException(
       'The Dart analyzer reported no results (exit code ${result.exitCode})'
-      '${reason.isEmpty ? '.' : ': $reason'}',
+      '${reason == null ? '.' : ': $reason'}',
     );
   }
   return parseAnalyzerOutput(output, directory: canonicalDirectory);
@@ -255,6 +260,34 @@ const _severities = {
   'INFO': DiagnosticSeverity.info,
 };
 
+/// Whether [directory] has a Dart file that the analyzer analyzes.
+///
+/// Like the analyzer, this follows links, and skips files and directories
+/// whose names start with a dot, such as `.dart_tool`.
+Future<bool> _hasDartFiles(String directory) async {
+  // The directories that were listed, by their paths with links resolved, so
+  // that links that loop aren't followed forever.
+  final listed = <String>{};
+  final toList = [Directory(directory)];
+  try {
+    while (toList.isNotEmpty) {
+      final next = toList.removeLast();
+      if (!listed.add(await next.resolveSymbolicLinks())) continue;
+      await for (final entity in next.list()) {
+        if (p.basename(entity.path).startsWith('.')) continue;
+        if (entity is Directory) {
+          toList.add(entity);
+        } else if (entity is File && p.extension(entity.path) == '.dart') {
+          return true;
+        }
+      }
+    }
+    return false;
+  } on FileSystemException catch (e) {
+    throw CodeAnalysisException("Can't read $directory: ${e.message}");
+  }
+}
+
 /// Returns [path] as an absolute path with symbolic links resolved, or just
 /// as an absolute path if it doesn't exist.
 String _canonicalPath(String path) {
@@ -277,15 +310,3 @@ String get _dartExecutable {
   );
   return File(dart).existsSync() ? dart : 'dart';
 }
-
-/// Runs a process, reading its output as UTF-8, which is what the analyzer
-/// writes even where it isn't the system encoding, as on Windows.
-Future<ProcessResult> _runProcess(String executable, List<String> arguments) =>
-    Process.run(
-      executable,
-      arguments,
-      stdoutEncoding: _utf8,
-      stderrEncoding: _utf8,
-    );
-
-const _utf8 = Utf8Codec(allowMalformed: true);

@@ -80,8 +80,22 @@ base mixin LoggingSupport on MCPServer {
   /// method, and not on 2026-07-28. `handleStreamableHttpRequest` answers it
   /// with `404` on that revision anyway, so this is what a transport calling
   /// `handleRequestScopedMessage` on its own gets instead.
+  ///
+  /// Throws an [RpcException] with the `-32602` code if `request.level` is not
+  /// one of the [LoggingLevel] names. See
+  /// https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging#error-handling.
   FutureOr<EmptyResult> handleSetLevel(SetLevelRequest request) {
-    loggingLevel = request.level;
+    final rawLevel = (request as Map<String, Object?>)[Keys.level];
+    loggingLevel = LoggingLevel.values.firstWhere(
+      (level) => level.name == rawLevel,
+      orElse:
+          () =>
+              throw RpcException.invalidParams(
+                'The level was "$rawLevel", which is not one of the '
+                'logging levels: '
+                '${LoggingLevel.values.map((level) => level.name).join(', ')}',
+              ),
+    );
     return EmptyResult();
   }
 }

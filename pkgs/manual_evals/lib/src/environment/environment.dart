@@ -1,0 +1,42 @@
+// Copyright (c) 2026, the Dart project authors.  Please see the AUTHORS file
+// for details. All rights reserved. Use of this source code is governed by a
+// BSD-style license that can be found in the LICENSE file.
+
+/// Which conversation an environment belongs to: when it was created, and
+/// how it was started.
+final class const ConversationIdentity({
+  /// The ID of the conversation that the user started and that this one
+  /// descends from, which is this conversation's own ID if the user started
+  /// it.
+  required final String rootId,
+
+  /// The ID of the conversation that started this one as a subagent, or
+  /// `null` if the user started it.
+  final String? parentId,
+
+  /// When the conversation was created, if that's reported.
+  final DateTime? createdAt,
+
+  /// The type of agent that this conversation was started as, if it's a
+  /// subagent and its type is reported.
+  ///
+  /// Users and plugins can define agents of their own, so any name can be a
+  /// type.
+  final String? agentType,
+
+  /// The role that this conversation was given when it was started, if it's
+  /// a subagent and its role is reported.
+  ///
+  /// This is a description that the agent that started it wrote, such as
+  /// "Test reviewer", not one of a set of roles.
+  final String? role,
+
+  /// The model that this conversation was started with, if that's reported.
+  ///
+  /// It's named the way the agent's runtime names it, which isn't
+  /// necessarily how the model is known to users.
+  final String? model,
+}) {
+  /// Whether another conversation started this one.
+  bool get isSubagent => parentId != null;
+}

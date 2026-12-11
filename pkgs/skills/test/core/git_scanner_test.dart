@@ -29,10 +29,19 @@ void main() {
                 d.dir(gitRepo.pathSegment, [
                   d.dir('skills', [
                     d.dir('my_pkg-buttons', [
-                      d.file('SKILL.md', '---\nname: my_pkg-buttons\n---\n'),
+                      d.file(
+                        'SKILL.md',
+                        '---\nname: my_pkg-buttons\ndescription: Buttons helper.\nmetadata:\n  install-from: git\n---\n',
+                      ),
                     ]),
                     d.dir('my_pkg-forms', [
                       d.file('SKILL.md', '---\nname: my_pkg-forms\n---\n'),
+                    ]),
+                    d.dir('my_pkg-tables', [
+                      d.file(
+                        'SKILL.md',
+                        '---\nname: my_pkg-tables\nmetadata:\n  install-from: package\n---\n',
+                      ),
                     ]),
                   ]),
                 ]),
@@ -57,6 +66,9 @@ void main() {
           expect(s.gitUrl, equals('https://github.com/owner/repo.git'));
           expect(s.skillPath, contains(p.join('skills', s.skillName)));
         }
+        expect({
+          for (final s in skills) s.skillName: s.description,
+        }, equals({'my_pkg-buttons': 'Buttons helper.', 'my_pkg-forms': null}));
       },
     );
 

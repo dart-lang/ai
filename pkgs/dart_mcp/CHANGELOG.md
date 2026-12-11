@@ -25,6 +25,21 @@
   instead of a `-32000` error with a stack trace.
 - **BREAKING**: `tools/call` for an unknown tool now throws a `-32602`
   `RpcException` with `data.name` instead of returning an `isError` result.
+- Answer `logging/setLevel` with a level that is not a `LoggingLevel` name
+  with a `-32602` error instead of a `-32000` error with a stack trace.
+- Stop `RootsTrackingSupport` from sending `roots/list` on 2026-07-28, which
+  removed it. `roots` resolves to an empty list there without logging an
+  error, and `rootsListChanged` stays `null` since the notification is gone
+  too.
+- Resolve `RootsTrackingSupport.roots` to an empty list when the client did not
+  declare the roots capability, instead of never completing.
+  The missing capability warning is skipped on 2026-07-28 and later, where
+  `RootsTrackingSupport` never asks for roots.
+- Deprecate `RootsTrackingSupport`, since 2026-07-28 deprecated the roots
+  feature
+  ([SEP-2577](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577)).
+  Take directories or files through tool parameters, resource URIs or server
+  configuration instead.
 - Fix `IntegerSchema` rejecting integers when `multipleOf` is fractional, such
   as `1` with `multipleOf: 0.1`. `IntegerSchema` and `NumberSchema` now share
   one exact `multipleOf` check that compares the decimal values of both

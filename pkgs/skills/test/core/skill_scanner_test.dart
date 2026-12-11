@@ -24,6 +24,8 @@ void main() {
 ---
 name: my_package-code-gen
 description: Generates code.
+metadata:
+  install-from: package
 ---
 
 # Code Gen
@@ -42,6 +44,12 @@ description: Designs APIs.
 
 Instructions.
 '''),
+          ]),
+          d.dir('my_package-git-only', [
+            d.file(
+              'SKILL.md',
+              '---\nname: my_package-git-only\nmetadata:\n  install-from: git\n---\n',
+            ),
           ]),
         ]),
       ]).create();
@@ -74,6 +82,19 @@ Instructions.
         expect(skill.skillPath, contains(p.join('my_package', 'skills')));
         expect(skill.packageName, equals('my_package'));
       }
+    });
+
+    test('when scanning then descriptions are parsed', () async {
+      final scanner = SkillScanner(logger);
+      final skills = await scanner.scanPackage(package);
+
+      expect(
+        {for (final s in skills) s.skillName: s.description},
+        equals({
+          'my_package-code-gen': 'Generates code.',
+          'my-package-api-design': 'Designs APIs.',
+        }),
+      );
     });
   });
 
