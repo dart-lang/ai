@@ -281,7 +281,14 @@ validateRootConfig(
     );
   }
   final rootUri = Uri.tryParse(rootUriString);
-  if (rootUri == null || rootUri.scheme != 'file') {
+  if (rootUri == null) {
+    return (
+      root: null,
+      paths: null,
+      errorResult: invalidFileUriResponse(rootUriString),
+    );
+  }
+  if (rootUri.scheme != 'file') {
     return (
       root: null,
       paths: null,
