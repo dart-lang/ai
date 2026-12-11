@@ -1735,6 +1735,27 @@ void main() {
               'multipleOf: 0 is currently ignored, data should pass regardless',
         );
       });
+
+      test('NaN fails numeric bounds', () {
+        expectFailuresMatch(NumberSchema(minimum: 0), double.nan, [
+          ValidationError(ValidationErrorType.minimumNotMet, path: const []),
+        ]);
+        expectFailuresMatch(NumberSchema(maximum: 10), double.nan, [
+          ValidationError(ValidationErrorType.maximumExceeded, path: const []),
+        ]);
+        expectFailuresMatch(NumberSchema(exclusiveMinimum: 0), double.nan, [
+          ValidationError(
+            ValidationErrorType.exclusiveMinimumNotMet,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(NumberSchema(exclusiveMaximum: 10), double.nan, [
+          ValidationError(
+            ValidationErrorType.exclusiveMaximumExceeded,
+            path: const [],
+          ),
+        ]);
+      }, skip: 'NumberSchema allows NaN to pass bounds');
     });
 
     group('Integer Specific', () {
@@ -1862,6 +1883,28 @@ void main() {
               'multipleOf: 0 is currently ignored, data should pass regardless',
         );
       });
+
+      test('non-finite doubles fail with typeMismatch', () {
+        final schema = IntegerSchema(minimum: 0, maximum: 10);
+        for (final value in [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          expectFailuresMatch(schema, value, [
+            ValidationError(ValidationErrorType.typeMismatch, path: const []),
+          ], reason: 'value=$value');
+        }
+      }, skip: 'IntegerSchema throws on non-finite doubles');
+
+      test('accepts large whole doubles and negative zero', () {
+        expectFailuresMatch(IntegerSchema(), -0.0, []);
+        expectFailuresMatch(IntegerSchema(), 1e20, []);
+        expectFailuresMatch(IntegerSchema(minimum: 1e19), 1e20, []);
+        expectFailuresMatch(IntegerSchema(maximum: 1e19), 1e20, [
+          ValidationError(ValidationErrorType.maximumExceeded, path: const []),
+        ]);
+      }, skip: 'IntegerSchema clamps large doubles');
     });
 
     group('EnumSchemas', () {
@@ -2315,6 +2358,206 @@ void main() {
             [ValidationError(ValidationErrorType.typeMismatch, path: const [])],
           );
         },
+      );
+
+      test(
+        'Object with sibling additionalProperties: false and combinators',
+        () {
+          // Sibling `additionalProperties: false` should not leak into
+          // combinator sub-schemas that only mention a subset of properties.
+          final anyOfSchema = Schema.fromMap({
+            'type': JsonType.object.typeName,
+            'properties': {'a': IntegerSchema(), 'b': IntegerSchema()},
+            'additionalProperties': false,
+            'anyOf': [
+              ObjectSchema(required: ['a']),
+              ObjectSchema(required: ['b']),
+            ],
+          });
+          expectFailuresMatch(anyOfSchema, {'a': 1}, []);
+          expectFailuresMatch(anyOfSchema, {'b': 2}, []);
+          expectFailuresMatch(anyOfSchema, {'a': 1, 'b': 2}, []);
+          expectFailuresMatch(anyOfSchema, <String, Object?>{}, [
+            ValidationError(ValidationErrorType.anyOfNotMet, path: const []),
+          ]);
+          expectFailuresMatch(
+            anyOfSchema,
+            {'a': 1, 'c': 3},
+            [
+              ValidationError(
+                ValidationErrorType.additionalPropertyNotAllowed,
+                path: const [],
+              ),
+            ],
+          );
+
+          final allOfSchema = Schema.fromMap({
+            'type': JsonType.object.typeName,
+            'properties': {'a': IntegerSchema(), 'b': IntegerSchema()},
+            'additionalProperties': false,
+            'allOf': [
+              ObjectSchema(properties: {'b': IntegerSchema()}, required: ['a']),
+            ],
+          });
+          expectFailuresMatch(allOfSchema, {'a': 1}, []);
+
+          final notSchema = Schema.fromMap({
+            'type': JsonType.object.typeName,
+            'properties': {'a': StringSchema(), 'b': IntegerSchema()},
+            'additionalProperties': false,
+            'not': [
+              ObjectSchema(properties: {'b': IntegerSchema()}, required: ['a']),
+            ],
+          });
+          // Matches the `not` sub-schema.
+          expectFailuresMatch(
+            notSchema,
+            {'a': 'x'},
+            [
+              ValidationError(
+                ValidationErrorType.notConditionViolated,
+                path: const [],
+              ),
+            ],
+          );
+          expectFailuresMatch(notSchema, {'b': 1}, []);
+        },
+        skip: 'Combinators inherit sibling constraints',
+      );
+
+      test('Object with unevaluatedProperties: false collects combinator '
+          'annotations', () {
+        // allOf: every branch contributes.
+        final allOfSchema = Schema.fromMap({
+          'type': JsonType.object.typeName,
+          'allOf': [
+            ObjectSchema(properties: {'a': IntegerSchema()}),
+            ObjectSchema(properties: {'b': StringSchema()}),
+          ],
+          'unevaluatedProperties': false,
+        });
+        expectFailuresMatch(allOfSchema, {'a': 1, 'b': 'ok'}, []);
+        expectFailuresExact(
+          allOfSchema,
+          {'a': 1, 'b': 'ok', 'c': true},
+          [
+            ValidationError(
+              ValidationErrorType.unevaluatedPropertyNotAllowed,
+              path: ['c'],
+              details: 'Unevaluated property "c" is not allowed',
+            ),
+          ],
+        );
+
+        // anyOf: all passing branches contribute; failed branches do not.
+        final anyOfSchema = Schema.fromMap({
+          'type': JsonType.object.typeName,
+          'anyOf': [
+            ObjectSchema(properties: {'a': IntegerSchema()}),
+            ObjectSchema(properties: {'b': StringSchema()}),
+          ],
+          'unevaluatedProperties': false,
+        });
+        expectFailuresMatch(anyOfSchema, {'a': 1, 'b': 'ok'}, []);
+        expectFailuresMatch(
+          anyOfSchema,
+          {'a': 1, 'b': 999},
+          [
+            ValidationError(
+              ValidationErrorType.unevaluatedPropertyNotAllowed,
+              path: const [],
+            ),
+          ],
+        );
+
+        // oneOf: passing branch with additionalProperties: true.
+        final oneOfSchema = Schema.fromMap({
+          'type': JsonType.object.typeName,
+          'unevaluatedProperties': false,
+          'oneOf': [
+            ObjectSchema(
+              properties: {'a': StringSchema()},
+              additionalProperties: true,
+            ),
+            ObjectSchema(properties: {'a': IntegerSchema()}),
+          ],
+        });
+        expectFailuresMatch(oneOfSchema, {'a': 'hi', 'extra': 1}, []);
+
+        // not: never contributes annotations.
+        final notSchema = Schema.fromMap({
+          'type': JsonType.object.typeName,
+          'unevaluatedProperties': false,
+          'not': [
+            ObjectSchema(properties: {'a': StringSchema()}, required: ['a']),
+          ],
+        });
+        expectFailuresMatch(
+          notSchema,
+          {'a': 1},
+          [
+            ValidationError(
+              ValidationErrorType.unevaluatedPropertyNotAllowed,
+              path: const [],
+            ),
+          ],
+        );
+      }, skip: 'unevaluatedProperties ignores combinator annotations');
+
+      test(
+        'List with unevaluatedItems: false collects combinator annotations',
+        () {
+          final allOfSchema = Schema.fromMap({
+            'type': JsonType.list.typeName,
+            'prefixItems': [StringSchema()],
+            'allOf': [
+              ListSchema(prefixItems: [StringSchema(), IntegerSchema()]),
+            ],
+            'unevaluatedItems': false,
+          });
+          expectFailuresMatch(allOfSchema, ['a', 1], []);
+          expectFailuresExact(
+            allOfSchema,
+            ['a', 1, true],
+            [
+              ValidationError(
+                ValidationErrorType.unevaluatedItemNotAllowed,
+                path: ['2'],
+                details: 'Unevaluated item in list at index 2',
+              ),
+            ],
+          );
+
+          // anyOf: passing branch evaluates all items.
+          final anyOfSchema = Schema.fromMap({
+            'type': JsonType.list.typeName,
+            'anyOf': [
+              ListSchema(prefixItems: [StringSchema()]),
+              ListSchema(items: StringSchema()),
+            ],
+            'unevaluatedItems': false,
+          });
+          expectFailuresMatch(anyOfSchema, ['a', 'b'], []);
+          expectFailuresMatch(
+            anyOfSchema,
+            ['a', 1],
+            [
+              ValidationError(
+                ValidationErrorType.unevaluatedItemNotAllowed,
+                path: const [],
+              ),
+            ],
+          );
+
+          // Nested unevaluatedItems: true evaluates remaining items.
+          final nestedTrueSchema = Schema.fromMap({
+            'type': JsonType.list.typeName,
+            'allOf': [ListSchema(unevaluatedItems: true)],
+            'unevaluatedItems': false,
+          });
+          expectFailuresMatch(nestedTrueSchema, [1, 'a', true], []);
+        },
+        skip: 'unevaluatedItems ignores combinator annotations',
       );
 
       test(
