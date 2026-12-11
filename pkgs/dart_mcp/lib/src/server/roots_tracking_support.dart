@@ -102,7 +102,7 @@ base mixin RootsTrackingSupport on LoggingSupport {
           protocolVersion.methodIsValid(ListRootsRequest.methodName)) {
         result = await sendRequest<ListRootsResult>(
           ListRootsRequest.methodName,
-          ListRootsRequest(),
+          request: ListRootsRequest(),
         );
       }
     } on RpcException catch (e) {

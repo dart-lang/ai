@@ -115,7 +115,7 @@ void main() {
     expect(result.content.single, TestMCPServerWithTools.helloWorldContent);
 
     expect(
-      await serverConnection.listTools(ListToolsRequest()),
+      await serverConnection.listTools(request: ListToolsRequest()),
       toolsResult,
       reason: 'can list tools with a non-null request object',
     );
