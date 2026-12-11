@@ -491,7 +491,26 @@ base mixin DartAnalyzerSupport
   /// Dispatches the request to the appropriate handler based on the `command`
   /// argument.
   Future<CallToolResult> _lsp(CallToolRequest request) async {
-    await ensureRootsForRequest(request);
+    if (request.arguments?[ParameterNames.uri] case final String uri) {
+      final knownRoots = await roots;
+      if (knownRoots.isEmpty) {
+        return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
+      }
+      final parsedUri = Uri.tryParse(uri);
+      if (parsedUri == null || parsedUri.scheme != 'file') {
+        return invalidRootSchemeResponse(uri);
+      }
+      if (tryFromFileUri(parsedUri, fileSystem) == null) {
+        return invalidFileUriResponse(uri);
+      }
+      if (!knownRoots.any((r) => isUnderRoot(r, uri, fileSystem))) {
+        final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
+        return rootErrorResult(
+          'URI `$uri` is not under any registered project root:\n\n$registered',
+          CallToolFailureReason.invalidRootPath,
+        );
+      }
+    }
     return withAnalysisServer((
       analysisServer,
       analyzerReadyTimeMs,
