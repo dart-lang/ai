@@ -2422,7 +2422,6 @@ void main() {
           );
           expectFailuresMatch(notSchema, {'b': 1}, []);
         },
-        skip: 'Combinators inherit sibling constraints',
       );
 
       test('Object with unevaluatedProperties: false collects combinator '

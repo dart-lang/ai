@@ -60,6 +60,9 @@
 - Reject `NaN` and `±Infinity` with `typeMismatch` in `IntegerSchema` instead
   of throwing, accept large whole doubles, and reject `NaN` against numeric
   bounds in `NumberSchema`.
+- Validate `allOf`, `anyOf`, `oneOf`, and `not` sub-schemas independently of
+  sibling keywords (inheriting only `type` if omitted) so constraints like
+  `additionalProperties: false` do not leak into them.
 
 ## 0.6.0-beta.0
 
