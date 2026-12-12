@@ -1299,6 +1299,40 @@ void main() {
     await streamDone.future;
   });
 
+  test('listen omits explicit meta after initializeAcrossVersions settles on '
+      '2026-07-28', () async {
+    final autoEnv = TestEnvironment(TestMCPClient(), _SubscribingServer.new);
+    final initialized = await autoEnv.serverConnection.initializeAcrossVersions(
+      MCPServerInitialization(
+        protocolVersion: ProtocolVersion.v2026_07_28,
+        clientCapabilities: autoEnv.client.capabilities,
+        clientInfo: autoEnv.client.implementation,
+        logLevel: LoggingLevel.warning,
+      ),
+    );
+    expect(initialized.protocolVersion, ProtocolVersion.v2026_07_28);
+
+    final subscription = autoEnv.serverConnection.listen(
+      SubscriptionFilter(toolsListChanged: true),
+    );
+    final events = <SubscriptionNotification>[];
+    final listener = subscription.notifications.listen(events.add);
+    addTearDown(listener.cancel);
+    final accepted = await subscription.acknowledged.timeout(
+      const Duration(seconds: 5),
+    );
+    expect(accepted.toolsListChanged, isTrue);
+
+    autoEnv.server.registerTool(
+      Tool(name: 'dynamic', inputSchema: ObjectSchema()),
+      (_) => CallToolResult(content: const []),
+    );
+    await pumpEventQueue();
+    expect(events, hasLength(1));
+    expect(events.single.method, ToolListChangedNotification.methodName);
+    await subscription.close();
+  });
+
   group('legacy subscriptions', () {
     late TestEnvironment<TestMCPClient, _LegacyServer> legacy;
 
@@ -1875,4 +1909,23 @@ void main() {
       );
     });
   });
+
+  test(
+    'listen() throws StateError on 2026-07-28 stdio without initialization or '
+    'explicit meta',
+    () {
+      final controller = StreamChannelController<Map<String, Object?>>();
+      final connection = ServerConnection.fromStreamChannel(controller.foreign)
+        ..protocolVersion = ProtocolVersion.v2026_07_28;
+      addTearDown(() async {
+        await connection.shutdown();
+        await controller.local.sink.close();
+      });
+
+      expect(
+        () => connection.listen(SubscriptionFilter(toolsListChanged: true)),
+        throwsStateError,
+      );
+    },
+  );
 }

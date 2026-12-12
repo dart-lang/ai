@@ -11,11 +11,27 @@ base mixin LoggingSupport on MCPServer {
   /// The level at or above which [log] sends messages, or `null` to send none.
   ///
   /// On 2026-07-28 `initialize` sets this to
-  /// [MCPServerInitialization.logLevel], overwriting any default the server
-  /// chose for itself. Earlier revisions keep that default, start at
-  /// [LoggingLevel.warning] when there is none, and serve `logging/setLevel`
-  /// to move it.
-  LoggingLevel? loggingLevel;
+  /// [MCPServerInitialization.logLevel], overwriting any server default.
+  /// Inside a 2026-07-28 request handler, reads that request's `_meta`
+  /// envelope; setting it throws a [StateError]. Earlier revisions keep that
+  /// default, start at [LoggingLevel.warning] when there is none, and serve
+  /// `logging/setLevel` to move it.
+  LoggingLevel? get loggingLevel {
+    final requestInit = currentRequestInitialization;
+    return requestInit != null ? requestInit.logLevel : _loggingLevel;
+  }
+
+  set loggingLevel(LoggingLevel? value) {
+    if (currentRequestInitialization != null) {
+      throw StateError(
+        'Cannot set connection-wide loggingLevel inside a 2026-07-28 request '
+        'handler; logLevel comes from the request _meta envelope.',
+      );
+    }
+    _loggingLevel = value;
+  }
+
+  LoggingLevel? _loggingLevel;
 
   @override
   FutureOr<void> initialize(MCPServerInitialization initialization) async {

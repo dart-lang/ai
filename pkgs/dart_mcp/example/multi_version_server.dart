@@ -5,12 +5,11 @@
 /// One [MCPServer] subclass, serving one tool to 2026-07-28 clients and to
 /// clients on the revisions before it.
 ///
-/// With no arguments it serves stdio, where
-/// `example/multi_version_client.dart` drives it. With `--http` it serves the
-/// same class over Streamable HTTP, the transport 2026-07-28 added, and prints
-/// two `curl` commands. The tool answers with an [InputRequiredResult] either
-/// way; on stdio this package sends that as the `elicitation/create` an older
-/// client has.
+/// With no arguments it serves stdio for both 2026-07-28 and older clients
+/// (driven by `example/multi_version_client.dart`). With `--http` it serves
+/// Streamable HTTP and prints two `curl` commands. The tool always returns
+/// [InputRequiredResult]; for older stdio clients this package converts it to
+/// `elicitation/create`.
 library;
 
 import 'dart:io' as io;
@@ -114,7 +113,8 @@ curl -sS $endpoint \\
 ///
 /// The tool is written once, for 2026-07-28, and never reads
 /// [MCPServer.protocolVersion].
-base class MCPServerWithInputRequired extends MCPServer with ToolsSupport {
+base class MCPServerWithInputRequired extends MCPServer
+    with ToolsSupport, SubscriptionsSupport {
   MCPServerWithInputRequired(super.channel)
     : super.fromStreamChannel(
         implementation: Implementation(

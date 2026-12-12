@@ -7,14 +7,23 @@ part of 'server.dart';
 /// A mixin for MCP servers which serve `subscriptions/listen` requests.
 ///
 /// Stamps the subscription ID on the acknowledgement and holds the request
-/// until shutdown. A `package:json_rpc_2` handler does not receive that ID,
-/// so a transport sets [nextSubscriptionId] before delivering the request.
-/// [handleRequestScopedMessage] does. A request without one is refused.
+/// until shutdown. Uses [nextSubscriptionId] if set, or falls back to
+/// [currentRequestId] on 2026-07-28 stdio requests; refuses the request if
+/// neither is available.
 ///
 /// See https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions.
 base mixin SubscriptionsSupport on MCPServer {
-  /// Ends each open subscription, under the ID it was opened with.
-  final Map<RequestId, Completer<void>> _subscriptions = {};
+  /// Open subscriptions keyed by request ID.
+  final Map<
+    RequestId,
+    ({
+      Completer<void> end,
+      SubscriptionFilter accepted,
+      Set<String> resourceUris,
+      bool Function() isActive,
+    })
+  >
+  _subscriptions = {};
 
   /// The first [shutdown] call, which every later one waits on.
   Completer<void>? _shutdown;
@@ -22,12 +31,11 @@ base mixin SubscriptionsSupport on MCPServer {
   /// Listens for cancellations naming one of [_subscriptions].
   StreamSubscription<CancelledNotification>? _cancellationSubscription;
 
-  /// The ID the next `subscriptions/listen` request opens its subscription
-  /// under.
+  /// The ID for the next `subscriptions/listen` request.
   ///
-  /// A handler cannot read the JSON-RPC ID of the request it answers, and a
-  /// subscription is named by that ID. The transport serving the request sets
-  /// this before delivering it. Leaving it `null` refuses the request.
+  /// On 2026-07-28 stdio, [handleSubscriptionsListen] falls back to
+  /// [currentRequestId] when this is `null`. Other transports must set this
+  /// before delivering the request, or it is refused.
   RequestId? nextSubscriptionId;
 
   /// Advertises every registered capability, since this server serves the
@@ -54,8 +62,8 @@ base mixin SubscriptionsSupport on MCPServer {
         final id = notification.requestId;
         if (id == null) return;
         final subscription = _subscriptions[id];
-        if (subscription != null && !subscription.isCompleted) {
-          subscription.complete();
+        if (subscription != null && !subscription.end.isCompleted) {
+          subscription.end.complete();
         }
       });
     }
@@ -77,7 +85,7 @@ base mixin SubscriptionsSupport on MCPServer {
       final open = _subscriptions.values.toList();
       _subscriptions.clear();
       for (final subscription in open) {
-        if (!subscription.isCompleted) subscription.complete();
+        if (!subscription.end.isCompleted) subscription.end.complete();
       }
       await _cancellationSubscription?.cancel();
       if (open.isNotEmpty && isActive) {
@@ -109,7 +117,9 @@ base mixin SubscriptionsSupport on MCPServer {
   FutureOr<SubscriptionsListenResult> handleSubscriptionsListen(
     SubscriptionsListenRequest request,
   ) async {
-    final subscriptionId = nextSubscriptionId;
+    final subscriptionId =
+        nextSubscriptionId ??
+        (_lifecycle == _ServerLifecycle.modern ? currentRequestId : null);
     nextSubscriptionId = null;
     final fields = request as Map<String, Object?>;
     final notifications = fields[Keys.notifications];
@@ -183,8 +193,13 @@ base mixin SubscriptionsSupport on MCPServer {
       );
     }
     final subscriptionEnd = Completer<void>();
-    _subscriptions[subscriptionId] = subscriptionEnd;
     final resourceUris = {...?accepted.resourceSubscriptions};
+    _subscriptions[subscriptionId] = (
+      end: subscriptionEnd,
+      accepted: accepted,
+      resourceUris: resourceUris,
+      isActive: captureIncomingRequestActivity(),
+    );
     try {
       if (this case final ResourcesSupport resources) {
         for (final uri in resourceUris) {

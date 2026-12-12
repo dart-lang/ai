@@ -1,5 +1,15 @@
 ## 0.6.0-wip
 
+- Support MCP 2026-07-28 over stdio:
+  - `MCPServer.fromStreamChannel` now supports both 2026-07-28 and legacy
+    `initialize` handshakes. Pass `supportRequestScoped: false` to serve legacy
+    only.
+  - `ServerConnection` now stamps `params._meta` envelopes on 2026-07-28
+    requests after `initializeAcrossVersions` or when `initialization` is passed
+    to `ServerConnection.fromStreamChannel`.
+  - Make `meta` optional on `ServerConnection.listen` when the connection or
+    channel supplies the envelope.
+  - Add an optional `logLevel` parameter to `streamableHttpClientChannel`.
 - Support titled single-select enums in form elicitation requests and tighten
   elicitation and enum schema validation. Add `EnumSchema.isWellFormed` and
   `EnumSchema.isWellFormedSingleSelect`.

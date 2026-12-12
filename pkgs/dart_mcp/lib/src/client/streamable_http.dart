@@ -20,22 +20,23 @@ import '../utils/streamable_http.dart';
 /// Creates a [StreamChannel] that POSTs each JSON-RPC message to [uri].
 ///
 /// [protocolVersion] must have [ProtocolVersion.supportsStreamableHttp] and is
-/// written to `_meta` and `MCP-Protocol-Version`. [clientCapabilities] and
-/// [clientInfo] merge into `_meta`. JSON replies use `jsonDecode` and SSE
-/// replies use [sseMessageStream]. A failed POST is a JSON-RPC error for that
-/// request ID, or an error on the channel itself when it carried a
-/// notification. Notifications have no ID to carry an error. A response
-/// stream that ends without answering the request fails it the same way. A
-/// `202` on a notification is not an inbound message. Valid `x-mcp-header`
-/// annotations from `tools/list` are mirrored on later `tools/call` requests.
-/// Invalid tool definitions are dropped. The [headers] map is written to each
-/// POST, and the protocol's own headers override it. Does not send
-/// `initialize`.
+/// written to `_meta` and `MCP-Protocol-Version`. [clientCapabilities],
+/// [clientInfo], and [logLevel] merge into `_meta`. JSON replies use
+/// `jsonDecode` and SSE replies use [sseMessageStream]. A failed POST is a
+/// JSON-RPC error for that request ID, or an error on the channel itself when
+/// it carried a notification. Notifications have no ID to carry an error. A
+/// response stream that ends without answering the request fails it the same
+/// way. A `202` on a notification is not an inbound message. Valid
+/// `x-mcp-header` annotations from `tools/list` are mirrored on later
+/// `tools/call` requests. Invalid tool definitions are dropped. The [headers]
+/// map is written to each POST, and the protocol's own headers override it.
+/// Does not send `initialize`.
 StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
   Uri uri, {
   required ProtocolVersion protocolVersion,
   required ClientCapabilities clientCapabilities,
   Implementation? clientInfo,
+  LoggingLevel? logLevel,
   Map<String, String>? headers,
 }) {
   if (!protocolVersion.supportsStreamableHttp) {
@@ -68,6 +69,7 @@ StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
           protocolVersion,
           clientCapabilities,
           clientInfo,
+          logLevel,
           headers,
           state,
         ),
@@ -88,6 +90,7 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
   ProtocolVersion protocolVersion,
   ClientCapabilities clientCapabilities,
   Implementation? clientInfo,
+  LoggingLevel? logLevel,
   Map<String, String>? headers,
   _StreamableHttpClientState state,
 ) async* {
@@ -112,6 +115,7 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
       Keys.params: <String, Object?>{
         ...?params,
         Keys.meta: <String, Object?>{
+          if (logLevel != null) Keys.logLevelMeta: logLevel.name,
           ...?meta,
           Keys.protocolVersionMeta: protocolVersion.versionString,
           Keys.clientCapabilitiesMeta: clientCapabilities,
