@@ -88,57 +88,159 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
   /// Required for [ElicitationMode.url].
   String? get url => _value[Keys.url] as String?;
 
-  /// A JSON schema that describes the expected response.
+  /// A flat object schema of primitive or enum properties describing the
+  /// expected response.
   ///
   /// Required for [ElicitationMode.form].
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#primitiveschemadefinition.
   ObjectSchema? get requestedSchema =>
       _value[Keys.requestedSchema] as ObjectSchema?;
 
-  /// Validates the [schema] to make sure that it conforms to the
-  /// limitations of the spec.
+  /// Whether [schema] is a valid flat object of primitive or enum properties.
   ///
-  /// See also: [requestedSchema] for a description of the spec limitations.
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/schema#primitiveschemadefinition.
   static bool validateRequestedSchema(ObjectSchema schema) {
-    if (schema.type != JsonType.object) {
+    final value = schema._value;
+    if (schema.type != JsonType.object ||
+        _hasSchemaCombinators(value) ||
+        !_hasValidAnnotations(value)) {
+      return false;
+    }
+    if (value.containsKey(Keys.patternProperties) ||
+        value.containsKey(Keys.propertyNames) ||
+        value.containsKey(Keys.const_)) {
+      return false;
+    }
+    if (value.containsKey(r'$schema') && value[r'$schema'] is! String) {
+      return false;
+    }
+    if (value.containsKey(Keys.additionalProperties) &&
+        value[Keys.additionalProperties] is! bool) {
+      return false;
+    }
+    if (value.containsKey(Keys.unevaluatedProperties) &&
+        value[Keys.unevaluatedProperties] is! bool) {
+      return false;
+    }
+    if (value.containsKey(Keys.minProperties) &&
+        value[Keys.minProperties] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.maxProperties) &&
+        value[Keys.maxProperties] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.required) &&
+        !_isStringList(value[Keys.required])) {
       return false;
     }
 
-    final properties = schema.properties;
-    if (properties == null) {
-      return true; // No properties to validate.
+    if (!value.containsKey(Keys.properties)) {
+      return true;
+    }
+    final properties = value[Keys.properties];
+    if (properties is! Map ||
+        (properties is! Map<String, Object?> &&
+            !properties.keys.every((key) => key is String))) {
+      return false;
     }
 
-    for (final propertySchema in properties.values) {
-      // Combinators would mean it's not a simple primitive type.
-      if (propertySchema.allOf != null ||
-          propertySchema.anyOf != null ||
-          propertySchema.oneOf != null ||
-          propertySchema.not != null) {
+    return properties.values.every(
+      (propertySchema) =>
+          propertySchema is Map<String, Object?> &&
+          _isValidPropertySchema(Schema.fromMap(propertySchema)),
+    );
+  }
+
+  static bool _isValidPropertySchema(Schema propertySchema) {
+    final value = propertySchema._value;
+    if (EnumSchema.fromMap(value).isWellFormed) return true;
+    if (_hasSchemaCombinators(value) ||
+        !_hasValidAnnotations(value) ||
+        value.containsKey(Keys.const_)) {
+      return false;
+    }
+
+    return switch (propertySchema.type) {
+      JsonType.string => _isValidStringProperty(value),
+      JsonType.num || JsonType.int => _isValidNumberProperty(value),
+      JsonType.bool =>
+        !value.containsKey(Keys.enum_) &&
+            !value.containsKey(Keys.enumNames) &&
+            (!value.containsKey(Keys.default_) || value[Keys.default_] is bool),
+      // ignore: deprecated_member_use_from_same_package
+      JsonType.enumeration => _isValidLegacyEnumerationProperty(value),
+      JsonType.list || JsonType.object || JsonType.nil || null => false,
+    };
+  }
+
+  static bool _isValidStringProperty(Map<String, Object?> value) {
+    if (value.containsKey(Keys.enum_) ||
+        value.containsKey(Keys.enumNames) ||
+        value.containsKey(Keys.pattern)) {
+      return false;
+    }
+    if (value.containsKey(Keys.minLength) && value[Keys.minLength] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.maxLength) && value[Keys.maxLength] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.default_) && value[Keys.default_] is! String) {
+      return false;
+    }
+    if (value.containsKey(Keys.format)) {
+      final format = value[Keys.format];
+      if (!StringFormat.values.any((f) => f.name == format)) {
         return false;
       }
+    }
+    return true;
+  }
 
-      switch (propertySchema.type) {
-        case JsonType.string:
-        case JsonType.num:
-        case JsonType.int:
-        case JsonType.bool:
-        case JsonType
-            .enumeration: // ignore: deprecated_member_use_from_same_package
-          break;
-        case JsonType.list:
-          // A multi-select enum is the one array the spec lists, and
-          // [EnumSchema] already knows both of its shapes.
-          final enumeration = EnumSchema.fromMap(propertySchema._value);
-          if (!enumeration.isWellFormedMultiSelect) return false;
-          break;
-        case JsonType.object:
-        case JsonType.nil:
-        case null:
-          // Disallowed, or no type specified.
-          return false;
+  static bool _isValidNumberProperty(Map<String, Object?> value) {
+    if (value.containsKey(Keys.enum_) || value.containsKey(Keys.enumNames)) {
+      return false;
+    }
+    for (final key in const [
+      Keys.default_,
+      Keys.minimum,
+      Keys.maximum,
+      Keys.exclusiveMinimum,
+      Keys.exclusiveMaximum,
+      Keys.multipleOf,
+    ]) {
+      if (value.containsKey(key) && value[key] is! num) {
+        return false;
       }
     }
+    return true;
+  }
 
+  static bool _isValidLegacyEnumerationProperty(Map<String, Object?> value) {
+    if (value.containsKey(Keys.pattern)) return false;
+    if (value.containsKey(Keys.minLength) && value[Keys.minLength] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.maxLength) && value[Keys.maxLength] is! int) {
+      return false;
+    }
+    if (value.containsKey(Keys.default_) && value[Keys.default_] is! String) {
+      return false;
+    }
+    if (value.containsKey(Keys.enumNames)) {
+      final values = value[Keys.enum_];
+      final names = value[Keys.enumNames];
+      return values is List<Object?> &&
+          names is List<Object?> &&
+          _isStringList(values) &&
+          _isStringList(names) &&
+          names.length == values.length;
+    }
+    if (value.containsKey(Keys.enum_)) {
+      return _isStringList(value[Keys.enum_]);
+    }
     return true;
   }
 }
