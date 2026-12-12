@@ -526,7 +526,7 @@ void main() {
         maxExamples: 250,
         seed: 201,
       );
-    }, skip: 'unevaluatedProperties ignores combinator annotations');
+    });
 
     test('unevaluatedItems collects annotations across combinators', () {
       final listData = list(
@@ -596,7 +596,7 @@ void main() {
         maxExamples: 250,
         seed: 202,
       );
-    }, skip: 'unevaluatedItems ignores combinator annotations');
+    });
   });
 
   group('Schema.validate leaf invariants', () {
