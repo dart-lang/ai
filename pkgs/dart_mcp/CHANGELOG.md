@@ -57,6 +57,16 @@
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 - Compare `const` values structurally in `Schema.validate`, so an equal JSON
   object or array matches, and make a `null` const accept only `null`.
+- Add typed stream getters (`toolsListChanged`, `promptsListChanged`,
+  `resourcesListChanged`, `resourceUpdated`) on `Subscription`, resolving to
+  `null` when not accepted by the server.
+- Deprecate `ServerConnection.promptListChanged`, `toolListChanged`,
+  `resourceListChanged`, `resourceUpdated`, `subscribeResource`, and
+  `unsubscribeResource` in favor of `ServerConnection.listen` and the typed
+  `Subscription` streams.
+- Support request-scoped transports (such as `streamableHttpClientChannel`) in
+  `ServerConnection.initializeAcrossVersions`: `clientInfo` is optional,
+  legacy fallback is skipped, and legacy protocol versions are rejected.
 
 ## 0.6.0-beta.0
 
