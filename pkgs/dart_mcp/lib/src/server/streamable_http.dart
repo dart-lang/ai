@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart';
 
@@ -15,6 +14,7 @@ import '../api/api.dart';
 import '../shared.dart';
 import '../utils/constants.dart';
 import '../utils/json_rpc_2_object.dart';
+import '../utils/request_envelope.dart';
 import '../utils/streamable_http.dart';
 import 'server.dart';
 
@@ -363,20 +363,11 @@ Future<_ValidatedRequest?> _validateRequest(
   }
   final protocolVersion = ProtocolVersion.tryParse(headerVersion);
   if (protocolVersion == null ||
-      !_supportedVersions.contains(protocolVersion)) {
+      !supportedRequestScopedVersions.contains(protocolVersion)) {
     await _reject(
       response,
       HttpStatus.badRequest,
-      RpcException(
-        McpErrorCodes.unsupportedProtocolVersion,
-        'Unsupported protocol version',
-        data: {
-          Keys.supported: [
-            for (final supported in _supportedVersions) supported.versionString,
-          ],
-          Keys.requested: headerVersion,
-        },
-      ),
+      unsupportedProtocolVersionError(headerVersion),
       decoded,
     );
     return null;
@@ -396,95 +387,27 @@ Future<_ValidatedRequest?> _validateRequest(
     return null;
   }
 
-  final params = decoded[Keys.params];
-  final meta = params is Map<String, Object?> ? params[Keys.meta] : null;
-  if (params is! Map<String, Object?> || meta is! Map<String, Object?>) {
-    await _reject(
-      response,
-      HttpStatus.badRequest,
-      RpcException.invalidParams(
-        'The request requires a params.${Keys.meta} envelope object',
-      ),
-      decoded,
-    );
-    return null;
-  }
-  final bodyVersion = meta[Keys.protocolVersionMeta];
-  if (bodyVersion is! String) {
-    await _reject(
-      response,
-      HttpStatus.badRequest,
-      RpcException.invalidParams(
-        'The envelope requires a ${Keys.protocolVersionMeta} String',
-      ),
-      decoded,
-    );
-    return null;
-  }
-  final capabilities = meta[Keys.clientCapabilitiesMeta];
-  if (capabilities is! Map<String, Object?>) {
-    await _reject(
-      response,
-      HttpStatus.badRequest,
-      RpcException.invalidParams(
-        'The envelope requires a ${Keys.clientCapabilitiesMeta} object',
-      ),
-      decoded,
-    );
-    return null;
-  }
-  late final ClientCapabilities clientCapabilities;
+  late final ({
+    Map<String, Object?> params,
+    Map<String, Object?> meta,
+    String protocolVersion,
+  })
+  head;
+  late final ({
+    ClientCapabilities clientCapabilities,
+    Implementation? clientInfo,
+    LoggingLevel? logLevel,
+  })
+  context;
   try {
-    clientCapabilities = ClientCapabilities.fromMap(capabilities);
-    // The envelope came off the wire, so this error describes the request
-    // and not a bug on this side.
-    // ignore: avoid_catching_errors
-  } on ArgumentError {
-    await _reject(
-      response,
-      HttpStatus.badRequest,
-      RpcException.invalidParams(
-        'The envelope ${Keys.clientCapabilitiesMeta} contains an invalid '
-        'extension identifier',
-      ),
-      decoded,
-    );
+    head = parseRequestEnvelopeHead(decoded);
+    context = parseRequestEnvelopeContext(head.meta);
+  } on RpcException catch (error) {
+    await _reject(response, HttpStatus.badRequest, error, decoded);
     return null;
-  }
-  final clientInfo = meta[Keys.clientInfoMeta];
-  if (clientInfo is! Map<String, Object?>?) {
-    await _reject(
-      response,
-      HttpStatus.badRequest,
-      RpcException.invalidParams(
-        'The envelope ${Keys.clientInfoMeta} must be an object',
-      ),
-      decoded,
-    );
-    return null;
-  }
-  final rawLogLevel = meta[Keys.logLevelMeta];
-  LoggingLevel? logLevel;
-  if (rawLogLevel != null) {
-    logLevel = LoggingLevel.values.firstWhereOrNull(
-      (level) => level.name == rawLogLevel,
-    );
-    if (logLevel == null) {
-      await _reject(
-        response,
-        HttpStatus.badRequest,
-        RpcException.invalidParams(
-          'The envelope ${Keys.logLevelMeta} was "$rawLogLevel", which is not '
-          'one of the logging levels: '
-          '${LoggingLevel.values.map((level) => level.name).join(', ')}',
-        ),
-        decoded,
-      );
-      return null;
-    }
   }
 
-  if (headerVersion != bodyVersion) {
+  if (headerVersion != head.protocolVersion) {
     await _reject(
       response,
       HttpStatus.badRequest,
@@ -510,7 +433,7 @@ Future<_ValidatedRequest?> _validateRequest(
     return null;
   }
 
-  final nameRejection = _checkMcpNameHeader(request, method, params);
+  final nameRejection = _checkMcpNameHeader(request, method, head.params);
   if (nameRejection != null) {
     await _reject(response, HttpStatus.badRequest, nameRejection, decoded);
     return null;
@@ -535,13 +458,12 @@ Future<_ValidatedRequest?> _validateRequest(
 
   return (
     method: method,
-    params: params,
+    params: head.params,
     initialization: MCPServerInitialization(
       protocolVersion: protocolVersion,
-      clientCapabilities: clientCapabilities,
-      clientInfo:
-          clientInfo == null ? null : Implementation.fromMap(clientInfo),
-      logLevel: logLevel,
+      clientCapabilities: context.clientCapabilities,
+      clientInfo: context.clientInfo,
+      logLevel: context.logLevel,
     ),
   );
 }
@@ -565,62 +487,6 @@ int _statusFor(Map<String, Object?> response) {
     error_code.INTERNAL_ERROR ||
     error_code.SERVER_ERROR => HttpStatus.internalServerError,
     _ => HttpStatus.ok,
-  };
-}
-
-/// The notifications this revision delivers on the stream of a successful
-/// `subscriptions/listen` request.
-///
-/// The four are the notifications `SubscriptionFilter` names.
-///
-/// [handleStreamableHttpRequest] keeps them off other response streams. See
-/// https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http.
-const _listenStreamNotifications = {
-  ToolListChangedNotification.methodName,
-  PromptListChangedNotification.methodName,
-  ResourceListChangedNotification.methodName,
-  ResourceUpdatedNotification.methodName,
-};
-
-/// Whether [filter], as a `subscriptions/listen` acknowledgement accepted it,
-/// selects [notification] for the listen stream.
-bool _selects(
-  SubscriptionFilter? filter,
-  Map<String, Object?> notification,
-) => switch (notification[Keys.method]) {
-  ToolListChangedNotification.methodName => filter?.toolsListChanged == true,
-  PromptListChangedNotification.methodName =>
-    filter?.promptsListChanged == true,
-  ResourceListChangedNotification.methodName =>
-    filter?.resourcesListChanged == true,
-  ResourceUpdatedNotification.methodName => switch (notification[Keys.params]) {
-    final Map<String, Object?> params =>
-      filter?.resourceSubscriptions?.contains(params[Keys.uri]) == true,
-    _ => false,
-  },
-  _ => false,
-};
-
-/// A copy of [notification] with [subscriptionId] added to its `_meta`.
-///
-/// The original is left unchanged because a shared stream can hand the same
-/// notification to several listen requests.
-Map<String, Object?> _withSubscriptionId(
-  Map<String, Object?> notification,
-  Object? subscriptionId,
-) {
-  final params = notification[Keys.params];
-  final paramsMap = params is Map<String, Object?> ? params : null;
-  final meta = paramsMap?[Keys.meta];
-  return {
-    ...notification,
-    Keys.params: {
-      ...?paramsMap,
-      Keys.meta: MetaWithSubscriptionId.fromMap({
-        if (meta is Map<String, Object?>) ...meta,
-        Keys.subscriptionIdMeta: subscriptionId,
-      }),
-    },
   };
 }
 
@@ -750,7 +616,7 @@ class _Dispatch {
   /// Writes [notification] to the response stream, skipping the ones an
   /// embedder serves on a listen stream.
   void writeNotification(Map<String, Object?> notification) {
-    if (!_listenStreamNotifications.contains(notification[Keys.method])) {
+    if (!listenStreamNotifications.contains(notification[Keys.method])) {
       answer.notify(notification);
     }
   }
@@ -779,8 +645,8 @@ class _Dispatch {
   /// Writes [notification] to the listen stream when the accepted filter
   /// selects it.
   void deliverSubscriptionNotification(Map<String, Object?> notification) {
-    if (!_selects(accepted, notification)) return;
-    answer.notify(_withSubscriptionId(notification, decoded[Keys.id]));
+    if (!selectsSubscriptionNotification(accepted, notification)) return;
+    answer.notify(withSubscriptionId(notification, decoded[Keys.id]!));
   }
 
   /// Starts the listen stream with the filter [acknowledgement] accepted, or
@@ -999,13 +865,6 @@ String _decodeSentinel(String value) =>
     value.length >= 11 && value.startsWith('=?base64?') && value.endsWith('?=')
         ? utf8.decode(base64.decode(value.substring(9, value.length - 2)))
         : value;
-
-/// The protocol versions this handler implements.
-///
-/// The legacy handshake negotiates [ProtocolVersion.lastLegacyVersion] instead.
-/// The request-scoped protocol this transport speaks was introduced later, so
-/// the two sets are deliberately separate.
-const _supportedVersions = {ProtocolVersion.v2026_07_28};
 
 /// A number with an optional minus sign and fractional part.
 ///

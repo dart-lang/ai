@@ -157,7 +157,7 @@ Future<Map<String, Object?>?> handleRequestScopedMessage(
   final outbound = StreamController<Map<String, Object?>>();
   final server = serverFactory(
     StreamChannel.withCloseGuarantee(inbound.stream, outbound.sink),
-  );
+  ).._lifecycle = _ServerLifecycle.external;
   server._serverRequestsSupported = routeServerRequests && onRequest != null;
 
   final isRequest = object.kind == JsonRpc2Kind.request;
@@ -198,29 +198,13 @@ Future<Map<String, Object?>?> handleRequestScopedMessage(
             }
           case JsonRpc2Kind.response:
             if (!response.isCompleted) {
-              final refusal = _inputRequiredRefusal(
+              _deliverFinalizedResponse(
                 data,
-                method,
-                initialization,
-              );
-              response.complete(
-                refusal == null
-                    ? _withServerFields(
-                      data,
-                      server.implementation,
-                      method,
-                      initialization.protocolVersion,
-                    )
-                    : _rpcErrorResponse(message[Keys.id], refusal),
-              );
-              // A result the schema does not allow here is a bug in the
-              // server. Let it reach the zone the way a frame this dispatcher
-              // cannot process does. The client still gets the refusal above.
-              // Asking for a capability the client left out is not a bug: a
-              // server cannot know what the next client declares.
-              assert(
-                refusal == null || refusal.code != error_code.INTERNAL_ERROR,
-                refusal.message,
+                requestId: message[Keys.id],
+                method: method,
+                initialization: initialization,
+                serverImplementation: server.implementation,
+                deliver: response.complete,
               );
             }
         }
@@ -317,6 +301,37 @@ bool _isResponseFor(Map<String, Object?> response, Object? id) {
   return error is Map<String, Object?> &&
       error[Keys.code] is int &&
       error[Keys.message] is String;
+}
+
+/// Validates `input_required` and adds server fields to [response], then
+/// passes it to [deliver].
+void _deliverFinalizedResponse(
+  Map<String, Object?> response, {
+  required Object? requestId,
+  required String method,
+  required MCPServerInitialization initialization,
+  required Implementation serverImplementation,
+  required void Function(Map<String, Object?>) deliver,
+}) {
+  final refusal = _inputRequiredRefusal(response, method, initialization);
+  deliver(
+    refusal == null
+        ? _withServerFields(
+          response,
+          serverImplementation,
+          method,
+          initialization.protocolVersion,
+        )
+        : _rpcErrorResponse(requestId, refusal),
+  );
+  // A result the schema does not allow here is a bug in the server. Let it
+  // reach the zone the way a frame this dispatcher cannot process does. The
+  // client still gets the refusal above. Asking for a capability the client
+  // left out is not a bug: a server cannot know what the next client declares.
+  assert(
+    refusal == null || refusal.code != error_code.INTERNAL_ERROR,
+    refusal.message,
+  );
 }
 
 /// A JSON-RPC error response to the request with the given [id], carrying the

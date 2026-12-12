@@ -5,9 +5,10 @@
 /// A client answering the elicitation that the `greet` tool of
 /// `example/multi_version_server.dart` needs.
 ///
-/// Run `dart run example/multi_version_client.dart`. It spawns the server over
-/// stdio, where the negotiated revision is older than 2026-07-28 and the
-/// tool's [InputRequiredResult] arrives as an `elicitation/create` request.
+/// Run `dart run example/multi_version_client.dart` to spawn the server over
+/// stdio on 2026-07-28, where [InputRequiredResult] is answered and retried
+/// automatically. Pass `--legacy` to negotiate 2025-11-25, where it arrives as
+/// an `elicitation/create` request.
 library;
 
 import 'dart:async';
@@ -16,7 +17,7 @@ import 'dart:io';
 import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/stdio.dart';
 
-void main() async {
+void main(List<String> args) async {
   final client = GreetingClient(
     Implementation(name: 'example dart client', version: '0.1.0'),
   );
@@ -32,26 +33,24 @@ void main() async {
   // When the server connection is closed, kill the process.
   unawaited(server.done.then((_) => process.kill()));
 
-  // The revision this handshake settles on decides how the tool asks for input.
-  // Below 2026-07-28 the server's `InputRequiredResult` reaches this client as
-  // an `elicitation/create` request, answered by `handleElicitation`. On
-  // 2026-07-28 it arrives as the call's own result and the guard below fires.
+  // On 2026-07-28, `callTool` handles `InputRequiredResult` and retries
+  // automatically; earlier revisions use `elicitation/create` instead.
+  final proposedVersion =
+      args.contains('--legacy')
+          ? ProtocolVersion.lastLegacyVersion
+          : ProtocolVersion.v2026_07_28;
   final initializeResult = await server.initializeAcrossVersions(
     MCPServerInitialization(
-      protocolVersion: ProtocolVersion.v2026_07_28,
+      protocolVersion: proposedVersion,
       clientCapabilities: client.capabilities,
       clientInfo: client.implementation,
     ),
   );
   print('initialized on ${initializeResult.protocolVersion.versionString}');
 
-  // The same subscription works on every revision.
+  // The same subscription works on every revision, without passing `_meta`.
   final subscription = server.listen(
     SubscriptionFilter(toolsListChanged: true),
-    meta: MetaWithRequestEnvelope(
-      protocolVersion: initializeResult.protocolVersion,
-      capabilities: client.capabilities,
-    ),
   );
   // Closing the subscription ends this listener too.
   subscription.notifications.listen((notification) async {

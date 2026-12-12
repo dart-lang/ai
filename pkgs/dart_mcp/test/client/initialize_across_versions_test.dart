@@ -77,9 +77,37 @@ void main() {
     });
 
     test(
-      'falls back to initialize on a legacy server and notifies it',
+      'settles on a dual-era MCPServer and reports what it discovered',
       () async {
         final environment = TestEnvironment(TestMCPClient(), TestMCPServer.new);
+
+        final result = await environment.serverConnection
+            .initializeAcrossVersions(_initialization());
+
+        expect(result.protocolVersion, ProtocolVersion.v2026_07_28);
+        expect(result.instructions, 'A test server');
+        expect(result.serverInfo?.name, 'test server');
+        expect(
+          environment.serverConnection.protocolVersion,
+          ProtocolVersion.v2026_07_28,
+        );
+        expect(environment.serverConnection.serverInfo?.name, 'test server');
+        expect(
+          environment.serverConnection.serverCapabilities,
+          same(result.capabilities),
+        );
+        await environment.server.initialized;
+      },
+    );
+
+    test(
+      'falls back to initialize on a legacy server and notifies it',
+      () async {
+        // Reject `server/discover` to force the legacy handshake fallback.
+        final environment = TestEnvironment(
+          TestMCPClient(),
+          (channel) => TestMCPServer(_rejectDiscover(channel)),
+        );
 
         final result = await environment.serverConnection
             .initializeAcrossVersions(_initialization());
@@ -202,6 +230,34 @@ void main() {
       // Wait for the abandoned probe's answer. If it surfaced as an unhandled
       // error this test would fail.
       await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+
+    test('settles on 2026-07-28 when a slow dual-era server answers discover '
+        'after discoverTimeout', () async {
+      final gate = Completer<void>();
+      final environment = TestEnvironment(
+        TestMCPClient(),
+        (channel) => TestMCPServer(
+          channel.transformStream(
+            StreamTransformer.fromHandlers(
+              handleData: (message, sink) async {
+                await gate.future;
+                sink.add(message);
+              },
+            ),
+          ),
+        ),
+      );
+
+      Future<void>.delayed(const Duration(milliseconds: 50), gate.complete);
+      final settled = await environment.serverConnection
+          .initializeAcrossVersions(
+            _initialization(),
+            discoverTimeout: const Duration(milliseconds: 10),
+          );
+      expect(settled.protocolVersion, ProtocolVersion.v2026_07_28);
+      expect(settled.serverInfo?.name, 'test server');
+      await environment.server.initialized;
     });
 
     test(
@@ -587,4 +643,32 @@ base class _RecordingServer extends TestMCPServer {
     lastInitialization = initialization;
     return super.initialize(initialization);
   }
+}
+
+/// Wraps [channel] to reject `server/discover` with `-32601`.
+StreamChannel<Map<String, Object?>> _rejectDiscover(
+  StreamChannel<Map<String, Object?>> channel,
+) {
+  late final StreamSubscription<Map<String, Object?>> subscription;
+  final incoming = StreamController<Map<String, Object?>>(
+    onCancel: () => subscription.cancel(),
+  );
+  subscription = channel.stream.listen(
+    (message) {
+      if (message[Keys.method] == DiscoverRequest.methodName) {
+        channel.sink.add(
+          _errorResponse(
+            message,
+            error_code.METHOD_NOT_FOUND,
+            'Unknown method "${DiscoverRequest.methodName}".',
+          ),
+        );
+        return;
+      }
+      incoming.add(message);
+    },
+    onError: incoming.addError,
+    onDone: incoming.close,
+  );
+  return StreamChannel.withCloseGuarantee(incoming.stream, channel.sink);
 }
