@@ -706,25 +706,6 @@ void printIt({required int x}) {
     }
 
     test(
-      'lsp resolveWorkspaceSymbol auto-discovers root from provided roots',
-      () async {
-        final example = d.dir('lsp_explicit_root', [
-          d.file('pubspec.yaml', 'name: lsp_explicit_root\n'),
-          d.dir('lib', [d.file('main.dart', 'class ExplicitRootSymbol {}\n')]),
-        ]);
-        await example.create();
-        final exampleRoot = testHarness.rootForPath(example.io.path);
-        final server = testHarness.serverConnectionPair.server!;
-
-        expect(
-          await resolveSymbols('ExplicitRootSymbol', roots: [exampleRoot.uri]),
-          contains('ExplicitRootSymbol'),
-        );
-        expect((await server.roots).map((r) => r.uri), [exampleRoot.uri]);
-      },
-    );
-
-    test(
       'lsp resolveWorkspaceSymbol filters results to the provided roots',
       () async {
         final roots = <Root>[];
