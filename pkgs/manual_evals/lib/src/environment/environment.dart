@@ -14,7 +14,21 @@ final class const AgentEnvironment({
 
   /// The paths of the workspaces the conversation was started with.
   required final Finding<List<String>> workspacePaths,
+
+  /// The names of the tools that the conversation's agent was given.
+  required final Finding<List<String>> tools,
+
+  /// For each kind of customization, whether the conversation's agent picks
+  /// up the ones that the user has set up for themselves.
+  ///
+  /// An agent that doesn't is isolated from them, so what it does depends
+  /// less on whose machine it runs on.
+  required final Finding<Map<CustomizationKind, bool>>
+  inheritsUserCustomizations,
 });
+
+/// A kind of customization that a user can set up for an agent.
+enum CustomizationKind { skills, plugins, rules, agents, hooks, mcpServers }
 
 /// Where to learn about the environments that an agent's conversations ran
 /// in.
