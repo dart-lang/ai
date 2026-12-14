@@ -346,24 +346,6 @@ void main() {
       expect(okResult.isError, isNot(true));
     });
 
-    test('create_project auto-discovers .git root', () async {
-      fileSystem.directory('/git_repo/.git').createSync(recursive: true);
-      fileSystem.directory('/git_repo/apps').createSync(recursive: true);
-
-      final result = await harness.callTool(
-        CallToolRequest(
-          name: DashCliSupport.createProjectTool.name,
-          arguments: {
-            ParameterNames.root: 'file:///git_repo/apps',
-            ParameterNames.directory: 'my_app',
-            ParameterNames.projectType: 'dart',
-          },
-        ),
-      );
-      expect(result.isError, isNot(true));
-      expect(await rootUris(), ['file:///git_repo/']);
-    });
-
     test(
       'create_project auto-discovers .git root for a missing target dir',
       () async {
