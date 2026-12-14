@@ -12,7 +12,9 @@ import 'package:meta/meta.dart';
 
 import '../features_configuration.dart';
 import '../utils/analytics.dart';
+import '../utils/cli_utils.dart';
 import '../utils/constants.dart';
+import '../utils/file_system.dart';
 import '../utils/names.dart';
 
 /// Adds a fallback mode for roots when they aren't supported.
@@ -22,7 +24,11 @@ import '../utils/names.dart';
 ///
 /// Overrides [rootsListChanged] to return a custom stream of events based
 /// on the tool calls.
-base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport {
+base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
+    implements FileSystemSupport {
+  /// Whether the `roots` tool is enabled.
+  bool get rootsFallbackEnabled => true;
+
   /// Set of custom roots
   final Set<Root> _customRoots = HashSet<Root>(
     equals: (a, b) => a.uri == b.uri,
@@ -54,13 +60,45 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport {
   final _rootsListChangedFallbackController =
       StreamController<RootsListChangedNotification?>.broadcast();
 
+  bool _listeningToRootsChanged = false;
+  bool _updatingFromFallback = false;
+  int _pendingFallbackNotifications = 0;
+
   @override
   FutureOr<InitializeResult> initialize(InitializeRequest request) async {
     try {
-      return await super.initialize(request);
+      final result = await super.initialize(request);
+      unawaited(initialized.then((_) => _listeningToRootsChanged = true));
+      return result;
     } finally {
       registerTool(rootsTool, _roots);
     }
+  }
+
+  @override
+  Future<void> updateRoots() async {
+    if (!_updatingFromFallback && _pendingFallbackNotifications > 0) {
+      _pendingFallbackNotifications--;
+      return;
+    }
+    await super.updateRoots();
+  }
+
+  /// Notifies [rootsListChanged] listeners and awaits a single [updateRoots]
+  /// pass, suppressing the redundant update triggered by our own listener.
+  Future<void> _notifyAndUpdateRoots() async {
+    if (_listeningToRootsChanged) {
+      _pendingFallbackNotifications++;
+    }
+    _rootsListChangedFallbackController.add(RootsListChangedNotification());
+    _updatingFromFallback = true;
+    final Future<void> future;
+    try {
+      future = updateRoots();
+    } finally {
+      _updatingFromFallback = false;
+    }
+    await future;
   }
 
   @visibleForTesting
@@ -107,19 +145,85 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport {
   }
 
   Future<CallToolResult> _addRoots(CallToolRequest request) async {
-    final uris = (request.arguments?[ParameterNames.uris] as List)
-        .cast<String>();
-    _customRoots.addAll(uris.map((u) => Root(uri: u)));
-    _rootsListChangedFallbackController.add(RootsListChangedNotification());
+    final parsed = _parseRootUris(request);
+    if (parsed.error case final error?) return error;
+    _customRoots.addAll(parsed.uris!.map((uri) => Root(uri: uri)));
+    await _notifyAndUpdateRoots();
     return success;
   }
 
   Future<CallToolResult> _removeRoots(CallToolRequest request) async {
-    final uris = (request.arguments?[ParameterNames.uris] as List)
-        .cast<String>();
-    _customRoots.removeAll(uris.map((u) => Root(uri: u)));
-    _rootsListChangedFallbackController.add(RootsListChangedNotification());
+    final parsed = _parseRootUris(request);
+    if (parsed.error case final error?) return error;
+    final rawToRemove = {
+      ...(request.arguments?[ParameterNames.uris] as List).cast<String>(),
+      ...parsed.uris!,
+    };
+    final pathsToRemove = {
+      for (final uri in parsed.uris!)
+        fileSystem.path.canonicalize(fileSystem.path.fromUri(Uri.parse(uri))),
+    };
+    _customRoots.removeWhere((root) {
+      if (rawToRemove.contains(root.uri)) return true;
+      final uri = Uri.tryParse(root.uri);
+      final path = uri == null ? null : tryFromFileUri(uri, fileSystem);
+      return path != null &&
+          pathsToRemove.contains(fileSystem.path.canonicalize(path));
+    });
+    await _notifyAndUpdateRoots();
     return success;
+  }
+
+  ({List<String>? uris, CallToolResult? error}) _parseRootUris(
+    CallToolRequest request,
+  ) {
+    final rawUris = (request.arguments?[ParameterNames.uris] as List)
+        .cast<String>();
+    final normalizedUris = <String>[];
+    for (final rawUri in rawUris) {
+      final normalized = _normalizeRootUri(rawUri);
+      if (normalized.error case final error?) {
+        return (uris: null, error: error);
+      }
+      normalizedUris.add(normalized.uri!);
+    }
+    return (uris: normalizedUris, error: null);
+  }
+
+  /// Validates [rawUri] as an absolute `file:` URI, converting absolute paths.
+  ({String? uri, CallToolResult? error}) _normalizeRootUri(String rawUri) {
+    final parsed = Uri.tryParse(rawUri);
+    if (parsed == null) {
+      return (uri: null, error: invalidFileUriResponse(rawUri));
+    }
+    final String rawPath;
+    if (!parsed.hasScheme || parsed.scheme.length == 1) {
+      if (!fileSystem.path.isAbsolute(rawUri) ||
+          fileSystem.path.isRootRelative(rawUri)) {
+        return (
+          uri: null,
+          error: rootErrorResult(
+            'Root `$rawUri` must be an absolute `file:` URI (e.g. '
+            '`file:///path/to/project`), not a relative path.',
+            CallToolFailureReason.invalidRootPath,
+          ),
+        );
+      }
+      rawPath = rawUri;
+    } else if (parsed.scheme != 'file') {
+      return (uri: null, error: invalidRootSchemeResponse(rawUri));
+    } else if (tryFromFileUri(parsed, fileSystem) case final path?) {
+      rawPath = path;
+    } else {
+      return (uri: null, error: invalidFileUriResponse(rawUri));
+    }
+    return (
+      uri: fileSystem
+          .directory(fileSystem.path.normalize(rawPath))
+          .uri
+          .toString(),
+      error: null,
+    );
   }
 
   @override
@@ -128,7 +232,6 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport {
     await _rootsListChangedFallbackController.close();
   }
 
-  @visibleForTesting
   static final rootsTool = Tool(
     name: ToolNames.roots.name,
     description: 'Manage project roots.',
@@ -139,7 +242,9 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport {
           values: [RootsCommands.add, RootsCommands.remove],
         ),
         ParameterNames.uris: Schema.list(
-          description: 'The URIs to add or remove as roots.',
+          description:
+              'The `file:` URIs to add or remove (e.g. '
+              '`file:///path/to/project`).',
           items: Schema.string(),
         ),
       },

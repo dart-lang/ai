@@ -234,10 +234,19 @@ base mixin ResourcesSupport on MCPServer {
   }
 
   /// Subscribes the client to the resource at `request.uri`.
+  ///
+  /// Throws an [RpcException] with the `-32602` code if no resource is
+  /// registered at that URI, carrying it as `data.uri`, the same answer
+  /// [readResource] gives. The spec names no code for this case, see
+  /// https://modelcontextprotocol.io/specification/2025-11-25/server/resources#subscriptions.
   @mustCallSuper
   FutureOr<EmptyResult> subscribeResource(SubscribeRequest request) {
     if (!_resources.containsKey(request.uri)) {
-      throw ArgumentError.value(request.uri, 'uri', 'Resource not found');
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Resource not found',
+        data: {Keys.uri: request.uri},
+      );
     }
 
     _sendUpdatesFor(request.uri);

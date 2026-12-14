@@ -35,7 +35,7 @@ base class MCPServerWithSampling extends MCPServer with LoggingSupport {
     // Actually send the request.
     final result = await sendRequest<CreateMessageResult>(
       CreateMessageRequest.methodName,
-      CreateMessageRequest(
+      request: CreateMessageRequest(
         // All of the messages to be included in the context for the sampling
         // request.
         messages: [

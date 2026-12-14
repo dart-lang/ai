@@ -83,7 +83,7 @@ void main() {
         named == null ? null : RequestId(named);
     return environment.serverConnection.sendRequest(
       SubscriptionsListenRequest.methodName,
-      SubscriptionsListenRequest(
+      request: SubscriptionsListenRequest(
         notifications:
             notifications ?? SubscriptionFilter(toolsListChanged: true),
         meta: MetaWithRequestEnvelope(
@@ -187,7 +187,7 @@ void main() {
     await expectLater(
       environment.serverConnection.sendRequest(
         SubscriptionsListenRequest.methodName,
-        SubscriptionsListenRequest.fromMap(<String, Object?>{
+        request: SubscriptionsListenRequest.fromMap(<String, Object?>{
           Keys.notifications: 42,
         }),
       ),

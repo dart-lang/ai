@@ -16,13 +16,15 @@ import '../utils/file_system.dart';
 import '../utils/names.dart';
 import '../utils/process_manager.dart';
 import '../utils/sdk.dart';
+import 'roots_fallback_support.dart';
 
 /// Mix this in to any MCPServer to add support for running Dart or Flutter CLI
 /// commands like `dart fix`, `dart format`, and `flutter test`.
 ///
 /// The MCPServer must already have the [ToolsSupport] and [LoggingSupport]
 /// mixins applied.
-base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
+base mixin DashCliSupport
+    on ToolsSupport, LoggingSupport, RootsTrackingSupport, RootsFallbackSupport
     implements ProcessManagerSupport, FileSystemSupport, SdkSupport {
   @override
   FutureOr<InitializeResult> initialize(InitializeRequest request) {
@@ -64,6 +66,7 @@ base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
       knownRoots: await roots,
       fileSystem: fileSystem,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
   }
 
@@ -79,6 +82,7 @@ base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
       knownRoots: await roots,
       fileSystem: fileSystem,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
   }
 
@@ -101,6 +105,9 @@ base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
         // Format is `<reporter>:<filepath>`; validate only the filepath part.
         'file-reporter': spec.substring(spec.indexOf(':') + 1),
     };
+    if (outputPaths.isNotEmpty && knownRoots.isEmpty) {
+      return noRootsSetResponse(rootsFallbackEnabled: rootsFallbackEnabled);
+    }
     for (final MapEntry(key: arg, value: path) in outputPaths.entries) {
       if (!knownRoots.any((root) => isUnderRoot(root, path, fileSystem))) {
         return CallToolResult(
@@ -127,6 +134,7 @@ base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
       knownRoots: knownRoots,
       fileSystem: fileSystem,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
   }
 
@@ -243,6 +251,7 @@ base mixin DashCliSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
       processManager: processManager,
       knownRoots: await roots,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
   }
 

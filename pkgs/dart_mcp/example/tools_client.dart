@@ -51,7 +51,7 @@ void main() async {
 
   // List all the available tools from the server.
   print('Listing tools from server');
-  final toolsResult = await server.listTools(ListToolsRequest());
+  final toolsResult = await server.listTools(request: ListToolsRequest());
   for (final tool in toolsResult.tools) {
     print('Found Tool: ${tool.name}');
     // Normally, you would expose these tools to an LLM to call them as it

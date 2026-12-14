@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:dart_mcp/server.dart';
+import 'package:dart_mcp_server/src/utils/analytics.dart';
 import 'package:dart_mcp_server/src/utils/cli_utils.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:dart_mcp_server/src/utils/sdk.dart';
@@ -432,6 +433,24 @@ void main() {
       );
     });
 
+    test('fails if root is a malformed URI', () {
+      final result = validateRootConfig(
+        {ParameterNames.root: 'file://[::1'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+      );
+
+      expect(result.errorResult!.isError, isTrue);
+      expect(
+        result.errorResult!.failureReason,
+        CallToolFailureReason.invalidRootPath,
+      );
+      expect(
+        (result.errorResult!.content.single as TextContent).text,
+        contains('Invalid file URI'),
+      );
+    });
+
     test('fails with paths that escape the root', () {
       final paths = ['../outside.dart', '/other/place.dart'];
       final result = validateRootConfig(
@@ -452,6 +471,133 @@ void main() {
           contains('/other/place.dart'),
         ),
       );
+    });
+
+    test('includes roots tool hint when rootsFallbackEnabled is true', () {
+      final result = validateRootConfig(
+        {ParameterNames.root: 'file:///other/'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+        rootsFallbackEnabled: true,
+      );
+
+      expect(
+        result.errorResult!.failureReason,
+        CallToolFailureReason.invalidRootPath,
+      );
+      expect(
+        (result.errorResult!.content.single as TextContent).text,
+        allOf(contains('- file:///project/'), contains('`roots` tool')),
+      );
+    });
+
+    test('omits roots tool hint when rootsFallbackEnabled is false', () {
+      final result = validateRootConfig(
+        {ParameterNames.root: 'file:///other/'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+        rootsFallbackEnabled: false,
+      );
+
+      expect(
+        (result.errorResult!.content.single as TextContent).text,
+        isNot(contains('`roots` tool')),
+      );
+    });
+
+    test('reports noRootsSet when knownRoots is empty', () {
+      final result = validateRootConfig(
+        {ParameterNames.root: 'file:///other/'},
+        knownRoots: const [],
+        fileSystem: fileSystem,
+      );
+
+      expect(result.errorResult!.isError, isTrue);
+      expect(
+        result.errorResult!.failureReason,
+        CallToolFailureReason.noRootsSet,
+      );
+      expect(
+        (result.errorResult!.content.single as TextContent).text,
+        allOf(
+          contains('No roots set'),
+          contains('`roots` tool'),
+          contains('file:///other/'),
+        ),
+      );
+    });
+  });
+
+  group('runCommandInRoots error handling', () {
+    Future<CallToolResult> runFakeCommand({
+      Map<String, Object?>? arguments,
+      List<Root> knownRoots = const [],
+      bool rootsFallbackEnabled = true,
+    }) => runCommandInRoots(
+      CallToolRequest(name: 'foo', arguments: arguments),
+      commandForRoot: (_, _, _) => 'fake',
+      commandDescription: '',
+      processManager: FakeProcessManager(),
+      knownRoots: knownRoots,
+      fileSystem: fileSystem,
+      sdk: Sdk(),
+      rootsFallbackEnabled: rootsFallbackEnabled,
+    );
+
+    test(
+      'returns noRootsSet when roots omitted and knownRoots is empty',
+      () async {
+        final result = await runFakeCommand();
+        expect(result.isError, isTrue);
+        expect(result.failureReason, CallToolFailureReason.noRootsSet);
+        expect(
+          (result.content.single as TextContent).text,
+          allOf(contains('No roots set'), contains('`roots` tool')),
+        );
+      },
+    );
+
+    test('omits roots tool hint when rootsFallbackEnabled is false', () async {
+      final result = await runFakeCommand(rootsFallbackEnabled: false);
+      expect(result.isError, isTrue);
+      expect(result.failureReason, CallToolFailureReason.noRootsSet);
+      expect(
+        (result.content.single as TextContent).text,
+        allOf(contains('No roots set'), isNot(contains('`roots` tool'))),
+      );
+    });
+
+    test('rejects an explicitly empty roots list', () async {
+      final result = await runFakeCommand(
+        arguments: {ParameterNames.roots: <Object?>[]},
+        knownRoots: [Root(uri: 'file:///foo/')],
+      );
+      expect(result.isError, isTrue);
+      expect(result.failureReason, CallToolFailureReason.noRootsSet);
+      expect(
+        (result.content.single as TextContent).text,
+        contains('it was empty'),
+      );
+    });
+
+    test('rejects non-empty file URI host on POSIX', () {
+      expect(
+        tryFromFileUri(Uri.parse('file://localhost/repo/pkg'), fileSystem),
+        isNull,
+      );
+    });
+
+    test('preserves failureReason from runCommandInRoot', () async {
+      final result = await runFakeCommand(
+        arguments: {
+          ParameterNames.roots: [
+            {ParameterNames.root: '/missing/scheme'},
+          ],
+        },
+        knownRoots: [Root(uri: 'file:///foo/')],
+      );
+      expect(result.isError, isTrue);
+      expect(result.failureReason, CallToolFailureReason.invalidRootScheme);
     });
   });
 }

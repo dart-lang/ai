@@ -114,15 +114,19 @@ base mixin ToolsSupport on MCPServer {
       ListToolsResult(tools: [for (var tool in _registeredTools.values) tool]);
 
   /// Invoked when one of the registered tools is called.
+  ///
+  /// Throws an [RpcException] with the `-32602` code if no tool is registered
+  /// as `request.name`, carrying that name as `data.name`. A registered tool
+  /// that throws anything else is answered with an `isError` result instead.
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling.
   @mustCallSuper
   Future<CallToolResponse> callTool(CallToolRequest request) async {
     final impl = _registeredToolImpls[request.name];
     if (impl == null) {
-      return CallToolResult(
-        isError: true,
-        content: [
-          TextContent(text: 'No tool registered with the name ${request.name}'),
-        ],
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Tool not found',
+        data: {Keys.name: request.name},
       );
     }
 

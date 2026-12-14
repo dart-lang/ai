@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/server.dart';
+import 'package:dart_mcp_server/src/features_configuration.dart';
 import 'package:dart_mcp_server/src/mixins/roots_fallback_support.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
+import 'package:file/memory.dart';
 import 'package:test/test.dart';
 
 import '../test_harness.dart';
@@ -18,34 +20,39 @@ void main() {
   final rootA = Root(uri: 'file:///a/');
   final rootB = Root(uri: 'file:///b/');
 
-  setUp(() async {
-    harness = await TestHarness.start(inProcess: true);
-  });
-
   group('RootsFallbackSupport', () {
-    Future<void> addRoots(List<String> roots) async {
-      await harness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.add,
-            ParameterNames.uris: roots,
-          },
-        ),
+    setUp(() async {
+      harness = await TestHarness.start(
+        inProcess: true,
+        startFakeEditorExtension: false,
       );
-    }
+    });
 
-    Future<void> removeRoots(List<String> roots) async {
-      await harness.mcpServerConnection.callTool(
-        CallToolRequest(
-          name: ToolNames.roots.name,
-          arguments: {
-            ParameterNames.command: RootsCommands.remove,
-            ParameterNames.uris: roots,
-          },
-        ),
-      );
-    }
+    Future<CallToolResult> addRoots(
+      List<String> roots, {
+      TestHarness? target,
+    }) => (target ?? harness).mcpServerConnection.callTool(
+      CallToolRequest(
+        name: ToolNames.roots.name,
+        arguments: {
+          ParameterNames.command: RootsCommands.add,
+          ParameterNames.uris: roots,
+        },
+      ),
+    );
+
+    Future<CallToolResult> removeRoots(
+      List<String> roots, {
+      TestHarness? target,
+    }) => (target ?? harness).mcpServerConnection.callTool(
+      CallToolRequest(
+        name: ToolNames.roots.name,
+        arguments: {
+          ParameterNames.command: RootsCommands.remove,
+          ParameterNames.uris: roots,
+        },
+      ),
+    );
 
     test('registers roots tool', () async {
       final tools = await harness.mcpServerConnection.listTools(
@@ -63,6 +70,123 @@ void main() {
       expect(await server.roots, unorderedEquals([rootA, rootB]));
 
       await removeRoots([rootB.uri]);
+      expect(await server.roots, unorderedEquals([rootA]));
+    });
+
+    test('normalizes schemeless absolute paths and trailing slashes', () async {
+      final posixHarness = await TestHarness.start(
+        inProcess: true,
+        fileSystem: MemoryFileSystem(),
+        startFakeEditorExtension: false,
+      );
+      final server = posixHarness.serverConnectionPair.server!;
+
+      final addResult = await addRoots(['/my/project'], target: posixHarness);
+      expect(addResult.isError, isNot(true));
+      expect(
+        (await server.roots).map((r) => r.uri),
+        unorderedEquals(['file:///my/project/']),
+      );
+
+      final duplicateAddResult = await addRoots([
+        'file:///my/project',
+        'file:///my/project/',
+      ], target: posixHarness);
+      expect(duplicateAddResult.isError, isNot(true));
+      expect(
+        (await server.roots).map((r) => r.uri),
+        equals(['file:///my/project/']),
+      );
+
+      final removeResult = await removeRoots([
+        'file:///my/project',
+      ], target: posixHarness);
+      expect(removeResult.isError, isNot(true));
+      expect(await server.roots, isEmpty);
+    });
+
+    test(
+      'normalizes drive paths and rejects drive-less paths on Windows',
+      () async {
+        final windowsHarness = await TestHarness.start(
+          inProcess: true,
+          fileSystem: MemoryFileSystem(style: FileSystemStyle.windows),
+          startFakeEditorExtension: false,
+        );
+        final server = windowsHarness.serverConnectionPair.server!;
+
+        final driveLessResult = await addRoots([
+          '/my/project',
+        ], target: windowsHarness);
+        expect(driveLessResult.isError, isTrue);
+        expect(
+          (driveLessResult.content.single as TextContent).text,
+          contains('not a relative path'),
+        );
+
+        final driveResult = await addRoots([
+          r'C:\my\project',
+        ], target: windowsHarness);
+        expect(driveResult.isError, isNot(true));
+        expect(
+          (await server.roots).map((r) => r.uri),
+          unorderedEquals(['file:///C:/my/project/']),
+        );
+      },
+    );
+
+    test('omits roots instructions when roots tool is disabled', () async {
+      final restrictedHarness = await TestHarness.start(
+        inProcess: true,
+        startFakeEditorExtension: false,
+        featuresConfig: FeaturesConfiguration(
+          disabledNames: {ToolNames.roots.name},
+        ),
+      );
+      expect(
+        restrictedHarness.serverConnectionPair.server!.instructions,
+        isNot(contains('register one with `${ToolNames.roots}`')),
+      );
+    });
+
+    test('rejects relative paths and non-file URIs', () async {
+      final server = harness.serverConnectionPair.server!;
+
+      final relativeResult = await addRoots(['relative/path']);
+      expect(relativeResult.isError, isTrue);
+      expect(
+        (relativeResult.content.single as TextContent).text,
+        contains('not a relative path'),
+      );
+
+      final httpResult = await addRoots(['http://example.com/project']);
+      expect(httpResult.isError, isTrue);
+      expect(
+        (httpResult.content.single as TextContent).text,
+        contains('Only file scheme URIs are allowed'),
+      );
+
+      expect(await server.roots, isEmpty);
+    });
+
+    test('remove rejects invalid URIs without modifying roots', () async {
+      final server = harness.serverConnectionPair.server!;
+      await addRoots([rootA.uri]);
+
+      final relativeResult = await removeRoots(['relative/path']);
+      expect(relativeResult.isError, isTrue);
+      expect(
+        (relativeResult.content.single as TextContent).text,
+        contains('not a relative path'),
+      );
+
+      final httpResult = await removeRoots(['http://example.com/project']);
+      expect(httpResult.isError, isTrue);
+      expect(
+        (httpResult.content.single as TextContent).text,
+        contains('Only file scheme URIs are allowed'),
+      );
+
       expect(await server.roots, unorderedEquals([rootA]));
     });
 

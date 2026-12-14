@@ -477,26 +477,45 @@ base class ServerConnection extends MCPBase {
   @protected
   @override
   Future<T> sendRequestKeepingProgress<T extends Result?>(
-    String methodName, [
+    String methodName, {
     Request? request,
-  ]) {
+    CancellationToken? cancellationToken,
+    Future<T> Function(Result)? handleUnrecognizedResult,
+  }) async {
+    if (!_onRevision(request)) {
+      return super.sendRequestKeepingProgress<T>(
+        methodName,
+        request: request,
+        cancellationToken: cancellationToken,
+      );
+    }
+    final result = await _responseCache.sendRequest<T>(
+      methodName,
+      request,
+      () => super.sendRequestKeepingProgress<T>(
+        methodName,
+        request: request,
+        cancellationToken: cancellationToken,
+      ),
+    );
+    if (result == null) return result;
+    final resultType = _rawResultType(result);
+    if (_isKnownResultType(resultType)) return result;
+    if (handleUnrecognizedResult == null) {
+      throw _unrecognizedResultType(resultType);
+    }
+    return handleUnrecognizedResult(result);
+  }
+
+  bool _onRevision(Request? request) {
     final meta = (request as Map<String, Object?>?)?[Keys.meta];
     final version =
         meta is Map<String, Object?> ? meta[Keys.protocolVersionMeta] : null;
     // Only `discover` names the revision in its own metadata. Every other
     // request leaves it out and the negotiated version is what says whether
     // the answer can be reused.
-    final onRevision =
-        version == ProtocolVersion.v2026_07_28.versionString ||
+    return version == ProtocolVersion.v2026_07_28.versionString ||
         (version == null && protocolVersion == ProtocolVersion.v2026_07_28);
-    if (!onRevision) {
-      return super.sendRequestKeepingProgress<T>(methodName, request);
-    }
-    return _responseCache.sendRequest<T>(
-      methodName,
-      request,
-      () => super.sendRequestKeepingProgress<T>(methodName, request),
-    );
   }
 
   /// Called after a successful call to [initialize].
@@ -524,7 +543,7 @@ base class ServerConnection extends MCPBase {
   Future<InitializeResult> _initialize(InitializeRequest request) async {
     final response = await sendRequest<InitializeResult>(
       InitializeRequest.methodName,
-      request,
+      request: request,
     );
     serverCapabilities = response.capabilities;
     final serverVersion = response.protocolVersion;
@@ -560,9 +579,10 @@ base class ServerConnection extends MCPBase {
     Implementation? clientInfo,
     LoggingLevel? logLevel,
     ProgressToken? progressToken,
+    CancellationToken? cancellationToken,
   }) => sendRequest(
     DiscoverRequest.methodName,
-    DiscoverRequest(
+    request: DiscoverRequest(
       meta: MetaWithRequestEnvelope(
         protocolVersion: protocolVersion,
         capabilities: capabilities,
@@ -571,6 +591,7 @@ base class ServerConnection extends MCPBase {
         progressToken: progressToken,
       ),
     ),
+    cancellationToken: cancellationToken,
   );
 
   /// Initializes this connection through discovery or legacy initialization,
@@ -682,13 +703,37 @@ base class ServerConnection extends MCPBase {
   }
 
   /// List all the tools from this server.
-  Future<ListToolsResult> listTools([ListToolsRequest? request]) =>
-      sendRequest(ListToolsRequest.methodName, request);
+  Future<ListToolsResult> listTools({
+    ListToolsRequest? request,
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    ListToolsRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Invokes a [Tool] returned from the [ListToolsResult].
-  Future<CallToolResult> callTool(CallToolRequest request) async {
+  Future<CallToolResult> callTool(
+    CallToolRequest request, {
+    Future<CallToolResult> Function(Result)? handleUnrecognizedResult,
+    CancellationToken? cancellationToken,
+  }) => runWithCancellation(
+    cancellationToken,
+    () => _callTool(request, handleUnrecognizedResult, cancellationToken),
+  );
+
+  Future<CallToolResult> _callTool(
+    CallToolRequest request,
+    Future<CallToolResult> Function(Result)? handleUnrecognizedResult,
+    CancellationToken? cancellationToken,
+  ) async {
     try {
-      return await sendRequestWithInputs(CallToolRequest.methodName, request);
+      return await _sendWithInputs(
+        CallToolRequest.methodName,
+        request,
+        handleUnrecognizedResult,
+        cancellationToken,
+      );
     } on RpcException catch (e) {
       // If we are set up to try and auto handle url elicitation and we get
       // an error that the url elicitation is required, we will try and handle
@@ -714,9 +759,11 @@ base class ServerConnection extends MCPBase {
         );
         if (elicitResult.action == ElicitationAction.accept) {
           await elicitationComplete;
-          return await sendRequestWithInputs(
+          return await _sendWithInputs(
             CallToolRequest.methodName,
             request,
+            handleUnrecognizedResult,
+            cancellationToken,
           );
         }
       }
@@ -725,22 +772,45 @@ base class ServerConnection extends MCPBase {
   }
 
   /// Lists all the [Resource]s from this server.
-  Future<ListResourcesResult> listResources([ListResourcesRequest? request]) =>
-      sendRequest(ListResourcesRequest.methodName, request);
+  Future<ListResourcesResult> listResources({
+    ListResourcesRequest? request,
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    ListResourcesRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Reads a [Resource] returned from the [ListResourcesResult] or matching
   /// a [ResourceTemplate] from a [ListResourceTemplatesResult].
-  Future<ReadResourceResult> readResource(ReadResourceRequest request) =>
-      sendRequestWithInputs(ReadResourceRequest.methodName, request);
+  Future<ReadResourceResult> readResource(
+    ReadResourceRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequestWithInputs(
+    ReadResourceRequest.methodName,
+    request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Lists all the [ResourceTemplate]s from this server.
-  Future<ListResourceTemplatesResult> listResourceTemplates([
+  Future<ListResourceTemplatesResult> listResourceTemplates({
     ListResourceTemplatesRequest? request,
-  ]) => sendRequest(ListResourceTemplatesRequest.methodName, request);
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    ListResourceTemplatesRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Lists all the prompts from this server.
-  Future<ListPromptsResult> listPrompts([ListPromptsRequest? request]) =>
-      sendRequest(ListPromptsRequest.methodName, request);
+  Future<ListPromptsResult> listPrompts({
+    ListPromptsRequest? request,
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    ListPromptsRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Every [Tool] on this server, walking `tools/list` pages until one reports
   /// no `nextCursor`.
@@ -842,7 +912,7 @@ base class ServerConnection extends MCPBase {
       while (true) {
         final page = await sendRequestKeepingProgress<R>(
           methodName,
-          pageRequest,
+          request: pageRequest,
         );
         pagesRequested++;
         for (final item in itemsOf(page)) {
@@ -863,27 +933,61 @@ base class ServerConnection extends MCPBase {
   }
 
   /// Gets the requested [Prompt] from the server.
-  Future<GetPromptResult> getPrompt(GetPromptRequest request) =>
-      sendRequestWithInputs(GetPromptRequest.methodName, request);
+  Future<GetPromptResult> getPrompt(
+    GetPromptRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequestWithInputs(
+    GetPromptRequest.methodName,
+    request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Sends [request] like [sendRequest] does, answering any `input_required`
   /// result before it returns.
   ///
   /// Before 2026-07-28 it sends once. An extension adding a method that takes
   /// input responses can go through here.
+  ///
+  /// [cancellationToken] cancels every round, see [CancellationToken].
   Future<T> sendRequestWithInputs<T extends Result>(
     String methodName,
+    WithInputResponses request, {
+    Future<T> Function(Result)? handleUnrecognizedResult,
+    CancellationToken? cancellationToken,
+  }) => runWithCancellation(
+    cancellationToken,
+    () => _sendWithInputs(
+      methodName,
+      request,
+      handleUnrecognizedResult,
+      cancellationToken,
+    ),
+  );
+
+  Future<T> _sendWithInputs<T extends Result>(
+    String methodName,
     WithInputResponses request,
+    Future<T> Function(Result)? handleUnrecognizedResult,
+    CancellationToken? cancellationToken,
   ) async {
     final version = protocolVersion;
-    // An unsettled version is not an error. 2026-07-28 dropped the handshake,
-    // and something outside `initialize` settles this one. Either way the
-    // connection has not told us it speaks the revision.
-    if (version == null || version < ProtocolVersion.v2026_07_28) {
-      return sendRequest<T>(methodName, request);
-    }
     try {
-      return await _retryWhileInputRequired<T>(methodName, request);
+      // An unsettled version is not an error. 2026-07-28 dropped the
+      // handshake, and something outside `initialize` settles this one.
+      // Either way the connection has not told us it speaks the revision.
+      if (version == null || version < ProtocolVersion.v2026_07_28) {
+        return await sendRequestKeepingProgress<T>(
+          methodName,
+          request: request,
+          cancellationToken: cancellationToken,
+        );
+      }
+      return await _retryWhileInputRequired<T>(
+        methodName,
+        request,
+        handleUnrecognizedResult,
+        cancellationToken,
+      );
     } finally {
       // Every round runs under the progress token the caller put on the first
       // request, so the stream it opened outlives all of them.
@@ -894,10 +998,16 @@ base class ServerConnection extends MCPBase {
   Future<T> _retryWhileInputRequired<T extends Result>(
     String methodName,
     WithInputResponses request,
+    Future<T> Function(Result)? handleUnrecognizedResult,
+    CancellationToken? cancellationToken,
   ) async {
     final originalRequest = request as Map<String, Object?>;
-    var result =
-        (await sendRequestKeepingProgress<T>(methodName, request)) as Result;
+    var result = await sendRequestKeepingProgress<T>(
+      methodName,
+      request: request,
+      cancellationToken: cancellationToken,
+      handleUnrecognizedResult: handleUnrecognizedResult,
+    );
     for (
       var round = 0;
       result.resultType == ResultTypes.inputRequired;
@@ -929,6 +1039,9 @@ base class ServerConnection extends MCPBase {
             MapEntry(entry.key, _inputRequestHandler(entry.value)),
         ];
         for (final handler in handlers) {
+          if (cancellationToken?.isCancelled ?? false) {
+            throw RequestCancelledException(reason: cancellationToken!.reason);
+          }
           responses[handler.key] = await handler.value();
         }
       } else {
@@ -947,11 +1060,14 @@ base class ServerConnection extends MCPBase {
                 if (requestState != null) Keys.requestState: requestState,
               }
               as WithInputResponses;
-      result =
-          (await sendRequestKeepingProgress<T>(methodName, retryRequest))
-              as Result;
+      result = await sendRequestKeepingProgress<T>(
+        methodName,
+        request: retryRequest,
+        cancellationToken: cancellationToken,
+        handleUnrecognizedResult: handleUnrecognizedResult,
+      );
     }
-    return result as T;
+    return result;
   }
 
   /// Resolves the handler for [inputRequest], one of the three methods a
@@ -1008,14 +1124,26 @@ base class ServerConnection extends MCPBase {
   /// Subscribes this client to a resource by URI (at `request.uri`).
   ///
   /// Updates will come on the [resourceUpdated] stream.
-  Future<void> subscribeResource(SubscribeRequest request) =>
-      sendRequest(SubscribeRequest.methodName, request);
+  Future<void> subscribeResource(
+    SubscribeRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    SubscribeRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Unsubscribes this client to a resource by URI (at `request.uri`).
   ///
   /// Updates will come on the [resourceUpdated] stream.
-  Future<void> unsubscribeResource(UnsubscribeRequest request) =>
-      sendRequest(UnsubscribeRequest.methodName, request);
+  Future<void> unsubscribeResource(
+    UnsubscribeRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    UnsubscribeRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// The subscriptions this connection has open, keyed by [Subscription.id].
   final _subscriptions = <RequestId, Subscription>{};
@@ -1112,20 +1240,16 @@ base class ServerConnection extends MCPBase {
     unsubscribeResource(UnsubscribeRequest(uri: uri)).ignore();
   }
 
-  Future<void> _cancelSubscription(RequestId id) async {
-    final requestCancellation = _requestCancellation;
-    if (requestCancellation != null) {
-      completeRequestLocally(this, id);
-      await requestCancellation.cancelRequest(id);
-    } else {
-      // Stdio uses a notification to cancel the open listen request.
-      sendNotification(
-        CancelledNotification.methodName,
-        CancelledNotification(requestId: id),
-      );
-      completeRequestLocally(this, id);
-    }
+  Future<void> _cancelSubscription(RequestId id) {
+    completeRequestLocally(this, id);
+    return sendCancellation(id, null);
   }
+
+  @protected
+  @override
+  Future<void> sendCancellation(RequestId id, String? reason) =>
+      _requestCancellation?.cancelRequest(id) ??
+      super.sendCancellation(id, reason);
 
   /// Delivers [params] to the subscription its raw `_meta` names, if that
   /// subscription is still open.
@@ -1171,8 +1295,14 @@ base class ServerConnection extends MCPBase {
   /// Sends a request to change the current logging level.
   ///
   /// Completes when the response is received.
-  Future<void> setLogLevel(SetLevelRequest request) =>
-      sendRequest(SetLevelRequest.methodName, request);
+  Future<void> setLogLevel(
+    SetLevelRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    SetLevelRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 
   /// Sends a request to get completions from the server.
   ///
@@ -1182,8 +1312,14 @@ base class ServerConnection extends MCPBase {
   /// You should check the [protocolVersion] before using this API, it must be
   /// >= [ProtocolVersion.v2025_03_26].
   // TODO: Implement automatic debouncing.
-  Future<CompleteResult> requestCompletions(CompleteRequest request) =>
-      sendRequest(CompleteRequest.methodName, request);
+  Future<CompleteResult> requestCompletions(
+    CompleteRequest request, {
+    CancellationToken? cancellationToken,
+  }) => sendRequest(
+    CompleteRequest.methodName,
+    request: request,
+    cancellationToken: cancellationToken,
+  );
 }
 
 /// [InputRequest.params] for a method whose schema requires them.
@@ -1211,6 +1347,18 @@ String? _invalidElicitationMode(ElicitRequest request) {
   return 'The elicitation mode was "$raw", which is not one of: '
       '${ElicitationMode.values.map((m) => m.name).join(', ')}';
 }
+
+Object? _rawResultType(Result? result) =>
+    (result as Map<String, Object?>?)?[Keys.resultType];
+
+bool _isKnownResultType(Object? resultType) =>
+    resultType == null ||
+    resultType == ResultTypes.complete ||
+    resultType == ResultTypes.inputRequired;
+
+ArgumentError _unrecognizedResultType(Object? resultType) => ArgumentError(
+  'The server returned an unrecognized `${Keys.resultType}`: $resultType.',
+);
 
 StateError _undeclaredCapability(String capability) => StateError(
   'The server sent an input request needing the $capability capability, '

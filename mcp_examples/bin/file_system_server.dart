@@ -20,7 +20,11 @@ void main() {
 ///
 /// Only allows reading/writing to the tracked [roots], and only by utf8 string.
 final class SimpleFileSystemServer extends MCPServer
-    with LoggingSupport, RootsTrackingSupport, ToolsSupport {
+    with
+        LoggingSupport,
+        // ignore: deprecated_member_use
+        RootsTrackingSupport,
+        ToolsSupport {
   SimpleFileSystemServer.fromStreamChannel(super.channel)
     : super.fromStreamChannel(
         implementation: Implementation(name: 'file system', version: '0.0.1'),

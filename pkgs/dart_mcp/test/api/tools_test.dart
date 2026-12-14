@@ -344,6 +344,398 @@ void main() {
           },
         });
       });
+
+      test('shape getters and isWellFormed helpers', () {
+        final untitledSingle = EnumSchema.untitledSingleSelect(
+          title: 'Choice',
+          description: 'Pick one',
+          defaultValue: 'a',
+          values: ['a', 'b'],
+        );
+        final titledSingle = EnumSchema.titledSingleSelect(
+          title: 'Choice',
+          description: 'Pick one',
+          defaultValue: 'a',
+          values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+        );
+        final titledSingleWithOptionType = EnumSchema.fromMap({
+          'type': 'string',
+          'oneOf': [
+            {'const': 'a', 'title': 'A', 'type': 'string'},
+          ],
+        });
+        final legacyTitled = EnumSchema.fromMap({
+          'type': 'string',
+          'enum': ['a', 'b'],
+          'enumNames': ['A', 'B'],
+        });
+        final untitledMulti = EnumSchema.untitledMultiSelect(
+          title: 'Choices',
+          description: 'Pick many',
+          defaultValue: ['a'],
+          minItems: 1,
+          maxItems: 2,
+          values: ['a', 'b'],
+        );
+        final titledMulti = EnumSchema.titledMultiSelect(
+          title: 'Choices',
+          description: 'Pick many',
+          defaultValue: ['a'],
+          minItems: 1,
+          maxItems: 2,
+          values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+        );
+        final titledMultiWithTypes = EnumSchema.fromMap({
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'anyOf': [
+              {'const': 'a', 'title': 'A', 'type': 'string'},
+            ],
+          },
+        });
+
+        expect(untitledSingle.isUntitledSingleSelect, isTrue);
+        expect(untitledSingle.isTitledSingleSelect, isFalse);
+        expect(titledSingle.isTitledSingleSelect, isTrue);
+        expect(titledSingle.isUntitledSingleSelect, isFalse);
+        expect(untitledMulti.isUntitledMultiSelect, isTrue);
+        expect(untitledMulti.isTitledMultiSelect, isFalse);
+        expect(titledMulti.isTitledMultiSelect, isTrue);
+        expect(titledMulti.isUntitledMultiSelect, isFalse);
+
+        for (final schema in [
+          untitledSingle,
+          titledSingle,
+          titledSingleWithOptionType,
+        ]) {
+          expect(schema.isWellFormedSingleSelect, isTrue);
+          expect(schema.isWellFormedMultiSelect, isFalse);
+          expect(schema.isWellFormed, isTrue);
+        }
+        // Legacy titled schemas are only accepted by isWellFormed.
+        expect(legacyTitled.isWellFormedSingleSelect, isFalse);
+        expect(legacyTitled.isWellFormedMultiSelect, isFalse);
+        expect(legacyTitled.isWellFormed, isTrue);
+
+        for (final schema in [
+          untitledMulti,
+          titledMulti,
+          titledMultiWithTypes,
+        ]) {
+          expect(schema.isWellFormedSingleSelect, isFalse);
+          expect(schema.isWellFormedMultiSelect, isTrue);
+          expect(schema.isWellFormed, isTrue);
+        }
+
+        final invalidSchemas = <Map<String, Object?>>[
+          // Non-enum schemas.
+          {'type': 'string'},
+          {'type': 'array'},
+          {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+          {'type': 'object'},
+          // Missing or non-string type.
+          {
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          // Null option lists and invalid maps.
+          {'type': 'string', 'enum': null},
+          {'type': 'string', 'oneOf': null},
+          {'type': 'array', 'items': 'not-a-map'},
+          {'type': 'array', 'items': null},
+          {
+            'type': 'array',
+            'items': <Object?, Object?>{
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              <Object?, Object?>{'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'array',
+            'items': {'type': 'string', 'enum': null},
+          },
+          {
+            'type': 'array',
+            'items': {'anyOf': null},
+          },
+          // Mixed keys, legacy mismatches, and disallowed combinators.
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'string',
+            'enum': ['a', 'b'],
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'string',
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'anyOf': [
+              {'type': 'string'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'not': [
+              {'type': 'string'},
+            ],
+          },
+          {
+            'type': 'array',
+            'oneOf': [
+              {'type': 'object'},
+            ],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'prefixItems': [
+              {'type': 'object'},
+            ],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          // Invalid keywords inside items or titled options.
+          {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+              'allOf': [
+                {'type': 'object'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': 'number',
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': null,
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'minLength': 'x'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'pattern': '['},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'type': 'number'},
+            ],
+          },
+          // Mistyped annotations, defaults, and constraints.
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'title': 5,
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'default': 5,
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'minLength': '1',
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'enumNames': ['A'],
+            'default': 5,
+          },
+          {
+            'type': 'array',
+            'minItems': '1',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'maxItems': 1.5,
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'default': 'a',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'default': [1],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'uniqueItems': 'yes',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'unevaluatedItems': 'no',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+        ];
+        for (final map in invalidSchemas) {
+          final schema = EnumSchema.fromMap(map);
+          expect(schema.isWellFormedSingleSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormedMultiSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormed, isFalse, reason: '$map');
+        }
+
+        // Shape getters and Schema.type must not throw on malformed values.
+        final badType = EnumSchema.fromMap({
+          'type': 7,
+          'enum': ['a'],
+        });
+        expect(badType.type, isNull);
+        expect(
+          Schema.fromMap({
+            'type': ['string'],
+          }).type,
+          isNull,
+        );
+        expect(badType.isUntitledSingleSelect, isFalse);
+        expect(badType.isTitledSingleSelect, isFalse);
+        expect(badType.isUntitledMultiSelect, isFalse);
+        expect(badType.isTitledMultiSelect, isFalse);
+
+        final badItems = EnumSchema.fromMap({'type': 'array', 'items': 'red'});
+        expect(badItems.isUntitledMultiSelect, isFalse);
+        expect(badItems.isTitledMultiSelect, isFalse);
+
+        final untypedItems = EnumSchema.fromMap({
+          'type': 'array',
+          'items': <Object?, Object?>{
+            'enum': ['a'],
+            'anyOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+          },
+        });
+        expect(untypedItems.isUntitledMultiSelect, isFalse);
+        expect(untypedItems.isTitledMultiSelect, isFalse);
+      });
     });
 
     test('Schema', () {
@@ -1659,6 +2051,70 @@ void main() {
         expectFailuresMatch(schema, 0.3, []);
       });
 
+      test('multipleOf - exact decimal', () {
+        final invalid = [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ];
+        for (final (factor, value, valid) in <(num, num, bool)>[
+          (0.1, 0.1 + 0.2, false),
+          (1.1, 26306324.0, true),
+          (1.1, 26306326.2, true),
+          (1.1, 26306324.5, false),
+          (0.2, 100000000000000.2, true),
+          (0.2, 100000000000000.1, false),
+          (3e-15, 2.0, false),
+          (3e-15, 3e-14, true),
+          (0.1, -0.3, true),
+          (0.1, -0.25, false),
+          (-0.1, 0.3, true),
+          (0.1, -0.0, true),
+          (1e20, 1e21, true),
+          (3, 1e21, false),
+          (1e-8, 1e-7, true),
+          (1e-7, 1.5e-7, false),
+          (1e-7, 3e-7, true),
+          (1e-300, 1e308, true),
+          (7, double.maxFinite, false),
+          (double.minPositive, double.minPositive * 4, true),
+          (0.1, double.nan, false),
+          (0.1, double.infinity, false),
+          (0.1, double.negativeInfinity, false),
+          (double.nan, 1.0, false),
+          (double.infinity, 1.0, false),
+        ]) {
+          expectFailuresMatch(
+            NumberSchema(multipleOf: factor),
+            value,
+            valid ? [] : invalid,
+            reason: '$value multipleOf $factor should be valid: $valid',
+          );
+        }
+      });
+
+      test('multipleOf - int and whole double agree', () {
+        for (final (factor, value) in <(num, int)>[
+          (0.3, 676364197218315),
+          (0.3, 676364197218314),
+          (1.1, 26306324),
+          (1.1, 26306325),
+          (2.5, -5),
+          (2.5, 7),
+          (1e-7, 1),
+          (1e21, 7),
+        ]) {
+          final schema = NumberSchema(multipleOf: factor);
+          expectFailuresMatch(
+            schema,
+            value.toDouble(),
+            schema.validate(value),
+            reason: '$value multipleOf $factor',
+          );
+        }
+      });
+
       test('multipleOf zero is ignored (NumberSchema)', () {
         // JSON Schema spec says multipleOf MUST be > 0.
         // Current implementation ignores multipleOf if it's 0.
@@ -1729,6 +2185,56 @@ void main() {
       test('multipleOfInvalid', () {
         final schema = IntegerSchema(multipleOf: 3);
         expectFailuresMatch(schema, 10, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+      });
+
+      test('multipleOf - fractional', () {
+        final schema = IntegerSchema(multipleOf: 0.1);
+        for (final value in [0, 1, 3, 7, 10, -7]) {
+          expectFailuresMatch(schema, value, []);
+        }
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 9, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 10, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 2.5), -5, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 2.5), 7, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e-7), 1, []);
+      });
+
+      test('multipleOf - large values', () {
+        expectFailuresMatch(IntegerSchema(multipleOf: 1), 9007199254740991, []);
+        expectFailuresMatch(
+          IntegerSchema(multipleOf: 0.3),
+          676364197218315,
+          [],
+        );
+        expectFailuresMatch(IntegerSchema(multipleOf: 0.3), 676364197218314, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e21), 0, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 1e21), 7, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: double.infinity), 1, [
           ValidationError(
             ValidationErrorType.multipleOfInvalid,
             path: const [],
@@ -1884,6 +2390,94 @@ void main() {
       expectFailuresMatch(schema, 'world', [
         ValidationError(ValidationErrorType.wrongConstValue, path: const []),
       ]);
+    });
+
+    test('const compares objects and arrays structurally', () {
+      final objectSchema = ConstSchema(
+        constValue: {
+          'a': 1,
+          'b': [true, null],
+        },
+      );
+      expectFailuresMatch(objectSchema, {
+        'a': 1,
+        'b': [true, null],
+      }, []);
+      expectFailuresMatch(
+        Schema.fromMap(
+          jsonDecode('{"const": {"a": 1, "b": [true, null]}}')
+              as Map<String, Object?>,
+        ),
+        jsonDecode('{"b": [true, null], "a": 1}'),
+        [],
+      );
+      expectFailuresMatch(
+        objectSchema,
+        {
+          'a': 1,
+          'b': [null, true],
+        },
+        [ValidationError(ValidationErrorType.wrongConstValue, path: const [])],
+      );
+      expectFailuresMatch(
+        objectSchema,
+        {'a': 1},
+        [ValidationError(ValidationErrorType.wrongConstValue, path: const [])],
+      );
+
+      final arraySchema = ConstSchema(constValue: [1, 2]);
+      expectFailuresMatch(arraySchema, jsonDecode('[1, 2]'), []);
+      expectFailuresMatch(
+        arraySchema,
+        [2, 1],
+        [ValidationError(ValidationErrorType.wrongConstValue, path: const [])],
+      );
+    });
+
+    test('const null only accepts null', () {
+      final schema = ConstSchema(constValue: null);
+      expectFailuresMatch(schema, null, []);
+      expectFailuresMatch(schema, 'x', [
+        ValidationError(ValidationErrorType.wrongConstValue, path: const []),
+      ]);
+      expectFailuresMatch(schema, 5, [
+        ValidationError(ValidationErrorType.wrongConstValue, path: const []),
+      ]);
+      expectFailuresMatch(
+        Schema.fromMap(jsonDecode('{"const": null}') as Map<String, Object?>),
+        false,
+        [ValidationError(ValidationErrorType.wrongConstValue, path: const [])],
+      );
+    });
+
+    test('const compares other primitive values', () {
+      for (final (constValue, matching, other) in <(Object, Object, Object?)>[
+        ('hello', 'hello', 'Hello'),
+        (42, 42, 43),
+        (true, true, false),
+        (false, false, null),
+        (1.5, 1.5, '1.5'),
+      ]) {
+        final schema = ConstSchema(constValue: constValue);
+        expectFailuresMatch(
+          schema,
+          matching,
+          [],
+          reason: '$matching should match const $constValue',
+        );
+        expectFailuresMatch(schema, other, [
+          ValidationError(ValidationErrorType.wrongConstValue, path: const []),
+        ], reason: '$other should not match const $constValue');
+        expectFailuresMatch(
+          Schema.fromMap(
+            jsonDecode('{"const": ${jsonEncode(constValue)}}')
+                as Map<String, Object?>,
+          ),
+          jsonDecode(jsonEncode(matching)),
+          [],
+          reason: 'decoded $matching should match decoded const $constValue',
+        );
+      }
     });
 
     group('Complex scenarios and interactions', () {
@@ -2312,6 +2906,38 @@ void main() {
       expect(result.structuredContent, {'bar': 'baz'});
     });
 
+    test('can return non object structured content', () async {
+      final environment = TestEnvironment(
+        TestMCPClient(),
+        (channel) => TestMCPServerWithTools(
+          channel,
+          tools: [
+            Tool(
+              name: 'foo',
+              inputSchema: ObjectSchema(),
+              outputSchema: ListSchema(items: StringSchema()),
+            ),
+          ],
+          toolHandlers: {
+            'foo':
+                (request) =>
+                    CallToolResult(content: [], structuredContent: ['a', 'b']),
+          },
+        ),
+      );
+      await environment.initializeServer();
+      final serverConnection = environment.serverConnection;
+      final tool = (await serverConnection.listTools()).tools.single;
+      expect(tool.outputSchema, {
+        'type': 'array',
+        'items': {'type': 'string'},
+      });
+      final result = await serverConnection.callTool(
+        CallToolRequest(name: 'foo', arguments: {}),
+      );
+      expect(result.structuredContent, ['a', 'b']);
+    });
+
     test('can return embedded resources', () async {
       final environment = TestEnvironment(
         TestMCPClient(),
@@ -2378,6 +3004,67 @@ void main() {
               ),
         ]),
       );
+    });
+  });
+
+  group('structured content of any JSON value', () {
+    final values = <String, Object?>{
+      'object': {'bar': 'baz'},
+      'array': [1, 'two', null],
+      'string': 'done',
+      'number': 4.5,
+      'bool': false,
+      'null': null,
+    };
+
+    for (final MapEntry(key: kind, :value) in values.entries) {
+      test('CallToolResult round trips $kind', () {
+        final result = CallToolResult.fromMap(
+          jsonDecode(
+                jsonEncode(
+                  CallToolResult.fromMap({
+                    'content': <Object?>[],
+                    'structuredContent': value,
+                  }),
+                ),
+              )
+              as Map<String, Object?>,
+        );
+        expect(result.hasStructuredContent, isTrue);
+        expect(result.structuredContent, value);
+      });
+    }
+
+    test('omitted structuredContent is absent, not null', () {
+      final result = CallToolResult(content: []);
+      expect(result.hasStructuredContent, isFalse);
+      expect(result.structuredContent, isNull);
+    });
+
+    test('explicit null structuredContent is sent', () {
+      final result = CallToolResult(content: [], structuredContent: null);
+      expect(
+        (result as Map<String, Object?>).keys,
+        contains('structuredContent'),
+      );
+      expect(result.hasStructuredContent, isTrue);
+      expect(result.structuredContent, isNull);
+    });
+
+    test('Tool round trips a non object outputSchema', () {
+      final tool = Tool.fromMap(
+        jsonDecode(
+              jsonEncode(
+                Tool(
+                  name: 'count',
+                  inputSchema: ObjectSchema(),
+                  outputSchema: IntegerSchema(minimum: 0),
+                ),
+              ),
+            )
+            as Map<String, Object?>,
+      );
+      expect(tool.outputSchema, {'type': 'integer', 'minimum': 0});
     });
   });
 }

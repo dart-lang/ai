@@ -44,8 +44,12 @@ void main() {
       }),
     );
 
-    await environment.serverConnection.listTools(request('com.example/one'));
-    await environment.serverConnection.listTools(request('com.example/one'));
+    await environment.serverConnection.listTools(
+      request: request('com.example/one'),
+    );
+    await environment.serverConnection.listTools(
+      request: request('com.example/one'),
+    );
     expect(server.calls[ListToolsRequest.methodName], 1);
   });
 
@@ -81,8 +85,8 @@ void main() {
       Keys.clientCapabilitiesMeta: <String, Object?>{},
     });
 
-    await connection.listTools(ListToolsRequest(meta: meta));
-    await connection.listTools(ListToolsRequest(meta: meta));
+    await connection.listTools(request: ListToolsRequest(meta: meta));
+    await connection.listTools(request: ListToolsRequest(meta: meta));
     expect(calls[ListToolsRequest.methodName], 1);
 
     await connection.listTools();
@@ -113,14 +117,17 @@ void main() {
       protocolVersion: ProtocolVersion.v2026_07_28,
       capabilities: ClientCapabilities(),
     );
-    Future<ListToolsResult> listTools([Cursor? cursor]) =>
-        connection.listTools(ListToolsRequest(cursor: cursor, meta: meta));
+    Future<ListToolsResult> listTools([Cursor? cursor]) => connection.listTools(
+      request: ListToolsRequest(cursor: cursor, meta: meta),
+    );
     Future<ListPromptsResult> listPrompts() =>
-        connection.listPrompts(ListPromptsRequest(meta: meta));
+        connection.listPrompts(request: ListPromptsRequest(meta: meta));
     Future<ListResourcesResult> listResources() =>
-        connection.listResources(ListResourcesRequest(meta: meta));
-    Future<ListResourceTemplatesResult> listResourceTemplates() => connection
-        .listResourceTemplates(ListResourceTemplatesRequest(meta: meta));
+        connection.listResources(request: ListResourcesRequest(meta: meta));
+    Future<ListResourceTemplatesResult> listResourceTemplates() =>
+        connection.listResourceTemplates(
+          request: ListResourceTemplatesRequest(meta: meta),
+        );
     Future<ReadResourceResult> readResource(String uri) =>
         connection.readResource(ReadResourceRequest(uri: uri, meta: meta));
 
@@ -134,11 +141,11 @@ void main() {
         }),
       );
 
-      await connection.listTools(request('com.example/one'));
-      await connection.listTools(request('com.example/one'));
+      await connection.listTools(request: request('com.example/one'));
+      await connection.listTools(request: request('com.example/one'));
       expect(server.calls[ListToolsRequest.methodName], 1);
 
-      await connection.listTools(request('com.example/two'));
+      await connection.listTools(request: request('com.example/two'));
       expect(server.calls[ListToolsRequest.methodName], 2);
     });
 
@@ -212,8 +219,14 @@ void main() {
           Keys.progressToken: ProgressToken(1),
         }),
       );
-      expect((await connection.listTools(request)).tools.single.name, 'tool-2');
-      expect((await connection.listTools(request)).tools.single.name, 'tool-3');
+      expect(
+        (await connection.listTools(request: request)).tools.single.name,
+        'tool-2',
+      );
+      expect(
+        (await connection.listTools(request: request)).tools.single.name,
+        'tool-3',
+      );
       expect((await listTools()).tools.single.name, 'tool-1');
 
       expect(server.calls[ListToolsRequest.methodName], 3);
@@ -415,8 +428,8 @@ void main() {
         Keys.requestState: 'state',
         Keys.meta: meta,
       });
-      await connection.listTools(listRetry);
-      await connection.listTools(listRetry);
+      await connection.listTools(request: listRetry);
+      await connection.listTools(request: listRetry);
       expect(server.calls[ListToolsRequest.methodName], 2);
     });
 
@@ -424,8 +437,8 @@ void main() {
       // Only `discover` names the revision in its own metadata, so a plain
       // call has to lean on the version the handshake settled.
       connection.protocolVersion = ProtocolVersion.v2026_07_28;
-      await connection.listTools(ListToolsRequest(meta: null));
-      await connection.listTools(ListToolsRequest(meta: null));
+      await connection.listTools(request: ListToolsRequest(meta: null));
+      await connection.listTools(request: ListToolsRequest(meta: null));
 
       expect(server.calls[ListToolsRequest.methodName], 1);
     });
@@ -622,8 +635,8 @@ void main() {
         }),
       );
 
-      await connection.listTools(legacy);
-      await connection.listTools(legacy);
+      await connection.listTools(request: legacy);
+      await connection.listTools(request: legacy);
 
       expect(server.calls[ListToolsRequest.methodName], 2);
     });
@@ -638,7 +651,7 @@ void main() {
       server.toolCursorErrorCode = error_code.INVALID_PARAMS;
       await expectLater(
         connection.listTools(
-          ListToolsRequest.fromMap({
+          request: ListToolsRequest.fromMap({
             Keys.cursor: cursor,
             Keys.meta: {
               Keys.protocolVersionMeta:

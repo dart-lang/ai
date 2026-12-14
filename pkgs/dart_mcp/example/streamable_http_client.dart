@@ -61,7 +61,7 @@ void main(List<String> args) async {
     }
 
     print('Listing tools from server');
-    final toolsResult = await server.listTools(ListToolsRequest());
+    final toolsResult = await server.listTools(request: ListToolsRequest());
     for (final tool in toolsResult.tools) {
       print('Found Tool: ${tool.name}');
       if (tool.name == 'greet') {

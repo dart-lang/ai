@@ -49,7 +49,9 @@ void main() async {
 
   // List all the available resources from the server.
   print('Listing resources from server');
-  final resourcesResult = await server.listResources(ListResourcesRequest());
+  final resourcesResult = await server.listResources(
+    request: ListResourcesRequest(),
+  );
   for (final resource in resourcesResult.resources) {
     // For each resource, read its content.
     final content = (await server.readResource(
@@ -64,7 +66,7 @@ void main() async {
   // List all the available resource templates from the server.
   print('Listing resource templates from server');
   final templatesResult = await server.listResourceTemplates(
-    ListResourceTemplatesRequest(),
+    request: ListResourceTemplatesRequest(),
   );
   for (final template in templatesResult.resourceTemplates) {
     print('Found resource template `${template.uriTemplate}`');

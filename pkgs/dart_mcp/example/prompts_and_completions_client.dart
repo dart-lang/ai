@@ -64,7 +64,9 @@ void main() async {
 
     // List all the available prompts from the server.
     print('Listing prompts from server');
-    final promptsResult = await server.listPrompts(ListPromptsRequest());
+    final promptsResult = await server.listPrompts(
+      request: ListPromptsRequest(),
+    );
 
     // Iterate each prompt and have the user fill in the arguments.
     for (final prompt in promptsResult.prompts) {

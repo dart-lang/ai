@@ -74,7 +74,7 @@ void main() {
 
     await resourceListChangedQueue.next;
     final resources = await serverConnection.listResources(
-      ListResourcesRequest(),
+      request: ListResourcesRequest(),
     );
     expect(
       resources.resources,
@@ -251,6 +251,30 @@ void main() {
             // The key is spelled out rather than read back through
             // `Keys.uri`, so renaming the constant cannot keep this passing
             // while the wire key changes.
+            .having(
+              (e) => (e.data as Map)['uri'],
+              'data.uri',
+              'file:///NoSuchResource.txt',
+            ),
+      ),
+    );
+  });
+
+  test('subscribing to an unknown resource reports invalid params', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithResources.new,
+    );
+    await environment.initializeServer();
+
+    await expectLater(
+      environment.serverConnection.subscribeResource(
+        SubscribeRequest(uri: 'file:///NoSuchResource.txt'),
+      ),
+      throwsA(
+        isA<RpcException>()
+            .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+            .having((e) => e.message, 'message', 'Resource not found')
             .having(
               (e) => (e.data as Map)['uri'],
               'data.uri',

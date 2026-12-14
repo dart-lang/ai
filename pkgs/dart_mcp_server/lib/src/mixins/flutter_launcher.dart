@@ -20,6 +20,7 @@ import '../utils/file_system.dart';
 import '../utils/names.dart';
 import '../utils/process_manager.dart';
 import '../utils/sdk.dart';
+import 'roots_fallback_support.dart';
 
 class _RunningApp {
   final Process process;
@@ -36,7 +37,7 @@ class _RunningApp {
 /// application logs. It manages the lifecycle of Flutter processes that it
 /// launches.
 base mixin FlutterLauncherSupport
-    on ToolsSupport, LoggingSupport, RootsTrackingSupport
+    on ToolsSupport, LoggingSupport, RootsTrackingSupport, RootsFallbackSupport
     implements ProcessManagerSupport, SdkSupport, FileSystemSupport {
   final Map<int, _RunningApp> _runningApps = {};
   static const Set<String> _managedFlutterRunFlags = {
@@ -155,6 +156,7 @@ base mixin FlutterLauncherSupport
       request.arguments,
       fileSystem: fileSystem,
       knownRoots: await roots,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
     if (validation.errorResult != null) return validation.errorResult!;
     final root = fileSystem.directory(Uri.parse(validation.root!.uri)).path;

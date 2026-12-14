@@ -35,6 +35,9 @@ class ScannedSkill {
   /// Relative path within the source repo or package (e.g. "skills/my-skill").
   final String? path;
 
+  /// Description from the skill's frontmatter, if present.
+  final String? description;
+
   const ScannedSkill({
     this.packageName,
     this.gitUrl,
@@ -43,6 +46,7 @@ class ScannedSkill {
     required this.skillPath,
     this.isGlobal = false,
     this.path,
+    this.description,
   });
 
   /// Whether this skill is symlinked from [linkedDirectory] instead of copied.
@@ -112,6 +116,7 @@ class SkillScanner {
         continue;
       }
       if (frontmatter.isInternal && !shouldInstallInternalSkills) continue;
+      if (!frontmatter.installFrom.contains(InstallSource.package)) continue;
 
       if (!validPrefixes.any(skillName.startsWith)) {
         final expected = validPrefixes.map((p) => '"$p"').join(' or ');
@@ -131,6 +136,7 @@ class SkillScanner {
           skillName: skillName,
           skillPath: entity.path,
           path: pathInPackage,
+          description: frontmatter.description,
         ),
       );
     }

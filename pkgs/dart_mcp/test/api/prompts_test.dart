@@ -5,6 +5,8 @@
 import 'dart:async';
 
 import 'package:dart_mcp/server.dart';
+import 'package:json_rpc_2/error_code.dart' as error_code;
+import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:test/test.dart';
 
 import '../test_utils.dart';
@@ -39,6 +41,24 @@ void main() {
       PromptMessage(
         role: Role.user,
         content: TextContent(text: 'Please greet me joyously'),
+      ),
+    );
+  });
+
+  test('getting an unknown prompt reports invalid params', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithPrompts.new,
+    );
+    await environment.initializeServer();
+
+    await expectLater(
+      environment.serverConnection.getPrompt(GetPromptRequest(name: 'nope')),
+      throwsA(
+        isA<RpcException>()
+            .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+            .having((e) => e.message, 'message', 'Prompt not found')
+            .having((e) => (e.data as Map)['name'], 'data.name', 'nope'),
       ),
     );
   });

@@ -28,7 +28,7 @@ void main() {
     expect(
       (await server.sendRequest<ListRootsResult>(
         ListRootsRequest.methodName,
-        ListRootsRequest(),
+        request: ListRootsRequest(),
       )).roots,
       isEmpty,
     );
@@ -55,7 +55,7 @@ void main() {
     expect(
       (await server.sendRequest<ListRootsResult>(
         ListRootsRequest.methodName,
-        ListRootsRequest(),
+        request: ListRootsRequest(),
       )).roots,
       unorderedEquals([a, b]),
     );
@@ -69,7 +69,7 @@ void main() {
     expect(
       (await server.sendRequest<ListRootsResult>(
         ListRootsRequest.methodName,
-        ListRootsRequest(),
+        request: ListRootsRequest(),
       )).roots,
       isEmpty,
     );

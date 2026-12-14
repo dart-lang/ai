@@ -7,9 +7,11 @@ import 'dart:io';
 import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp_server/src/features_configuration.dart';
 import 'package:dart_mcp_server/src/mixins/dash_cli.dart';
+import 'package:dart_mcp_server/src/utils/analytics.dart';
 import 'package:dart_mcp_server/src/utils/names.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
+import 'package:unified_analytics/unified_analytics.dart';
 
 import '../test_harness.dart';
 
@@ -264,6 +266,32 @@ dependencies:
           workingDirectory: dartCliAppRoot.path,
         )),
       ]);
+    });
+
+    test('run_tests requires roots for coverage and file-reporter', () async {
+      final analytics =
+          testHarness.serverConnectionPair.server!.analytics as FakeAnalytics;
+      for (final arg in [
+        {'coverage': 'coverage'},
+        {'file-reporter': 'json:out.json'},
+      ]) {
+        final result = await testHarness.callTool(
+          CallToolRequest(
+            name: DashCliSupport.runTestsTool.name,
+            arguments: {ParameterNames.arguments: arg},
+          ),
+          expectError: true,
+        );
+        expect(
+          (result.content.single as TextContent).text,
+          allOf(contains('No roots set'), contains('`roots` tool')),
+        );
+        expect(
+          analytics.sentEvents.last.eventData,
+          containsPair('failureReason', CallToolFailureReason.noRootsSet.name),
+        );
+      }
+      expect(testProcessManager.commandsRan, isEmpty);
     });
 
     group('create', () {

@@ -5,20 +5,15 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:manual_evals/manual_evals.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
+import '../../tool/check_transcript_format.dart' as check;
+import '../scripts.dart';
+
 void main() {
-  /// Runs the tool with transcripts read from the sandbox.
-  Future<ProcessResult> run(List<String> args) => Process.run(
-    Platform.resolvedExecutable,
-    ['tool/check_transcript_format.dart', ...args],
-    environment: {
-      AntigravityTranscriptSource.rootsEnvironmentVariable: d.sandbox,
-    },
-  );
+  Future<ScriptResult> run(List<String> args) => runScript(check.run, args);
 
   /// Writes a transcript for [conversationId] containing [steps].
   Future<void> writeTranscript(
@@ -48,7 +43,7 @@ void main() {
 
     final result = await run(['conv']);
 
-    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.exitCode, 0, reason: result.stderr);
     expect(result.stdout, contains('OK: all transcripts were understood.'));
   });
 
@@ -66,7 +61,7 @@ void main() {
     expect(all.exitCode, 1);
     expect(all.stdout, isNot(contains('more.')));
     expect(
-      LineSplitter.split(all.stdout as String).where((l) => l.startsWith('- ')),
+      LineSplitter.split(all.stdout).where((l) => l.startsWith('- ')),
       hasLength(24),
     );
   });
@@ -114,7 +109,7 @@ void main() {
 
     final result = await run(['--', '-conv']);
 
-    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.exitCode, 0, reason: result.stderr);
   });
 
   test('rejects invalid arguments, saying why', () async {

@@ -190,4 +190,169 @@ void main() {
       );
     });
   });
+
+  group('Given a skill installed from both a package and a git repo', () {
+    const gitUrl = 'https://github.com/owner/pkg_a.git';
+    late SkillManifest manifest;
+    late ScannedSkill entrySkill;
+
+    setUp(() async {
+      await d.dir('project', [
+        d.dir('.agents', [
+          d.dir('skills', [
+            d.dir('pkg_a-skill', [d.file('SKILL.md', 'git content')]),
+            d.dir('pkg_a', [d.file('SKILL.md', 'entry content')]),
+          ]),
+        ]),
+      ]).create();
+      await d.dir('repo', [
+        d.dir('pkg_a', [d.file('SKILL.md', 'entry content')]),
+      ]).create();
+
+      InstalledSkillEntry installed(String name) =>
+          InstalledSkillEntry(name: name, installedAt: DateTime.utc(2026));
+      manifest = const SkillManifest()
+          .withSourceUri(
+            'generic',
+            'package:pkg_a',
+            SkillsEntry(skills: [installed('pkg_a-skill')]),
+          )
+          .withSourceUri(
+            'generic',
+            gitUrl,
+            SkillsEntry(skills: [installed('pkg_a-skill'), installed('pkg_a')]),
+          );
+      entrySkill = ScannedSkill(
+        gitUrl: gitUrl,
+        skillName: 'pkg_a',
+        skillPath: p.join(d.path('repo'), 'pkg_a'),
+      );
+    });
+
+    Future<SkillManifest> install(
+      List<ScannedSkill> skills, {
+      Set<String> sourceUris = const {},
+    }) async {
+      final result = await SkillInstaller(null).installSkillsForAgent(
+        agent: Agent.generic,
+        rootPath: d.path('project'),
+        skills: skills,
+        previousManifest: manifest,
+        globalConfig: const GlobalConfig(),
+        sourceUris: sourceUris,
+      );
+      return result!.manifest;
+    }
+
+    String installedContent() => File(
+      p.join(d.path('project'), '.agents', 'skills', 'pkg_a-skill', 'SKILL.md'),
+    ).readAsStringSync();
+
+    List<String> skillNames(SkillManifest manifest, String sourceUri) => [
+      for (final skill
+          in manifest.sourceUrisForAgent('generic')[sourceUri]?.skills ??
+              const <InstalledSkillEntry>[])
+        skill.name,
+    ];
+
+    Future<SkillRemoveResult> remove({
+      Set<String> sourceUris = const {},
+      Set<String> skillNames = const {},
+    }) => SkillInstaller(null).removeSkillsForAgent(
+      agent: Agent.generic,
+      rootPath: d.path('project'),
+      manifest: manifest,
+      sourceUris: sourceUris,
+      skillNames: skillNames,
+    );
+
+    test('when only the git repo is updated and it stops shipping it then the '
+        'directory stays', () async {
+      final newManifest = await install([entrySkill], sourceUris: {gitUrl});
+
+      expect(installedContent(), 'git content');
+      expect(skillNames(newManifest, gitUrl), ['pkg_a']);
+    });
+
+    test('when only the git repo is updated and it no longer ships any skill '
+        'then the directory stays', () async {
+      final newManifest = await install([], sourceUris: {gitUrl});
+
+      expect(installedContent(), 'git content');
+      expect(newManifest.sourceUrisForAgent('generic').keys, ['package:pkg_a']);
+    });
+
+    test('when the package copy is skipped and the git repo no longer ships '
+        'any skill then the directory is removed', () async {
+      final skippedCopy = InstalledSkillEntry(
+        name: 'pkg_a-skill',
+        installedAt: DateTime.utc(2026),
+        isInstalled: false,
+      );
+      manifest = manifest.withSourceUri(
+        'generic',
+        'package:pkg_a',
+        SkillsEntry(skills: [skippedCopy]),
+      );
+
+      await install([], sourceUris: {gitUrl});
+
+      final skillPath = d.path('project/.agents/skills/pkg_a-skill');
+      expect(Directory(skillPath).existsSync(), isFalse);
+    });
+
+    test('when the package is removed then the directory stays', () async {
+      final result = await remove(sourceUris: {'package:pkg_a'});
+
+      expect(installedContent(), 'git content');
+      expect(result.removed, isEmpty);
+      expect(result.manifest.sourceUrisForAgent('generic').keys, [gitUrl]);
+    });
+
+    test('when the skill is removed from both sources then the directory is '
+        'removed once', () async {
+      final result = await remove(skillNames: {'pkg_a-skill'});
+
+      final skillPath = d.path('project/.agents/skills/pkg_a-skill');
+      expect(Directory(skillPath).existsSync(), isFalse);
+      expect(result.removedCount, 1);
+      expect(skillNames(result.manifest, gitUrl), ['pkg_a']);
+    });
+  });
+
+  test('Given a directory with the name of a skipped skill when its package '
+      'is removed then the directory stays', () async {
+    await d.dir('project', [
+      d.dir('.agents', [
+        d.dir('skills', [
+          d.dir('pkg_a-skill', [d.file('SKILL.md', 'own content')]),
+        ]),
+      ]),
+    ]).create();
+    final manifest = const SkillManifest().withSourceUri(
+      'generic',
+      'package:pkg_a',
+      SkillsEntry(
+        skills: [
+          InstalledSkillEntry(
+            name: 'pkg_a-skill',
+            installedAt: DateTime.utc(2026),
+            isInstalled: false,
+          ),
+        ],
+      ),
+    );
+
+    final result = await SkillInstaller(null).removeSkillsForAgent(
+      agent: Agent.generic,
+      rootPath: d.path('project'),
+      manifest: manifest,
+      sourceUris: {'package:pkg_a'},
+    );
+
+    final skillPath = d.path('project/.agents/skills/pkg_a-skill');
+    expect(Directory(skillPath).existsSync(), isTrue);
+    expect(result.removed, isEmpty);
+    expect(result.manifest.isEmpty, isTrue);
+  });
 }

@@ -7,6 +7,9 @@ import 'dart:async';
 import 'package:io/ansi.dart' as ansi;
 
 /// Interface for showing dialogs.
+///
+/// Implement [EnhancedDialogSupport] to support richer options like
+/// descriptions.
 abstract interface class DialogSupport {
   /// Shows a single select dialog with the given [options].
   ///
@@ -29,6 +32,59 @@ abstract interface class DialogSupport {
     String? title,
     Set<int> initialSelected = const {},
   });
+}
+
+/// An option in an [EnhancedDialogSupport] dialog.
+final class SelectOption {
+  /// The display text for this option.
+  final String label;
+
+  /// Optional details about this option (e.g. shown on hover).
+  ///
+  /// May contain newlines and ANSI SGR styling sequences (e.g. `\x1b[1m`).
+  final String? description;
+
+  const SelectOption(this.label, {this.description});
+}
+
+/// A [DialogSupport] that accepts [SelectOption]s with descriptions.
+abstract interface class EnhancedDialogSupport extends DialogSupport {
+  /// Like [showSingleSelectDialog], but takes [SelectOption]s.
+  Future<int?> showEnhancedSingleSelectDialog(
+    List<SelectOption> options, {
+    String? title,
+  });
+
+  /// Like [showMultiSelectDialog], but takes [SelectOption]s.
+  Future<Set<int>?> showEnhancedMultiSelectDialog(
+    List<SelectOption> options, {
+    String? title,
+    Set<int> initialSelected = const {},
+  });
+}
+
+/// Helpers to show [SelectOption] dialogs on any [DialogSupport], falling back
+/// to plain labels when [EnhancedDialogSupport] is not implemented.
+extension SelectOptionDialogs on DialogSupport {
+  /// Uses [EnhancedDialogSupport.showEnhancedMultiSelectDialog] when
+  /// supported, falling back to [showMultiSelectDialog].
+  Future<Set<int>?> showMultiSelectOptionsDialog(
+    List<SelectOption> options, {
+    String? title,
+    Set<int> initialSelected = const {},
+  }) => switch (this) {
+    final EnhancedDialogSupport enhanced =>
+      enhanced.showEnhancedMultiSelectDialog(
+        options,
+        title: title,
+        initialSelected: initialSelected,
+      ),
+    _ => showMultiSelectDialog(
+      [for (final o in options) o.label],
+      title: title,
+      initialSelected: initialSelected,
+    ),
+  };
 }
 
 /// Formats [skillName] for display in CLI dialogs by emphasizing (bolding)

@@ -15,6 +15,7 @@ import '../utils/file_system.dart';
 import '../utils/names.dart';
 import '../utils/process_manager.dart';
 import '../utils/sdk.dart';
+import 'roots_fallback_support.dart';
 
 /// Mix this in to any MCPServer to add support for running Pub commands like
 /// like `pub add` and `pub get`.
@@ -23,7 +24,8 @@ import '../utils/sdk.dart';
 ///
 /// The MCPServer must already have the [ToolsSupport] and [LoggingSupport]
 /// mixins applied.
-base mixin PubSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
+base mixin PubSupport
+    on ToolsSupport, LoggingSupport, RootsTrackingSupport, RootsFallbackSupport
     implements ProcessManagerSupport, FileSystemSupport, SdkSupport {
   @override
   FutureOr<InitializeResult> initialize(InitializeRequest request) {
@@ -110,6 +112,7 @@ base mixin PubSupport on ToolsSupport, LoggingSupport, RootsTrackingSupport
       knownRoots: await roots,
       fileSystem: fileSystem,
       sdk: sdk,
+      rootsFallbackEnabled: rootsFallbackEnabled,
     );
   }
 

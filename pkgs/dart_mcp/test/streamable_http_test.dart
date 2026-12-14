@@ -4804,12 +4804,21 @@ void main() {
 
     test('keeps a tool error result as 200', () async {
       final (status, _, text) = await post(
-        headers: {...headers(callTool), 'Mcp-Name': 'no/such/tool'},
-        json: body(callTool, params: {Keys.name: 'no/such/tool'}),
+        headers: {...headers(callTool), 'Mcp-Name': 'test/toolError'},
+        json: body(callTool, params: {Keys.name: 'test/toolError'}),
       );
       expect(status, 200);
       final result = decode(text)[Keys.result] as Map<String, Object?>;
       expect(result[Keys.isError], isTrue);
+    });
+
+    test('maps an unknown tool to 400', () async {
+      final (status, _, text) = await post(
+        headers: {...headers(callTool), 'Mcp-Name': 'no/such/tool'},
+        json: body(callTool, params: {Keys.name: 'no/such/tool'}),
+      );
+      expect(status, 400);
+      expect(errorCode(text), error_code.INVALID_PARAMS);
     });
 
     test('maps a crashed handler to 500', () async {
@@ -5563,6 +5572,13 @@ base class _HttpTestServer extends MCPServer
         ),
       ),
       (_) => CallToolResult(content: [TextContent(text: 'ok')]),
+    );
+    registerTool(
+      Tool(name: 'test/toolError', inputSchema: ObjectSchema()),
+      (_) => CallToolResult(
+        isError: true,
+        content: [TextContent(text: 'This tool always reports an error')],
+      ),
     );
     registerTool(
       Tool(name: 'test/throw', inputSchema: ObjectSchema()),
