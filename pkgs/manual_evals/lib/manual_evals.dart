@@ -25,6 +25,7 @@ export 'src/environment/environment.dart'
         CustomizationKind,
         EnvironmentSource;
 export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
+export 'src/environment/report.dart' show formatEnvironmentReport;
 export 'src/environment/sdks.dart'
     show DartSdk, FlutterSdk, currentDartSdk, detectFlutterSdk;
 export 'src/loading.dart'
