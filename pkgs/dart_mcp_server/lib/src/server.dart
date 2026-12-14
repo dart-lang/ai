@@ -126,7 +126,7 @@ can be useful for exporing examples or tests when trying to learn how to use a
 package.
 ${_isRootsToolEnabled(featuresConfig) ? '''
 
-If a tool reports no roots are set, pass `roots` to `${ToolNames.lsp}` or
+If a tool reports no roots are set, pass `root` or `roots` to the tool or
 register one with `${ToolNames.roots}` (`command: "${RootsCommands.add}"`,
 `uris: ["file:///path/to/project"]`).
 ''' : ''}''',
