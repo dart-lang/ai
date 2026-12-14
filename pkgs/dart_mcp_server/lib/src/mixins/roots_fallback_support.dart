@@ -158,7 +158,7 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
         fileSystem,
         allowMissing: allowMissing,
       );
-      if (discovered != null && !isCovered(discovered.uri)) {
+      if (discovered != null) {
         newRoots.add(discovered);
       }
     }
