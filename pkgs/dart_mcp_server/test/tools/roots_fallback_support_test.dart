@@ -281,7 +281,7 @@ void main() {
       expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
-    test('dart_fix and dart_format auto-discover root from subdir', () async {
+    test('dart_format auto-discovers root from subdir', () async {
       expect(await rootUris(), isEmpty);
 
       await harness.callTool(
@@ -295,17 +295,22 @@ void main() {
         ),
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
+    });
+
+    test('dart_fix auto-discovers root from subdir', () async {
+      expect(await rootUris(), isEmpty);
 
       await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.dartFixTool.name,
           arguments: {
             ParameterNames.roots: [
-              {ParameterNames.root: 'file:///repo/pkg'},
+              {ParameterNames.root: 'file:///repo/pkg/lib/sub'},
             ],
           },
         ),
       );
+      expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test('run_tests auto-discovers root and validates coverage path', () async {
