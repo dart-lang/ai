@@ -130,6 +130,9 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
   /// Auto-discovers and registers project roots for any `root` or `roots`
   /// arguments in [request] not already covered by [roots].
+  ///
+  /// When [allowMissing] is `true`, walks up past missing path segments first.
+  /// Returns the updated list of known [Root]s.
   Future<List<Root>> ensureRootsForRequest(
     CallToolRequest request, {
     bool allowMissing = false,
