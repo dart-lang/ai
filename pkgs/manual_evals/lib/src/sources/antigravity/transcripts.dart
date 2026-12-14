@@ -20,8 +20,7 @@ import 'runtime.dart';
 final class AntigravityTranscriptSource extends TranscriptSource {
   /// The environment variable the runtime sets to the ID of the active
   /// conversation.
-  static const conversationIdEnvironmentVariable =
-      'ANTIGRAVITY_CONVERSATION_ID';
+  static const conversationIdEnvironmentVariable = conversationIdVariable;
 
   /// The environment variable the runtime sets to its app data directory,
   /// which contains a `brain` directory.
@@ -62,10 +61,7 @@ final class AntigravityTranscriptSource extends TranscriptSource {
   );
 
   @override
-  String? get currentConversationId {
-    final id = _environment[conversationIdEnvironmentVariable]?.trim();
-    return id == null || id.isEmpty ? null : id;
-  }
+  String? get currentConversationId => activeConversationId(_environment);
 
   /// Loads the transcript for [conversationId].
   ///

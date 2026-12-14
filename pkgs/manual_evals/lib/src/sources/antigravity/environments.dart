@@ -8,6 +8,7 @@ import '../../environment/environment.dart';
 import '../../environment/finding.dart';
 import '../../process.dart';
 import 'metadata.dart';
+import 'runtime.dart';
 
 /// The environments of conversations with Antigravity and other agents built
 /// on its runtime.
@@ -17,12 +18,20 @@ import 'metadata.dart';
 /// running agent, so it fails where it can't reach it, such as in a sandbox
 /// without network access.
 final class AntigravityEnvironmentSource extends EnvironmentSource {
+  final Map<String, String> _environment;
   final ProcessRunner _runProcess;
 
   /// Creates a source that runs `agentapi` with [runProcess], which defaults
-  /// to starting a process.
-  AntigravityEnvironmentSource({ProcessRunner? runProcess})
-    : _runProcess = runProcess ?? defaultProcessRunner;
+  /// to starting a process, and that detects the current conversation from
+  /// [environment], which defaults to [Platform.environment].
+  AntigravityEnvironmentSource({
+    Map<String, String>? environment,
+    ProcessRunner? runProcess,
+  }) : _environment = environment ?? Platform.environment,
+       _runProcess = runProcess ?? defaultProcessRunner;
+
+  @override
+  String? get currentConversationId => activeConversationId(_environment);
 
   @override
   Future<AgentEnvironment> loadEnvironment(String conversationId) async =>

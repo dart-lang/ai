@@ -13,6 +13,19 @@ library;
 
 import '../../text.dart';
 
+// The environment of the processes that the runtime starts.
+
+/// The environment variable the runtime sets to the ID of the active
+/// conversation.
+const conversationIdVariable = 'ANTIGRAVITY_CONVERSATION_ID';
+
+/// The ID of the conversation that the runtime started the current process
+/// for, going by the process's [environment], or `null` if it doesn't say.
+String? activeConversationId(Map<String, String> environment) {
+  final id = environment[conversationIdVariable]?.trim();
+  return id == null || id.isEmpty ? null : id;
+}
+
 // Tools and their arguments.
 
 /// The names of the arguments that tools take for the command line they run.

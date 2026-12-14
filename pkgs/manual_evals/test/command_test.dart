@@ -111,4 +111,118 @@ void main() {
       expect(reported, isNull);
     });
   });
+
+  group('runEnvironmentCommand', () {
+    /// What the command's `report` was called with, if it was.
+    (AgentEnvironment, ArgResults)? reported;
+    setUp(() => reported = null);
+
+    /// Runs a command with a `--loud` flag, whose `report` returns 7, in a
+    /// process that [currentConversationId] is running, if it's given.
+    Future<ScriptResult> run(
+      List<String> args, {
+      String? currentConversationId,
+    }) => captureOutput(
+      (out, err) => runEnvironmentCommand(
+        args,
+        usage: 'Usage: inspect [options] [conversation-id]',
+        parser: ArgParser()..addFlag('loud', help: 'Make more noise.'),
+        source: _FakeEnvironmentSource(currentConversationId),
+        out: out,
+        err: err,
+        report: (environment, options, out) {
+          reported = (environment, options);
+          out.writeln('Reported.');
+          return 7;
+        },
+      ),
+    );
+
+    test('reports on the environment of the conversation', () async {
+      final result = await run([
+        '--loud',
+        ' given ',
+      ], currentConversationId: 'current');
+
+      expect(result, (exitCode: 7, stdout: 'Reported.\n', stderr: ''));
+      final (environment, options) = reported!;
+      expect(environment.conversationId, 'given');
+      expect(options.flag('loud'), isTrue);
+    });
+
+    test('reports on the current conversation when none is given', () async {
+      final result = await run([], currentConversationId: 'current');
+
+      expect(result.exitCode, 7, reason: result.stderr);
+      expect(reported!.$1.conversationId, 'current');
+    });
+
+    test('prints the usage, with help for each option, for --help', () async {
+      final result = await run(['--help']);
+
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        allOf(
+          startsWith('Usage: inspect [options] [conversation-id]\n'),
+          contains('--[no-]loud'),
+        ),
+      );
+      expect(reported, isNull);
+    });
+
+    test('rejects invalid arguments, saying why', () async {
+      for (final (args, message) in [
+        (['a', 'b'], 'Expected at most one conversation ID: [a, b]'),
+        (['--quiet'], 'Could not find an option named "--quiet".'),
+      ]) {
+        final result = await run(args, currentConversationId: 'current');
+
+        expect(result.exitCode, 64, reason: '$args');
+        expect(
+          result.stderr,
+          allOf(startsWith('$message\n'), contains('Usage:')),
+          reason: '$args',
+        );
+        expect(result.stdout, isEmpty, reason: '$args');
+      }
+      expect(reported, isNull);
+    });
+
+    test('fails when there is no conversation to report on', () async {
+      for (final args in [
+        <String>[],
+        [' '],
+      ]) {
+        final result = await run(args);
+
+        expect(result, (
+          exitCode: 64,
+          stdout: '',
+          stderr:
+              'No conversation ID given, and no current conversation '
+              'detected.\n',
+        ));
+      }
+      expect(reported, isNull);
+    });
+  });
+}
+
+/// A source that knows nothing about any conversation, in a process that
+/// [currentConversationId] is running, if there is one.
+final class _FakeEnvironmentSource(
+  @override final String? currentConversationId,
+) extends EnvironmentSource {
+  @override
+  Future<AgentEnvironment> loadEnvironment(String conversationId) async {
+    const unknown = Unknown('not asked');
+    return AgentEnvironment(
+      conversationId: conversationId,
+      identity: unknown,
+      workspacePaths: unknown,
+      tools: unknown,
+      inheritsUserCustomizations: unknown,
+    );
+  }
 }

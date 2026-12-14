@@ -53,3 +53,6 @@
   and which kinds of the user's customizations it inherits.
 - Add `formatEnvironmentReport`, which reports the environment that a
   conversation ran in as Markdown.
+- Add the `manual-evals-inspect-environment` skill, which reports the
+  environment that a conversation ran in, and `runEnvironmentCommand`, which
+  runs a command-line tool that reports on one.
