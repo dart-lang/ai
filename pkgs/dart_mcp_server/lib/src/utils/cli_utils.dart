@@ -295,7 +295,8 @@ validateRootConfig(
       errorResult: invalidRootSchemeResponse(rootUriString),
     );
   }
-  if (tryFromFileUri(rootUri, fileSystem) == null) {
+  final rawPath = tryFromFileUri(rootUri, fileSystem);
+  if (rawPath == null) {
     return (
       root: null,
       paths: null,
@@ -307,6 +308,13 @@ validateRootConfig(
     (root) => isUnderRoot(root, rootUriString, fileSystem),
   );
   if (knownRoot == null) {
+    var pathExists = true;
+    try {
+      pathExists =
+          fileSystem.typeSync(rawPath) != FileSystemEntityType.notFound;
+    } on FileSystemException {
+      // Assume the path exists if it cannot be inspected.
+    }
     return (
       root: null,
       paths: null,
@@ -314,6 +322,7 @@ validateRootConfig(
         rootUriString,
         knownRoots,
         rootsFallbackEnabled: rootsFallbackEnabled,
+        pathExists: pathExists,
       ),
     );
   }
@@ -526,22 +535,31 @@ CallToolResult invalidRootPathResponse(
   String rootUriString,
   List<Root> knownRoots, {
   bool rootsFallbackEnabled = true,
+  bool pathExists = true,
 }) {
   if (knownRoots.isEmpty) {
+    if (!rootsFallbackEnabled) {
+      return rootErrorResult(
+        'No roots set. The client has not registered any project roots.',
+        CallToolFailureReason.noRootsSet,
+      );
+    }
     return rootErrorResult(
-      rootsFallbackEnabled
+      pathExists
           ? 'No roots set, and no `pubspec.yaml` or `.git` was found above '
                 '`$rootUriString`. ${_addRootHint(rootUriString)}'
-          : 'No roots set. The client has not registered any project roots.',
+          : 'No roots set, and path `$rootUriString` does not exist.',
       CallToolFailureReason.noRootsSet,
     );
   }
 
   final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
-  final hint = rootsFallbackEnabled
+  final hint = !rootsFallbackEnabled
+      ? ''
+      : pathExists
       ? '\n\nNo `pubspec.yaml` or `.git` was found above this path. '
             '${_addRootHint(rootUriString)}'
-      : '';
+      : '\n\nPath `$rootUriString` does not exist.';
   return rootErrorResult(
     'Invalid root $rootUriString, must be under one of the registered project '
     'roots:\n\n$registered$hint',

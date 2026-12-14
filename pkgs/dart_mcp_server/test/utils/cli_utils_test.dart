@@ -475,6 +475,7 @@ void main() {
     });
 
     test('includes roots tool hint when rootsFallbackEnabled is true', () {
+      fileSystem.directory('/other').createSync(recursive: true);
       final result = validateRootConfig(
         {ParameterNames.root: 'file:///other/'},
         knownRoots: [Root(uri: 'file:///project/')],
@@ -511,6 +512,7 @@ void main() {
     });
 
     test('reports noRootsSet when knownRoots is empty', () {
+      fileSystem.directory('/other').createSync(recursive: true);
       final result = validateRootConfig(
         {ParameterNames.root: 'file:///other/'},
         knownRoots: const [],
@@ -528,6 +530,45 @@ void main() {
           contains('No roots set'),
           contains('`roots` tool'),
           contains('file:///other/'),
+        ),
+      );
+    });
+
+    test('reports path does not exist for missing root paths', () {
+      final noRootsResult = validateRootConfig(
+        {ParameterNames.root: 'file:///missing/'},
+        knownRoots: const [],
+        fileSystem: fileSystem,
+      );
+      expect(
+        noRootsResult.errorResult!.failureReason,
+        CallToolFailureReason.noRootsSet,
+      );
+      expect(
+        (noRootsResult.errorResult!.content.single as TextContent).text,
+        allOf(
+          contains('does not exist'),
+          isNot(contains('pubspec.yaml')),
+          isNot(contains('`roots` tool')),
+        ),
+      );
+
+      final withRootsResult = validateRootConfig(
+        {ParameterNames.root: 'file:///missing/'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+      );
+      expect(
+        withRootsResult.errorResult!.failureReason,
+        CallToolFailureReason.invalidRootPath,
+      );
+      expect(
+        (withRootsResult.errorResult!.content.single as TextContent).text,
+        allOf(
+          contains('- file:///project/'),
+          contains('does not exist'),
+          isNot(contains('pubspec.yaml')),
+          isNot(contains('`roots` tool')),
         ),
       );
     });
