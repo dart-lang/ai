@@ -393,15 +393,6 @@ String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
   }
 }
 
-/// Parses a `file:` [uriString] into a normalized absolute path, or `null`.
-String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
-  final uri = Uri.tryParse(uriString);
-  if (uri == null) return null;
-  final rawPath = tryFromFileUri(uri, fileSystem);
-  if (rawPath == null) return null;
-  return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
-}
-
 /// Walks up from [uriString] to find the nearest ancestor containing
 /// `pubspec.yaml` or `.git`, stopping before the user's home directory and
 /// filesystem root.
@@ -414,8 +405,12 @@ Future<Root?> discoverRootForUri(
   bool allowMissing = false,
   @visibleForTesting String? homeDirectory,
 }) async {
-  final normalizedPath = tryNormalizedFilePath(uriString, fileSystem);
-  if (normalizedPath == null) return null;
+  final uri = Uri.tryParse(uriString);
+  final rawPath = uri == null ? null : tryFromFileUri(uri, fileSystem);
+  if (rawPath == null) return null;
+  final normalizedPath = fileSystem.path.normalize(
+    fileSystem.path.absolute(rawPath),
+  );
 
   final FileSystemEntityType entityType;
   try {
