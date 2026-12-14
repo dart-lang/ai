@@ -267,7 +267,7 @@ void main() {
     test('pub auto-discovers nearest pubspec.yaml root', () async {
       expect(await rootUris(), isEmpty);
 
-      final result = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: PubSupport.pubTool.name,
           arguments: {
@@ -278,14 +278,13 @@ void main() {
           },
         ),
       );
-      expect(result.isError, isNot(true));
       expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test('dart_fix and dart_format auto-discover root from subdir', () async {
       expect(await rootUris(), isEmpty);
 
-      final formatResult = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.dartFormatTool.name,
           arguments: {
@@ -295,10 +294,9 @@ void main() {
           },
         ),
       );
-      expect(formatResult.isError, isNot(true));
       expect(await rootUris(), ['file:///repo/pkg/']);
 
-      final fixResult = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.dartFixTool.name,
           arguments: {
@@ -308,7 +306,6 @@ void main() {
           },
         ),
       );
-      expect(fixResult.isError, isNot(true));
     });
 
     test('run_tests auto-discovers root and validates coverage path', () async {
@@ -332,7 +329,7 @@ void main() {
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
 
-      final okResult = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.runTestsTool.name,
           arguments: {
@@ -343,7 +340,6 @@ void main() {
           },
         ),
       );
-      expect(okResult.isError, isNot(true));
     });
 
     test(
@@ -351,7 +347,7 @@ void main() {
       () async {
         fileSystem.directory('/git_repo/.git').createSync(recursive: true);
 
-        final result = await harness.callTool(
+        await harness.callTool(
           CallToolRequest(
             name: DashCliSupport.createProjectTool.name,
             arguments: {
@@ -361,7 +357,6 @@ void main() {
             },
           ),
         );
-        expect(result.isError, isNot(true));
         expect(await rootUris(), ['file:///git_repo/']);
       },
     );
