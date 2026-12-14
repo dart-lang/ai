@@ -423,11 +423,11 @@ Future<Root?> discoverRootForUri(
 
   Directory current;
   if (entityType == FileSystemEntityType.directory) {
-    current = fileSystem.directory(normalizedPath).absolute;
+    current = fileSystem.directory(normalizedPath);
   } else if (entityType == FileSystemEntityType.file) {
-    current = fileSystem.file(normalizedPath).parent.absolute;
+    current = fileSystem.file(normalizedPath).parent;
   } else if (allowMissing && entityType == FileSystemEntityType.notFound) {
-    current = fileSystem.directory(normalizedPath).absolute;
+    current = fileSystem.directory(normalizedPath);
     try {
       while (!await current.exists() && current.parent.path != current.path) {
         current = current.parent;
