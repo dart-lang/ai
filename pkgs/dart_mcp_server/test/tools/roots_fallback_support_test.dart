@@ -248,9 +248,6 @@ void main() {
       fileSystem.file('/repo/pkg/pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync('name: pkg\n');
-      fileSystem.file('/repo/pkg/lib/pkg.dart')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('const greeting = "hi";\n');
       fileSystem.directory('/repo/pkg/lib/sub').createSync(recursive: true);
 
       harness = await TestHarness.start(
