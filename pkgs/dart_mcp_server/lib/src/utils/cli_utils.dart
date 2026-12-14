@@ -443,7 +443,6 @@ Future<Root?> discoverRootForUri(
   final effectiveHome = homeDirectory ?? _defaultHomeDirectory();
   final canonicalHome =
       effectiveHome != null &&
-          effectiveHome.isNotEmpty &&
           fileSystem.path.isAbsolute(effectiveHome) &&
           !fileSystem.path.isRootRelative(effectiveHome)
       ? fileSystem.path.canonicalize(effectiveHome)
@@ -472,13 +471,12 @@ Future<Root?> discoverRootForUri(
 
 String? _defaultHomeDirectory() {
   final env = io.Platform.environment;
-  final home = io.Platform.isWindows
+  return io.Platform.isWindows
       ? env['USERPROFILE'] ??
             (env['HOMEDRIVE'] != null && env['HOMEPATH'] != null
                 ? '${env['HOMEDRIVE']}${env['HOMEPATH']}'
                 : null)
       : env['HOME'];
-  return (home == null || home.isEmpty) ? null : home;
 }
 
 /// Creates an error [CallToolResult] with [text] and [reason].
