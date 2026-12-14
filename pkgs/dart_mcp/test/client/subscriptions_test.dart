@@ -19,51 +19,47 @@ import '../test_utils.dart';
 /// A server on a connection that is not request scoped, the shape a stdio
 /// transport for this revision has.
 base class _SubscribingServer extends MCPServer
-    with ToolsSupport, SubscriptionsSupport {
+    with ToolsSupport, PromptsSupport, SubscriptionsSupport {
   _SubscribingServer(super.channel)
     : super.fromStreamChannel(
         implementation: Implementation(name: 'test server', version: '0.1.0'),
       );
 }
 
-/// A server with acknowledgements that omit fields the client reads.
-///
-/// The schema permits missing `_meta` and requires only `notifications`, so
-/// the test holds an otherwise valid subscription open until [shutdown].
-base class _MalformedAckServer extends MCPServer with SubscriptionsSupport {
-  _MalformedAckServer(super.channel)
+base class _ResourceSubscribingServer extends MCPServer
+    with ResourcesSupport, SubscriptionsSupport {
+  _ResourceSubscribingServer(super.channel)
+    : super.fromStreamChannel(
+        implementation: Implementation(name: 'test server', version: '0.1.0'),
+      );
+}
+
+/// A server that sends custom `subscriptions/acknowledged` notifications and
+/// holds the listen request open until [shutdown].
+base class _CustomAckServer extends MCPServer with SubscriptionsSupport {
+  _CustomAckServer(super.channel, this._buildAcks)
     : super.fromStreamChannel(
         implementation: Implementation(
-          name: 'malformed ack server',
+          name: 'custom ack server',
           version: '0.1.0',
         ),
       );
 
+  final List<SubscriptionsAcknowledgedNotification> Function(RequestId id)
+  _buildAcks;
+
   /// Ends the subscription this server holds open.
   final _subscriptionEnd = Completer<void>();
 
-  /// Acknowledges the subscription twice, each time leaving out one of the two
-  /// fields the client needs, then holds the request open.
   @override
   Future<SubscriptionsListenResult> handleSubscriptionsListen(
     SubscriptionsListenRequest request,
   ) async {
     final subscriptionId = nextSubscriptionId!;
     nextSubscriptionId = null;
-    // Carries the filter, but nothing that names the subscription.
-    sendNotification(
-      SubscriptionsAcknowledgedNotification.methodName,
-      SubscriptionsAcknowledgedNotification.fromMap({
-        Keys.notifications: SubscriptionFilter(toolsListChanged: true),
-      }),
-    );
-    // Names the subscription, but reports no filter for it.
-    sendNotification(
-      SubscriptionsAcknowledgedNotification.methodName,
-      SubscriptionsAcknowledgedNotification.fromMap({
-        Keys.meta: MetaWithSubscriptionId(subscriptionId: subscriptionId),
-      }),
-    );
+    for (final ack in _buildAcks(subscriptionId)) {
+      sendNotification(SubscriptionsAcknowledgedNotification.methodName, ack);
+    }
     await _subscriptionEnd.future;
     return SubscriptionsListenResult(
       meta: MetaWithSubscriptionId(subscriptionId: subscriptionId),
@@ -1227,7 +1223,22 @@ void main() {
   });
 
   test('leaves a subscription unacknowledged on a malformed ack', () async {
-    final malformed = TestEnvironment(TestMCPClient(), _MalformedAckServer.new);
+    final malformed = TestEnvironment(
+      TestMCPClient(),
+      (channel) => _CustomAckServer(
+        channel,
+        (subscriptionId) => [
+          // Carries the filter, but nothing that names the subscription.
+          SubscriptionsAcknowledgedNotification.fromMap({
+            Keys.notifications: SubscriptionFilter(toolsListChanged: true),
+          }),
+          // Names the subscription, but reports no filter for it.
+          SubscriptionsAcknowledgedNotification.fromMap({
+            Keys.meta: MetaWithSubscriptionId(subscriptionId: subscriptionId),
+          }),
+        ],
+      ),
+    );
     await malformed.server.initialize(
       MCPServerInitialization(
         protocolVersion: ProtocolVersion.v2026_07_28,
@@ -1297,6 +1308,246 @@ void main() {
     listener.resume();
     expect(await streamError.future, isA<RpcException>());
     await streamDone.future;
+  });
+
+  group('typed subscription streams', () {
+    Future<(TestEnvironment<TestMCPClient, T>, Subscription)>
+    initAndListen<T extends SubscriptionsSupport>(
+      T Function(StreamChannel<Map<String, Object?>>) createServer,
+      SubscriptionFilter filter, {
+      void Function(T server)? beforeListen,
+    }) async {
+      final env = TestEnvironment(TestMCPClient(), createServer);
+      await env.server.initialize(
+        MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: env.client.capabilities,
+        ),
+      );
+      env.server.handleInitialized();
+      beforeListen?.call(env.server);
+      final subscription = env.serverConnection.listen(
+        filter,
+        meta: MetaWithRequestEnvelope(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          capabilities: env.client.capabilities,
+        ),
+      );
+      env.server.nextSubscriptionId = subscription.id;
+      return (env, subscription);
+    }
+
+    test(
+      'returns typed streams for accepted filters and null for rejected ones',
+      () async {
+        final subscription = listen(
+          SubscriptionFilter(
+            toolsListChanged: true,
+            promptsListChanged: true,
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///a.txt'],
+          ),
+        );
+        final toolsStream = await subscription.toolsListChanged;
+        final promptsStream = await subscription.promptsListChanged;
+        final resourcesStream = await subscription.resourcesListChanged;
+        final updatedStream = await subscription.resourceUpdated;
+
+        expect(toolsStream, isNotNull);
+        expect(promptsStream, isNotNull);
+        expect(resourcesStream, isNull);
+        expect(updatedStream, isNull);
+
+        final toolEvents = <ToolListChangedNotification>[];
+        final promptEvents = <PromptListChangedNotification>[];
+        final toolSub = toolsStream!.listen(toolEvents.add);
+        final promptSub = promptsStream!.listen(promptEvents.add);
+        addTearDown(toolSub.cancel);
+        addTearDown(promptSub.cancel);
+
+        final meta = MetaWithSubscriptionId(subscriptionId: subscription.id!);
+        environment.server
+          ..sendNotification(
+            ToolListChangedNotification.methodName,
+            ToolListChangedNotification(meta: meta),
+          )
+          ..sendNotification(
+            PromptListChangedNotification.methodName,
+            PromptListChangedNotification(meta: meta),
+          );
+        await pumpEventQueue();
+
+        expect(toolEvents, hasLength(1));
+        expect(promptEvents, hasLength(1));
+
+        await subscription.close();
+        await subscription.done;
+      },
+    );
+
+    test(
+      'resourcesListChanged and resourceUpdated filter and deliver events',
+      () async {
+        final resource = Resource(name: 'a', uri: 'file:///a.txt');
+        final (resourceEnv, subscription) = await initAndListen(
+          _ResourceSubscribingServer.new,
+          SubscriptionFilter(
+            resourcesListChanged: true,
+            resourceSubscriptions: [resource.uri],
+          ),
+          beforeListen: (server) {
+            server.addResource(
+              resource,
+              (_) => ReadResourceResult(contents: const []),
+            );
+          },
+        );
+
+        final resourcesStream = await subscription.resourcesListChanged;
+        final updatedStream = await subscription.resourceUpdated;
+        expect(resourcesStream, isNotNull);
+        expect(updatedStream, isNotNull);
+        expect(await subscription.toolsListChanged, isNull);
+
+        final listEvents = <ResourceListChangedNotification>[];
+        final updatedEvents = <ResourceUpdatedNotification>[];
+        final listSub = resourcesStream!.listen(listEvents.add);
+        final updatedSub = updatedStream!.listen(updatedEvents.add);
+        addTearDown(listSub.cancel);
+        addTearDown(updatedSub.cancel);
+
+        final meta = MetaWithSubscriptionId(subscriptionId: subscription.id!);
+        resourceEnv.server
+          ..sendNotification(
+            ResourceListChangedNotification.methodName,
+            ResourceListChangedNotification(meta: meta),
+          )
+          ..sendNotification(
+            ResourceUpdatedNotification.methodName,
+            ResourceUpdatedNotification(
+              uri: 'file:///unsubscribed.txt',
+              meta: meta,
+            ),
+          )
+          ..sendNotification(
+            ResourceUpdatedNotification.methodName,
+            ResourceUpdatedNotification(uri: resource.uri, meta: meta),
+          );
+        await pumpEventQueue();
+
+        expect(listEvents, hasLength(1));
+        expect(updatedEvents.map((event) => event.uri), [resource.uri]);
+        await subscription.close();
+        await subscription.done;
+      },
+    );
+
+    test(
+      'resourceUpdated returns null when acknowledged list is empty',
+      () async {
+        final (_, subscription) = await initAndListen(
+          (channel) => _CustomAckServer(
+            channel,
+            (subscriptionId) => [
+              SubscriptionsAcknowledgedNotification(
+                notifications: SubscriptionFilter(
+                  resourceSubscriptions: const [],
+                ),
+                meta: MetaWithSubscriptionId(subscriptionId: subscriptionId),
+              ),
+            ],
+          ),
+          SubscriptionFilter(resourceSubscriptions: ['file:///a.txt']),
+        );
+
+        expect(await subscription.resourceUpdated, isNull);
+        await subscription.close();
+        await subscription.done;
+      },
+    );
+
+    test(
+      'supports multiple listeners and post-ack or post-close getters',
+      () async {
+        final subscription = listen();
+        await subscription.acknowledged;
+
+        final firstStream = (await subscription.toolsListChanged)!;
+        final secondStream = (await subscription.toolsListChanged)!;
+        final firstEvents = <ToolListChangedNotification>[];
+        final secondEvents = <ToolListChangedNotification>[];
+        final firstSub = firstStream.listen(firstEvents.add);
+        final secondSub = secondStream.listen(secondEvents.add);
+        addTearDown(firstSub.cancel);
+        addTearDown(secondSub.cancel);
+
+        notifyToolsListChanged(subscription.id!);
+        await pumpEventQueue();
+        expect(firstEvents, hasLength(1));
+        expect(secondEvents, hasLength(1));
+
+        await subscription.close().timeout(const Duration(seconds: 5));
+        await subscription.done.timeout(const Duration(seconds: 5));
+
+        final afterClose = (await subscription.toolsListChanged)!;
+        final done = Completer<void>();
+        final afterSub = afterClose.listen((_) {}, onDone: done.complete);
+        addTearDown(afterSub.cancel);
+        await done.future.timeout(const Duration(seconds: 5));
+      },
+    );
+
+    test('closing the subscription closes typed streams', () async {
+      final subscription = listen();
+      final toolsStream = (await subscription.toolsListChanged)!;
+      final done = Completer<void>();
+      final sub = toolsStream.listen((_) {}, onDone: done.complete);
+      addTearDown(sub.cancel);
+
+      await subscription.close().timeout(const Duration(seconds: 5));
+      await subscription.done.timeout(const Duration(seconds: 5));
+      await done.future.timeout(const Duration(seconds: 5));
+    });
+
+    test(
+      'connection shutdown closes open typed streams without an error',
+      () async {
+        final uncaughtErrors = <Object>[];
+        await runZonedGuarded(() async {
+          final subscription = listen();
+          final toolsStream = (await subscription.toolsListChanged)!;
+          final done = Completer<void>();
+          final sub = toolsStream.listen((_) {}, onDone: done.complete);
+          addTearDown(sub.cancel);
+
+          await environment.serverConnection.shutdown();
+          await subscription.done.timeout(const Duration(seconds: 5));
+          await done.future.timeout(const Duration(seconds: 5));
+          await pumpEventQueue();
+        }, (error, _) => uncaughtErrors.add(error));
+
+        expect(uncaughtErrors, isEmpty);
+      },
+    );
+
+    test(
+      'propagates error when subscription fails before acknowledgement',
+      () async {
+        final subscription = environment.serverConnection.listen(
+          SubscriptionFilter(toolsListChanged: true),
+          meta: MetaWithRequestEnvelope(
+            protocolVersion: ProtocolVersion.v2026_07_28,
+            capabilities: environment.client.capabilities,
+          ),
+        );
+
+        await expectLater(
+          subscription.toolsListChanged,
+          throwsA(isA<RpcException>()),
+        );
+        await expectLater(subscription.done, throwsA(isA<RpcException>()));
+      },
+    );
   });
 
   group('legacy subscriptions', () {
@@ -1873,6 +2124,128 @@ void main() {
         protocolLog.lines,
         isNot(contains(contains(UnsubscribeRequest.methodName))),
       );
+    });
+
+    test(
+      'typed streams mirror server capabilities and refused resources',
+      () async {
+        await initializeLegacy(
+          ServerCapabilities(
+            tools: Tools(listChanged: true),
+            prompts: Prompts(listChanged: false),
+            resources: Resources(listChanged: true, subscribe: true),
+          ),
+        );
+        final subscription = listenLegacy(
+          SubscriptionFilter(
+            toolsListChanged: true,
+            promptsListChanged: true,
+            resourcesListChanged: true,
+            resourceSubscriptions: ['file:///a.txt'],
+          ),
+        );
+
+        final toolsStream = await subscription.toolsListChanged;
+        final promptsStream = await subscription.promptsListChanged;
+        final resourcesStream = await subscription.resourcesListChanged;
+        final updatedStream = await subscription.resourceUpdated;
+
+        expect(toolsStream, isNotNull);
+        expect(promptsStream, isNull);
+        expect(resourcesStream, isNotNull);
+        expect(updatedStream, isNotNull);
+
+        final toolEvents = <ToolListChangedNotification>[];
+        final resourceEvents = <ResourceListChangedNotification>[];
+        final updatedEvents = <ResourceUpdatedNotification>[];
+        final toolSub = toolsStream!.listen(toolEvents.add);
+        final resourceSub = resourcesStream!.listen(resourceEvents.add);
+        final updatedSub = updatedStream!.listen(updatedEvents.add);
+        addTearDown(toolSub.cancel);
+        addTearDown(resourceSub.cancel);
+        addTearDown(updatedSub.cancel);
+
+        notifyListChanges();
+        legacy.server.sendNotification(
+          ResourceUpdatedNotification.methodName,
+          ResourceUpdatedNotification(uri: 'file:///a.txt'),
+        );
+        await pumpEventQueue();
+
+        expect(toolEvents, hasLength(1));
+        expect(resourceEvents, hasLength(1));
+        expect(updatedEvents.map((event) => event.uri), ['file:///a.txt']);
+
+        await subscription.close();
+        await subscription.done;
+      },
+    );
+
+    test(
+      'resourceUpdated returns null when all legacy resources are refused',
+      () async {
+        await initializeLegacy();
+        final subscription = listenLegacy(
+          SubscriptionFilter(
+            toolsListChanged: true,
+            resourceSubscriptions: [_LegacyServer.refusedUri],
+          ),
+        );
+
+        expect(await subscription.toolsListChanged, isNotNull);
+        expect(await subscription.resourceUpdated, isNull);
+        await subscription.close();
+        await subscription.done;
+      },
+    );
+
+    test('resourceUpdated filters partially refused legacy resources and keeps '
+        'early updates', () async {
+      await initializeLegacy(
+        null,
+        (channel) => _LegacyServer(
+          _updatingBeforeLaterSubscribe(
+            channel,
+            first: 'file:///a.txt',
+            later: 'file:///b.txt',
+          ),
+        ),
+      );
+      final subscription = listenLegacy(
+        SubscriptionFilter(
+          resourceSubscriptions: [
+            'file:///a.txt',
+            _LegacyServer.refusedUri,
+            'file:///b.txt',
+          ],
+        ),
+      );
+
+      final updatedStream = (await subscription.resourceUpdated)!;
+      final events = <ResourceUpdatedNotification>[];
+      final sub = updatedStream.listen(events.add);
+      addTearDown(sub.cancel);
+
+      await pumpEventQueue();
+      expect(events.map((event) => event.uri), ['file:///a.txt']);
+
+      legacy.server
+        ..sendNotification(
+          ResourceUpdatedNotification.methodName,
+          ResourceUpdatedNotification(uri: _LegacyServer.refusedUri),
+        )
+        ..sendNotification(
+          ResourceUpdatedNotification.methodName,
+          ResourceUpdatedNotification(uri: 'file:///b.txt'),
+        );
+      await pumpEventQueue();
+      expect(events.map((event) => event.uri), [
+        'file:///a.txt',
+        'file:///b.txt',
+      ]);
+
+      await subscription.close();
+      await subscription.done;
     });
   });
 }

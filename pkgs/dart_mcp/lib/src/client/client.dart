@@ -263,6 +263,9 @@ base class ServerConnection extends MCPBase {
   ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
+  @Deprecated(
+    'Use ServerConnection.listen and Subscription.promptsListChanged instead.',
+  )
   Stream<PromptListChangedNotification?> get promptListChanged =>
       _promptListChangedController.stream;
   final _promptListChangedController =
@@ -273,6 +276,9 @@ base class ServerConnection extends MCPBase {
   ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
+  @Deprecated(
+    'Use ServerConnection.listen and Subscription.toolsListChanged instead.',
+  )
   Stream<ToolListChangedNotification?> get toolListChanged =>
       _toolListChangedController.stream;
   final _toolListChangedController =
@@ -283,6 +289,10 @@ base class ServerConnection extends MCPBase {
   ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
+  @Deprecated(
+    'Use ServerConnection.listen and Subscription.resourcesListChanged '
+    'instead.',
+  )
   Stream<ResourceListChangedNotification?> get resourceListChanged =>
       _resourceListChangedController.stream;
   final _resourceListChangedController =
@@ -293,6 +303,9 @@ base class ServerConnection extends MCPBase {
   ///
   /// This is a broadcast stream, events are not buffered and only future events
   /// are given.
+  @Deprecated(
+    'Use ServerConnection.listen and Subscription.resourceUpdated instead.',
+  )
   Stream<ResourceUpdatedNotification> get resourceUpdated =>
       _resourceUpdatedController.stream;
   final _resourceUpdatedController =
@@ -454,6 +467,11 @@ base class ServerConnection extends MCPBase {
   @override
   Future<void> shutdown() async {
     _responseCache.clear();
+    final openSubscriptions = _subscriptions.values.toList();
+    _subscriptions.clear();
+    await Future.wait([
+      for (final subscription in openSubscriptions) subscription._finish(),
+    ]);
     await Future.wait([
       super.shutdown(),
       _promptListChangedController.close(),
@@ -1124,6 +1142,10 @@ base class ServerConnection extends MCPBase {
   /// Subscribes this client to a resource by URI (at `request.uri`).
   ///
   /// Updates will come on the [resourceUpdated] stream.
+  @Deprecated(
+    'Use ServerConnection.listen with '
+    'SubscriptionFilter.resourceSubscriptions instead.',
+  )
   Future<void> subscribeResource(
     SubscribeRequest request, {
     CancellationToken? cancellationToken,
@@ -1136,6 +1158,7 @@ base class ServerConnection extends MCPBase {
   /// Unsubscribes this client to a resource by URI (at `request.uri`).
   ///
   /// Updates will come on the [resourceUpdated] stream.
+  @Deprecated('Use ServerConnection.listen and Subscription.close instead.')
   Future<void> unsubscribeResource(
     UnsubscribeRequest request, {
     CancellationToken? cancellationToken,
@@ -1155,28 +1178,28 @@ base class ServerConnection extends MCPBase {
   ///
   /// On versions defining `subscriptions/listen`, sends that request with
   /// [meta]. The server acknowledges the accepted filter, then notifications
-  /// carrying its request ID reach [Subscription.notifications]. The
-  /// subscription ends when the client closes it, the server cancels or
-  /// completes it, or the connection ends.
+  /// carrying its request ID reach [Subscription.notifications] and the typed
+  /// streams on [Subscription]. The subscription ends when the client closes
+  /// it, the server cancels or completes it, or the connection ends.
   ///
   /// On legacy versions, sends no `subscriptions/listen` request and
   /// acknowledges [notifications] without the types [serverCapabilities] does
   /// not support. Notifications are a local view of the connection's
-  /// list-changed and [resourceUpdated] streams. Its [Subscription.id] is
+  /// list-changed and resource-updated notifications. Its [Subscription.id] is
   /// `null`, and [meta] is not sent. When the server supports
   /// `resources.subscribe`, each URI in `resourceSubscriptions` is subscribed
   /// with `resources/subscribe` before the acknowledgement, left out of it if
   /// that request fails, and unsubscribed when the last open subscription
   /// watching it closes. The server keeps one `resources/subscribe` state per
-  /// URI for the whole connection, shared with [subscribeResource] and
-  /// [unsubscribeResource], so mixing them with this for the same URI can end
-  /// the other's updates early.
+  /// URI for the whole connection, so mixing `listen` with legacy resource
+  /// subscriptions for the same URI can end the other's updates early.
   ///
   /// Throws an [UnsupportedError] on a later version that does not define
   /// `subscriptions/listen`.
   ///
-  /// Returns before the server sees the request, so subscribe to
-  /// [Subscription.notifications] synchronously.
+  /// Returns before the server sees the request. Subscribe to
+  /// [Subscription.notifications] synchronously, or await the typed stream
+  /// getters on [Subscription].
   Subscription listen(
     SubscriptionFilter notifications, {
     required MetaWithRequestEnvelope meta,
@@ -1221,7 +1244,10 @@ base class ServerConnection extends MCPBase {
       return existing.subscribed;
     }
     final subscription = _ResourceSubscription(
-      subscribeResource(SubscribeRequest(uri: uri)),
+      sendRequest(
+        SubscribeRequest.methodName,
+        request: SubscribeRequest(uri: uri),
+      ),
     );
     _legacyResourceSubscriptions[uri] = subscription;
     return subscription.subscribed;
@@ -1237,7 +1263,10 @@ base class ServerConnection extends MCPBase {
     // Sent right away so a later `resources/subscribe` for the same URI
     // reaches the server after it. The local subscription is already closed,
     // so its result is not awaited.
-    unsubscribeResource(UnsubscribeRequest(uri: uri)).ignore();
+    sendRequest(
+      UnsubscribeRequest.methodName,
+      request: UnsubscribeRequest(uri: uri),
+    ).ignore();
   }
 
   Future<void> _cancelSubscription(RequestId id) {

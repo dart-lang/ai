@@ -65,26 +65,26 @@ final class Subscription {
     if (accepted.toolsListChanged == true) {
       _listenLocal(
         ToolListChangedNotification.methodName,
-        _connection.toolListChanged,
+        _connection._toolListChangedController.stream,
       );
     }
     if (accepted.promptsListChanged == true) {
       _listenLocal(
         PromptListChangedNotification.methodName,
-        _connection.promptListChanged,
+        _connection._promptListChangedController.stream,
       );
     }
     if (accepted.resourcesListChanged == true) {
       _listenLocal(
         ResourceListChangedNotification.methodName,
-        _connection.resourceListChanged,
+        _connection._resourceListChangedController.stream,
       );
     }
     if (_resourceUris.isEmpty) {
       _acknowledge(accepted);
     } else {
       _localListeners.add(
-        _connection.resourceUpdated.listen((notification) {
+        _connection._resourceUpdatedController.stream.listen((notification) {
           if (_resourceUris.contains(notification.uri)) {
             _forward(
               ResourceUpdatedNotification.methodName,
@@ -137,12 +137,10 @@ final class Subscription {
   /// Carries [notifications].
   final _notifications = StreamController<SubscriptionNotification>.broadcast();
 
-  /// The notifications the local view got before [acknowledged] completed,
-  /// in the order they arrived.
-  ///
-  /// A legacy server can send a resource update right after its
-  /// `resources/subscribe` response, while other URIs still wait for theirs.
+  /// Notifications buffered before [acknowledged] (legacy only) or until
+  /// typed stream listeners attach right after [acknowledged].
   final _early = <SubscriptionNotification>[];
+  var _flushingEarly = false;
 
   /// The notification types the server agreed to send.
   ///
@@ -161,11 +159,65 @@ final class Subscription {
   /// The notifications the server sent on this subscription.
   ///
   /// Broadcast events are not buffered, and only future events are given.
-  /// Each also reaches the connection's
-  /// [ServerConnection.toolListChanged], [ServerConnection.promptListChanged],
-  /// [ServerConnection.resourceListChanged] and
-  /// [ServerConnection.resourceUpdated].
+  /// Prefer the typed getters ([toolsListChanged], [promptsListChanged],
+  /// [resourcesListChanged], [resourceUpdated]) unless handling custom
+  /// notifications or subscribing before [acknowledged].
   Stream<SubscriptionNotification> get notifications => _notifications.stream;
+
+  /// Broadcast stream of [ToolListChangedNotification]s, or `null` if not
+  /// accepted by the server.
+  ///
+  /// Awaits [acknowledged] and errors if the subscription fails before then.
+  Future<Stream<ToolListChangedNotification>?> get toolsListChanged =>
+      _notificationsFor(
+        ToolListChangedNotification.methodName,
+        (filter) => filter.toolsListChanged == true,
+      );
+
+  /// Broadcast stream of [PromptListChangedNotification]s, or `null` if not
+  /// accepted by the server.
+  ///
+  /// Awaits [acknowledged] and errors if the subscription fails before then.
+  Future<Stream<PromptListChangedNotification>?> get promptsListChanged =>
+      _notificationsFor(
+        PromptListChangedNotification.methodName,
+        (filter) => filter.promptsListChanged == true,
+      );
+
+  /// Broadcast stream of [ResourceListChangedNotification]s, or `null` if
+  /// not accepted by the server.
+  ///
+  /// Awaits [acknowledged] and errors if the subscription fails before then.
+  Future<Stream<ResourceListChangedNotification>?> get resourcesListChanged =>
+      _notificationsFor(
+        ResourceListChangedNotification.methodName,
+        (filter) => filter.resourcesListChanged == true,
+      );
+
+  /// Broadcast stream of [ResourceUpdatedNotification]s for acknowledged URIs,
+  /// or `null` if none were accepted.
+  ///
+  /// Awaits [acknowledged] and errors if the subscription fails before then.
+  Future<Stream<ResourceUpdatedNotification>?> get resourceUpdated =>
+      _notificationsFor<ResourceUpdatedNotification>(
+        ResourceUpdatedNotification.methodName,
+        (filter) => filter.resourceSubscriptions?.isNotEmpty == true,
+        (filter, event) =>
+            filter.resourceSubscriptions?.contains(event.uri) == true,
+      );
+
+  Future<Stream<T>?> _notificationsFor<T extends Notification>(
+    String method,
+    bool Function(SubscriptionFilter) isAccepted, [
+    bool Function(SubscriptionFilter, T)? where,
+  ]) => acknowledged.then((filter) {
+    if (!isAccepted(filter)) return null;
+    var stream = notifications
+        .where((notification) => notification.method == method)
+        .map((notification) => notification.params as T);
+    if (where != null) stream = stream.where((event) => where(filter, event));
+    return stream;
+  });
 
   /// Completes when this subscription closes locally or remotely.
   Future<void> get done => _done.future;
@@ -193,6 +245,16 @@ final class Subscription {
   void _acknowledge(SubscriptionFilter accepted) {
     if (_acknowledged.isCompleted) return;
     _acknowledged.complete(accepted);
+    if (_early.isEmpty) return;
+    _flushingEarly = true;
+    // Defer two microtasks so `await subscription.<typedStream>` listeners
+    // attach before `_early` flushes to the broadcast controller.
+    scheduleMicrotask(() => scheduleMicrotask(_flushEarly));
+  }
+
+  void _flushEarly() {
+    _flushingEarly = false;
+    if (_early.isEmpty) return;
     for (final notification in _early) {
       if (notification.method == ResourceUpdatedNotification.methodName &&
           !_resourceUris.contains(
@@ -249,6 +311,10 @@ final class Subscription {
       if (id == null) _early.add(notification);
       return;
     }
+    if (_flushingEarly) {
+      _early.add(notification);
+      return;
+    }
     if (!_notifications.isClosed) _notifications.add(notification);
   }
 
@@ -278,6 +344,7 @@ final class Subscription {
       _connection._releaseResource(uri);
     }
     _resourceUris.clear();
+    _flushingEarly = false;
     _early.clear();
     if (!_acknowledged.isCompleted) {
       _acknowledged.completeError(
