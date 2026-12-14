@@ -478,6 +478,8 @@ Future<Root?> discoverRootForUri(
   return null;
 }
 
+/// Returns the user's home directory from Windows or POSIX environment
+/// variables, or `null` if unset.
 String? _defaultHomeDirectory() {
   final env = io.Platform.environment;
   return io.Platform.isWindows
