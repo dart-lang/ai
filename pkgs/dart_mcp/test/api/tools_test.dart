@@ -344,6 +344,398 @@ void main() {
           },
         });
       });
+
+      test('shape getters and isWellFormed helpers', () {
+        final untitledSingle = EnumSchema.untitledSingleSelect(
+          title: 'Choice',
+          description: 'Pick one',
+          defaultValue: 'a',
+          values: ['a', 'b'],
+        );
+        final titledSingle = EnumSchema.titledSingleSelect(
+          title: 'Choice',
+          description: 'Pick one',
+          defaultValue: 'a',
+          values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+        );
+        final titledSingleWithOptionType = EnumSchema.fromMap({
+          'type': 'string',
+          'oneOf': [
+            {'const': 'a', 'title': 'A', 'type': 'string'},
+          ],
+        });
+        final legacyTitled = EnumSchema.fromMap({
+          'type': 'string',
+          'enum': ['a', 'b'],
+          'enumNames': ['A', 'B'],
+        });
+        final untitledMulti = EnumSchema.untitledMultiSelect(
+          title: 'Choices',
+          description: 'Pick many',
+          defaultValue: ['a'],
+          minItems: 1,
+          maxItems: 2,
+          values: ['a', 'b'],
+        );
+        final titledMulti = EnumSchema.titledMultiSelect(
+          title: 'Choices',
+          description: 'Pick many',
+          defaultValue: ['a'],
+          minItems: 1,
+          maxItems: 2,
+          values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
+        );
+        final titledMultiWithTypes = EnumSchema.fromMap({
+          'type': 'array',
+          'items': {
+            'type': 'string',
+            'anyOf': [
+              {'const': 'a', 'title': 'A', 'type': 'string'},
+            ],
+          },
+        });
+
+        expect(untitledSingle.isUntitledSingleSelect, isTrue);
+        expect(untitledSingle.isTitledSingleSelect, isFalse);
+        expect(titledSingle.isTitledSingleSelect, isTrue);
+        expect(titledSingle.isUntitledSingleSelect, isFalse);
+        expect(untitledMulti.isUntitledMultiSelect, isTrue);
+        expect(untitledMulti.isTitledMultiSelect, isFalse);
+        expect(titledMulti.isTitledMultiSelect, isTrue);
+        expect(titledMulti.isUntitledMultiSelect, isFalse);
+
+        for (final schema in [
+          untitledSingle,
+          titledSingle,
+          titledSingleWithOptionType,
+        ]) {
+          expect(schema.isWellFormedSingleSelect, isTrue);
+          expect(schema.isWellFormedMultiSelect, isFalse);
+          expect(schema.isWellFormed, isTrue);
+        }
+        // Legacy titled schemas are only accepted by isWellFormed.
+        expect(legacyTitled.isWellFormedSingleSelect, isFalse);
+        expect(legacyTitled.isWellFormedMultiSelect, isFalse);
+        expect(legacyTitled.isWellFormed, isTrue);
+
+        for (final schema in [
+          untitledMulti,
+          titledMulti,
+          titledMultiWithTypes,
+        ]) {
+          expect(schema.isWellFormedSingleSelect, isFalse);
+          expect(schema.isWellFormedMultiSelect, isTrue);
+          expect(schema.isWellFormed, isTrue);
+        }
+
+        final invalidSchemas = <Map<String, Object?>>[
+          // Non-enum schemas.
+          {'type': 'string'},
+          {'type': 'array'},
+          {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+          {'type': 'object'},
+          // Missing or non-string type.
+          {
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'enum': ['a'],
+          },
+          {
+            'type': 7,
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          // Null option lists and invalid maps.
+          {'type': 'string', 'enum': null},
+          {'type': 'string', 'oneOf': null},
+          {'type': 'array', 'items': 'not-a-map'},
+          {'type': 'array', 'items': null},
+          {
+            'type': 'array',
+            'items': <Object?, Object?>{
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              <Object?, Object?>{'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'array',
+            'items': {'type': 'string', 'enum': null},
+          },
+          {
+            'type': 'array',
+            'items': {'anyOf': null},
+          },
+          // Mixed keys, legacy mismatches, and disallowed combinators.
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+          },
+          {
+            'type': 'string',
+            'enum': ['a', 'b'],
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'string',
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'enumNames': ['A'],
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'allOf': [
+              {'type': 'object'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'anyOf': [
+              {'type': 'string'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+            'not': [
+              {'type': 'string'},
+            ],
+          },
+          {
+            'type': 'array',
+            'oneOf': [
+              {'type': 'object'},
+            ],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'prefixItems': [
+              {'type': 'object'},
+            ],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          // Invalid keywords inside items or titled options.
+          {
+            'type': 'array',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+              'allOf': [
+                {'type': 'object'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': 'number',
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'type': null,
+              'anyOf': [
+                {'const': 'a', 'title': 'A'},
+              ],
+            },
+          },
+          {
+            'type': 'array',
+            'items': {
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'minLength': 'x'},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'pattern': '['},
+            ],
+          },
+          {
+            'type': 'string',
+            'oneOf': [
+              {'const': 'a', 'title': 'A', 'type': 'number'},
+            ],
+          },
+          // Mistyped annotations, defaults, and constraints.
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'title': 5,
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'default': 5,
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'minLength': '1',
+          },
+          {
+            'type': 'string',
+            'enum': ['a'],
+            'enumNames': ['A'],
+            'default': 5,
+          },
+          {
+            'type': 'array',
+            'minItems': '1',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'maxItems': 1.5,
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'default': 'a',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'default': [1],
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'uniqueItems': 'yes',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+          {
+            'type': 'array',
+            'unevaluatedItems': 'no',
+            'items': {
+              'type': 'string',
+              'enum': ['a'],
+            },
+          },
+        ];
+        for (final map in invalidSchemas) {
+          final schema = EnumSchema.fromMap(map);
+          expect(schema.isWellFormedSingleSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormedMultiSelect, isFalse, reason: '$map');
+          expect(schema.isWellFormed, isFalse, reason: '$map');
+        }
+
+        // Shape getters and Schema.type must not throw on malformed values.
+        final badType = EnumSchema.fromMap({
+          'type': 7,
+          'enum': ['a'],
+        });
+        expect(badType.type, isNull);
+        expect(
+          Schema.fromMap({
+            'type': ['string'],
+          }).type,
+          isNull,
+        );
+        expect(badType.isUntitledSingleSelect, isFalse);
+        expect(badType.isTitledSingleSelect, isFalse);
+        expect(badType.isUntitledMultiSelect, isFalse);
+        expect(badType.isTitledMultiSelect, isFalse);
+
+        final badItems = EnumSchema.fromMap({'type': 'array', 'items': 'red'});
+        expect(badItems.isUntitledMultiSelect, isFalse);
+        expect(badItems.isTitledMultiSelect, isFalse);
+
+        final untypedItems = EnumSchema.fromMap({
+          'type': 'array',
+          'items': <Object?, Object?>{
+            'enum': ['a'],
+            'anyOf': [
+              {'const': 'a', 'title': 'A'},
+            ],
+          },
+        });
+        expect(untypedItems.isUntitledMultiSelect, isFalse);
+        expect(untypedItems.isTitledMultiSelect, isFalse);
+      });
     });
 
     test('Schema', () {

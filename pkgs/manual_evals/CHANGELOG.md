@@ -46,3 +46,8 @@
   environment a conversation ran in, or why it's unknown.
 - Add `ConversationIdentity`, which says when and how a conversation was
   started.
+- Add `EnvironmentSource`, which loads the `AgentEnvironment` that a
+  conversation ran in, and `AntigravityEnvironmentSource`, which asks the
+  Antigravity runtime for it.
+- `AgentEnvironment` now has the tools that a conversation's agent was given,
+  and which kinds of the user's customizations it inherits.
