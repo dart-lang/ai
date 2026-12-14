@@ -683,7 +683,7 @@ void printIt({required int x}) {
 
     Future<String> resolveSymbols(
       String query, {
-      List<String>? roots,
+      List<String>? rootUris,
       TestHarness? harness,
       bool expectError = false,
     }) async {
@@ -693,9 +693,9 @@ void printIt({required int x}) {
         arguments: {
           ParameterNames.command: LspCommands.resolveWorkspaceSymbol,
           ParameterNames.query: query,
-          if (roots != null)
+          if (rootUris != null)
             ParameterNames.roots: [
-              for (final root in roots) {ParameterNames.root: root},
+              for (final rootUri in rootUris) {ParameterNames.root: rootUri},
             ],
         },
       );
@@ -729,7 +729,7 @@ void printIt({required int x}) {
         expect(
           await resolveSymbols(
             'SharedFilterSymbol',
-            roots: [rootA.uri, rootB.uri, rootC.uri],
+            rootUris: [rootA.uri, rootB.uri, rootC.uri],
           ),
           allOf(
             contains('SharedFilterSymbolA'),
@@ -744,7 +744,7 @@ void printIt({required int x}) {
 
         // Filter to a single root.
         expect(
-          await resolveSymbols('SharedFilterSymbol', roots: [rootA.uri]),
+          await resolveSymbols('SharedFilterSymbol', rootUris: [rootA.uri]),
           allOf(
             contains('SharedFilterSymbolA'),
             isNot(contains('SharedFilterSymbolB')),
@@ -756,7 +756,7 @@ void printIt({required int x}) {
         expect(
           await resolveSymbols(
             'SharedFilterSymbol',
-            roots: [rootA.uri, rootC.uri],
+            rootUris: [rootA.uri, rootC.uri],
           ),
           allOf(
             contains('SharedFilterSymbolA'),
@@ -809,13 +809,13 @@ void printIt({required int x}) {
       final server = testHarness.serverConnectionPair.server!;
 
       expect(
-        await resolveSymbols('Foo', roots: [], expectError: true),
+        await resolveSymbols('Foo', rootUris: [], expectError: true),
         contains('No roots set'),
       );
       expect(
         await resolveSymbols(
           'Foo',
-          roots: ['http://example.com/project'],
+          rootUris: ['http://example.com/project'],
           expectError: true,
         ),
         contains('Only file scheme URIs are allowed'),
@@ -823,7 +823,7 @@ void printIt({required int x}) {
       expect(
         await resolveSymbols(
           'Foo',
-          roots: ['file:///nonexistent_lsp_root_dir'],
+          rootUris: ['file:///nonexistent_lsp_root_dir'],
           expectError: true,
         ),
         allOf(contains('No roots set'), contains('does not exist')),
@@ -850,7 +850,7 @@ void printIt({required int x}) {
       expect(
         await resolveSymbols(
           'HiddenSymbol',
-          roots: [exampleRoot.uri],
+          rootUris: [exampleRoot.uri],
           harness: restrictedHarness,
           expectError: true,
         ),
