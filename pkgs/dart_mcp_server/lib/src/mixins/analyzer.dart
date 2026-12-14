@@ -491,6 +491,14 @@ base mixin DartAnalyzerSupport
       );
       if (validated.errorResult case final error?) return error;
       explicitRoots = [for (final r in validated.roots!) r.root];
+      for (final root in explicitRoots) {
+        if (!await fileSystem.directory(Uri.parse(root.uri)).exists()) {
+          return rootErrorResult(
+            'Root `${root.uri}` is not an existing directory.',
+            CallToolFailureReason.invalidRootPath,
+          );
+        }
+      }
     }
     return withAnalysisServer((
       analysisServer,

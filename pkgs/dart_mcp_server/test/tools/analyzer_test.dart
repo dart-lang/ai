@@ -831,6 +831,35 @@ void printIt({required int x}) {
       expect(await server.roots, isEmpty);
     });
 
+    test('lsp rejects roots that are not existing directories', () async {
+      final example = d.dir('lsp_non_dir_root', [
+        d.file('pubspec.yaml', 'name: lsp_non_dir_root\n'),
+        d.dir('lib', [d.file('main.dart', 'class NonDirRootSymbol {}\n')]),
+      ]);
+      await example.create();
+      final exampleRoot = testHarness.rootForPath(example.io.path);
+      testHarness.mcpClient.addRoot(exampleRoot);
+      await pumpEventQueue();
+
+      final missingDirUri = Uri.directory(
+        p.join(example.io.path, 'lbi'),
+      ).toString();
+      final fileUri = Uri.file(
+        p.join(example.io.path, 'lib', 'main.dart'),
+      ).toString();
+
+      for (final badRootUri in [missingDirUri, fileUri]) {
+        expect(
+          await resolveSymbols(
+            'NonDirRootSymbol',
+            rootUris: [badRootUri],
+            expectError: true,
+          ),
+          contains('is not an existing directory'),
+        );
+      }
+    });
+
     test('lsp does not auto-add roots when roots tool is disabled', () async {
       final example = d.dir('lsp_disabled_roots', [
         d.file('pubspec.yaml', 'name: lsp_disabled_roots\n'),
