@@ -96,6 +96,9 @@ base class MCPBase {
   /// Connects a handler invocation to the request observed at the channel edge.
   final _requestsByParameters = Expando<_IncomingRequest>();
 
+  /// Per-request initialization context attached before delivery to [_peer].
+  final _requestInitializations = Expando<MCPServerInitialization>();
+
   /// Marks synthetic parameter maps that stand in for an omitted `params`.
   final _omittedParameters = Expando<bool>();
 
@@ -157,7 +160,7 @@ base class MCPBase {
     // receives a batch and never writes the `List` frames its batch support
     // would answer one with.
     final instrumented = _recordSentRequestIds(
-      _maybeForwardMessages(channel, protocolLogSink),
+      adaptChannel(_maybeForwardMessages(channel, protocolLogSink)),
     );
     final remote = instrumented.stream.transform<Map<String, Object?>>(
       StreamTransformer.fromHandlers(
@@ -248,6 +251,12 @@ base class MCPBase {
     if (!_peer.isClosed) _peer.sendNotification(method, notification);
   }
 
+  /// Wraps [channel] before it is attached to [_peer].
+  @internal
+  StreamChannel<Map<String, Object?>> adaptChannel(
+    StreamChannel<Map<String, Object?>> channel,
+  ) => channel;
+
   /// Runs [callback] without associating its asynchronous work with a request.
   @protected
   T runOutsideRequest<T>(T Function() callback) =>
@@ -261,13 +270,31 @@ base class MCPBase {
     return () => !request.cancelled;
   }
 
+  /// Associates [initialization] with [message] before delivery to [_peer].
+  @internal
+  void attachRequestInitialization(
+    Map<String, Object?> message,
+    MCPServerInitialization initialization,
+  ) {
+    _requestInitializations[message] = initialization;
+  }
+
+  /// The active in-flight [_IncomingRequest] for the current zone, if any.
+  _IncomingRequest? get _activeIncomingRequest {
+    final request = Zone.current[_currentRequestKey];
+    if (request is! _IncomingRequest) return null;
+    return identical(_inFlightRequests[request.id], request) ? request : null;
+  }
+
+  /// The [MCPServerInitialization] for the active request handler, if any.
+  @internal
+  MCPServerInitialization? get currentRequestInitialization =>
+      _activeIncomingRequest?.initialization;
+
   /// The JSON-RPC ID of the active incoming request, or `null` outside a
   /// request handler.
   @protected
-  RequestId? get currentRequestId {
-    final request = Zone.current[_currentRequestKey];
-    return request is _IncomingRequest ? request.id : null;
-  }
+  RequestId? get currentRequestId => _activeIncomingRequest?.id;
 
   /// Notifies the peer of progress towards completing some request.
   void notifyProgress(ProgressNotification notification) =>
@@ -513,7 +540,11 @@ base class MCPBase {
               meta.cast<String, Object?>(),
             ).progressToken
             : null;
-    final request = _IncomingRequest(id: RequestId(id), progressToken: token);
+    final request = _IncomingRequest(
+      id: RequestId(id),
+      progressToken: token,
+      initialization: _requestInitializations[message],
+    );
     _inFlightRequests[id] = request;
     if (token != null) {
       // The newest request declaring a token owns it. A cancelled request keeps
@@ -681,9 +712,14 @@ base class MCPBase {
 final class _IncomingRequest {
   final RequestId id;
   final ProgressToken? progressToken;
+  final MCPServerInitialization? initialization;
   bool cancelled = false;
 
-  _IncomingRequest({required this.id, required this.progressToken});
+  _IncomingRequest({
+    required this.id,
+    required this.progressToken,
+    this.initialization,
+  });
 }
 
 /// The client context an MCP server is initialized with.

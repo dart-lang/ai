@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:async/async.dart' show StreamSinkTransformer;
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:meta/meta.dart';
@@ -60,8 +61,17 @@ abstract base class MCPServer extends MCPBase {
 
   /// The negotiated protocol version.
   ///
-  /// Only assigned after [initialize] has been called.
-  late ProtocolVersion protocolVersion;
+  /// Only assigned after [initialize] has been called. Inside a 2026-07-28
+  /// request handler, reads that request's `_meta` envelope; setting it throws
+  /// a [StateError].
+  ProtocolVersion get protocolVersion =>
+      currentRequestInitialization?.protocolVersion ?? _protocolVersion;
+  set protocolVersion(ProtocolVersion value) {
+    _checkNotRequestScoped('protocolVersion');
+    _protocolVersion = value;
+  }
+
+  late ProtocolVersion _protocolVersion;
 
   /// [protocolVersion] once [initialize] has assigned it, else `null`.
   ///
@@ -71,8 +81,17 @@ abstract base class MCPServer extends MCPBase {
 
   /// The capabilities of the client.
   ///
-  /// Only assigned after [initialize] has been called.
-  late ClientCapabilities clientCapabilities;
+  /// Only assigned after [initialize] has been called. Inside a 2026-07-28
+  /// request handler, reads that request's `_meta` envelope; setting it throws
+  /// a [StateError].
+  ClientCapabilities get clientCapabilities =>
+      currentRequestInitialization?.clientCapabilities ?? _clientCapabilities;
+  set clientCapabilities(ClientCapabilities value) {
+    _checkNotRequestScoped('clientCapabilities');
+    _clientCapabilities = value;
+  }
+
+  late ClientCapabilities _clientCapabilities;
 
   /// Whether this connection can answer requests sent by the server.
   ///
@@ -86,8 +105,32 @@ abstract base class MCPServer extends MCPBase {
   /// The client implementation information provided during initialization.
   ///
   /// `null` until [initialize] has been called, and remains `null` when the
-  /// client did not declare any implementation information.
-  Implementation? clientInfo;
+  /// client did not declare any implementation information. Inside a 2026-07-28
+  /// request handler, reads that request's `_meta` envelope; setting it throws
+  /// a [StateError].
+  Implementation? get clientInfo {
+    final requestInit = currentRequestInitialization;
+    return requestInit != null ? requestInit.clientInfo : _clientInfo;
+  }
+
+  set clientInfo(Implementation? value) {
+    _checkNotRequestScoped('clientInfo');
+    _clientInfo = value;
+  }
+
+  Implementation? _clientInfo;
+
+  late final _DualEraServerAdapter _adapter = _DualEraServerAdapter(this);
+  _ServerLifecycle _lifecycle = _ServerLifecycle.uninitialized;
+
+  void _checkNotRequestScoped(String field) {
+    if (currentRequestInitialization != null) {
+      throw StateError(
+        'Cannot set connection-wide $field inside a 2026-07-28 request '
+        'handler.',
+      );
+    }
+  }
 
   /// The capabilities of this server, which [discover] advertises.
   ///
@@ -128,11 +171,51 @@ abstract base class MCPServer extends MCPBase {
         'maxInputRequiredRounds',
       );
     }
+    cancellations.listen((n) => _adapter.onCancelled(n.requestId));
     registerRequestHandler(InitializeRequest.methodName, initializeLegacy);
 
     registerNotificationHandler(
       InitializedNotification.methodName,
       handleInitialized,
+    );
+  }
+
+  @internal
+  @nonVirtual
+  @override
+  StreamChannel<Map<String, Object?>> adaptChannel(
+    StreamChannel<Map<String, Object?>> channel,
+  ) => _adapter.adapt(channel);
+
+  static RpcException get _serverRequestsUnsupportedError => RpcException(
+    error_code.INTERNAL_ERROR,
+    'Server to client requests are not supported on a request-scoped transport',
+  );
+
+  @protected
+  @override
+  ({RequestId id, Future<T> result, Future<void> sent})
+  sendRequestWithId<T extends Result?>(String methodName, {Request? request}) {
+    if (!_serverRequestsSupported) {
+      throw _serverRequestsUnsupportedError;
+    }
+    return super.sendRequestWithId<T>(methodName, request: request);
+  }
+
+  @protected
+  @override
+  Future<T> sendRequestKeepingProgress<T extends Result?>(
+    String methodName, {
+    Request? request,
+    CancellationToken? cancellationToken,
+  }) {
+    if (!_serverRequestsSupported) {
+      return Future.error(_serverRequestsUnsupportedError);
+    }
+    return super.sendRequestKeepingProgress<T>(
+      methodName,
+      request: request,
+      cancellationToken: cancellationToken,
     );
   }
 
@@ -162,6 +245,7 @@ abstract base class MCPServer extends MCPBase {
   Future<void> shutdown() async {
     await super.shutdown();
     await _rootsListChangedController?.close();
+    _adapter.clearPending();
   }
 
   @mustCallSuper
@@ -173,6 +257,9 @@ abstract base class MCPServer extends MCPBase {
   /// Transport-specific initialization, including the legacy MCP initialize
   /// request, is handled separately.
   FutureOr<void> initialize(MCPServerInitialization initialization) {
+    if (_lifecycle == _ServerLifecycle.uninitialized) {
+      _lifecycle = _ServerLifecycle.passthrough;
+    }
     protocolVersion = initialization.protocolVersion;
     _inputRequiredProtocolVersion = protocolVersion;
     clientCapabilities = initialization.clientCapabilities;
@@ -419,4 +506,250 @@ extension on ClientCapabilities {
   }
 
   bool get supportsUrlElicitation => elicitation?.url != null;
+}
+
+enum _ServerLifecycle { uninitialized, passthrough, modern }
+
+/// Adapts a stream-based [MCPServer] channel so it serves both legacy
+/// `initialize` and 2026-07-28 per-request `_meta` envelopes on one connection.
+final class _DualEraServerAdapter {
+  _DualEraServerAdapter(this._server);
+
+  final MCPServer _server;
+  final _pendingModern =
+      <Object?, ({String method, MCPServerInitialization initialization})>{};
+
+  late StreamSink<Map<String, Object?>> _toWire;
+  late StreamController<Map<String, Object?>> _toPeer;
+  StreamSubscription<Map<String, Object?>>? _wireSubscription;
+
+  StreamChannel<Map<String, Object?>> adapt(
+    StreamChannel<Map<String, Object?>> channel,
+  ) {
+    _toWire = channel.sink;
+    _toPeer = StreamController<Map<String, Object?>>(
+      sync: true,
+      onListen: () {
+        _wireSubscription = channel.stream.listen(
+          _handleIncoming,
+          onError: _toPeer.addError,
+          onDone: _toPeer.close,
+        );
+      },
+      onCancel: () => _wireSubscription?.cancel(),
+    );
+    final outgoing = StreamSinkTransformer<
+      Map<String, Object?>,
+      Map<String, Object?>
+    >.fromHandlers(handleData: _handleOutgoing).bind(channel.sink);
+    return StreamChannel.withCloseGuarantee(_toPeer.stream, outgoing);
+  }
+
+  void onCancelled(RequestId? requestId) {
+    if (requestId != null) _pendingModern.remove(requestId);
+  }
+
+  void clearPending() => _pendingModern.clear();
+
+  void _handleIncoming(Map<String, Object?> message) {
+    final lifecycle = _server._lifecycle;
+    if (lifecycle == _ServerLifecycle.passthrough) {
+      _toPeer.add(message);
+      return;
+    }
+
+    // Forward non-String methods so json_rpc_2 rejects them without
+    // JsonRpc2Object.method throwing.
+    final rawMethod = message[Keys.method];
+    if (rawMethod is! String) {
+      _toPeer.add(message);
+      return;
+    }
+    final object = JsonRpc2Object.fromMap(message);
+    if (object.kind == JsonRpc2Kind.response) {
+      _toPeer.add(message);
+      return;
+    }
+
+    if (object.kind == JsonRpc2Kind.notification) {
+      if (rawMethod == InitializedNotification.methodName) return;
+      if (lifecycle == _ServerLifecycle.modern &&
+          methodOutsideRevision(_server._protocolVersion, rawMethod)) {
+        return;
+      }
+      _toPeer.add(message);
+      return;
+    }
+
+    if (rawMethod == InitializeRequest.methodName) {
+      if (lifecycle == _ServerLifecycle.uninitialized) {
+        _server._lifecycle = _ServerLifecycle.passthrough;
+        _toPeer.add(message);
+      } else {
+        _replyError(message, RpcException.methodNotFound(rawMethod));
+      }
+      return;
+    }
+
+    // Forward pre-initialize legacy requests (e.g. `ping`) that don't carry a
+    // `_meta` envelope and aren't `server/discover`.
+    if (lifecycle == _ServerLifecycle.uninitialized &&
+        rawMethod != DiscoverRequest.methodName) {
+      final params = message[Keys.params];
+      final hasMeta =
+          params is Map<String, Object?> &&
+          params[Keys.meta] is Map<String, Object?>;
+      if (!hasMeta) {
+        _toPeer.add(message);
+        return;
+      }
+    }
+
+    if (object.id == null) {
+      _replyError(
+        message,
+        RpcException(
+          error_code.INVALID_REQUEST,
+          'The request id must not be null',
+        ),
+      );
+      return;
+    }
+    if (_pendingModern.containsKey(object.id)) {
+      _replyError(
+        message,
+        RpcException(
+          error_code.INVALID_REQUEST,
+          'A request with id ${object.id} is already in flight',
+        ),
+      );
+      return;
+    }
+
+    final init = _parseModernEnvelope(message);
+    if (init == null) return;
+    if (methodOutsideRevision(init.protocolVersion, rawMethod)) {
+      _replyError(message, RpcException.methodNotFound(rawMethod));
+      return;
+    }
+
+    if (lifecycle == _ServerLifecycle.uninitialized) {
+      _server._lifecycle = _ServerLifecycle.modern;
+      _server._serverRequestsSupported = false;
+      _wireSubscription!.pause();
+      unawaited(_initializeModernAndDispatch(message, rawMethod, init));
+      return;
+    }
+
+    _dispatchModern(message, rawMethod, init);
+  }
+
+  MCPServerInitialization? _parseModernEnvelope(Map<String, Object?> message) {
+    try {
+      final head = parseRequestEnvelopeHead(message);
+      final version = parseSupportedRequestScopedVersion(head.protocolVersion);
+      return parseRequestEnvelopeContext(head.meta, version);
+    } on RpcException catch (error) {
+      _replyError(message, error);
+      return null;
+    }
+  }
+
+  Future<void> _initializeModernAndDispatch(
+    Map<String, Object?> message,
+    String method,
+    MCPServerInitialization init,
+  ) async {
+    try {
+      // Use neutral connection-wide state so the first request's envelope
+      // doesn't leak outside its handler.
+      await _server.initialize(
+        MCPServerInitialization(
+          protocolVersion: init.protocolVersion,
+          clientCapabilities: ClientCapabilities(),
+        ),
+      );
+      _server.handleInitialized();
+    } on RpcException catch (error) {
+      _server._lifecycle = _ServerLifecycle.uninitialized;
+      _server._serverRequestsSupported = true;
+      _replyError(message, error);
+      _wireSubscription?.resume();
+      return;
+    } catch (_) {
+      _replyError(
+        message,
+        RpcException(
+          error_code.INTERNAL_ERROR,
+          'The server failed to initialize',
+        ),
+      );
+      await _server.shutdown();
+      return;
+    }
+    if (!_toPeer.isClosed && _server.isActive) {
+      _dispatchModern(message, method, init);
+    }
+    _wireSubscription?.resume();
+  }
+
+  void _dispatchModern(
+    Map<String, Object?> message,
+    String method,
+    MCPServerInitialization init,
+  ) {
+    _server.attachRequestInitialization(message, init);
+    _pendingModern[message[Keys.id]] = (method: method, initialization: init);
+    _toPeer.add(message);
+  }
+
+  void _handleOutgoing(
+    Map<String, Object?> message,
+    EventSink<Map<String, Object?>> sink,
+  ) {
+    if (_server._lifecycle != _ServerLifecycle.modern) {
+      sink.add(message);
+      return;
+    }
+    final object = JsonRpc2Object.fromMap(message);
+    switch (object.kind) {
+      case JsonRpc2Kind.response:
+        final pending = _pendingModern.remove(object.id);
+        if (pending == null) {
+          sink.add(message);
+          return;
+        }
+        _deliverFinalizedResponse(
+          message,
+          requestId: object.id,
+          method: pending.method,
+          initialization: pending.initialization,
+          serverImplementation: _server.implementation,
+          deliver: sink.add,
+        );
+      case JsonRpc2Kind.notification:
+        final method = object.method;
+        if (method != null &&
+            methodOutsideRevision(_server._protocolVersion, method)) {
+          return;
+        }
+        if (method != null && listenStreamNotifications.contains(method)) {
+          if (_server case final SubscriptionsSupport subscriptions) {
+            for (final stamped in subscriptions._fanOutNotification(message)) {
+              sink.add(stamped);
+            }
+          }
+          return;
+        }
+        sink.add(message);
+      case JsonRpc2Kind.request:
+        // Blocked by MCPServer.sendRequestKeepingProgress / sendRequestWithId;
+        // drop defensively if anything bypasses them.
+        return;
+    }
+  }
+
+  void _replyError(Map<String, Object?> message, RpcException error) {
+    if (_server.isActive) _toWire.add(error.serialize(message));
+  }
 }

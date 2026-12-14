@@ -12,10 +12,21 @@ base mixin LoggingSupport on MCPServer {
   ///
   /// On 2026-07-28 `initialize` sets this to
   /// [MCPServerInitialization.logLevel], overwriting any default the server
-  /// chose for itself. Earlier revisions keep that default, start at
-  /// [LoggingLevel.warning] when there is none, and serve `logging/setLevel`
-  /// to move it.
-  LoggingLevel? loggingLevel;
+  /// chose for itself. Inside a 2026-07-28 request handler, reads that
+  /// request's `_meta` envelope; setting it throws a [StateError]. Earlier
+  /// revisions keep that default, start at [LoggingLevel.warning] when there
+  /// is none, and serve `logging/setLevel` to move it.
+  LoggingLevel? get loggingLevel {
+    final requestInit = currentRequestInitialization;
+    return requestInit != null ? requestInit.logLevel : _loggingLevel;
+  }
+
+  set loggingLevel(LoggingLevel? value) {
+    _checkNotRequestScoped('loggingLevel');
+    _loggingLevel = value;
+  }
+
+  LoggingLevel? _loggingLevel;
 
   @override
   FutureOr<void> initialize(MCPServerInitialization initialization) async {

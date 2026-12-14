@@ -155,7 +155,7 @@ Future<Map<String, Object?>?> handleRequestScopedMessage(
   final outbound = StreamController<Map<String, Object?>>();
   final server = serverFactory(
     StreamChannel.withCloseGuarantee(inbound.stream, outbound.sink),
-  );
+  ).._lifecycle = _ServerLifecycle.passthrough;
   server._serverRequestsSupported = routeServerRequests && onRequest != null;
 
   final isRequest = object.kind == JsonRpc2Kind.request;

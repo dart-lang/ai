@@ -77,9 +77,37 @@ void main() {
     });
 
     test(
-      'falls back to initialize on a legacy server and notifies it',
+      'settles on a dual-era MCPServer and reports what it discovered',
       () async {
         final environment = TestEnvironment(TestMCPClient(), TestMCPServer.new);
+
+        final result = await environment.serverConnection
+            .initializeAcrossVersions(_initialization());
+
+        expect(result.protocolVersion, ProtocolVersion.v2026_07_28);
+        expect(result.instructions, 'A test server');
+        expect(result.serverInfo?.name, 'test server');
+        expect(
+          environment.serverConnection.protocolVersion,
+          ProtocolVersion.v2026_07_28,
+        );
+        expect(environment.serverConnection.serverInfo?.name, 'test server');
+        expect(
+          environment.serverConnection.serverCapabilities,
+          same(result.capabilities),
+        );
+        await environment.server.initialized;
+      },
+    );
+
+    test(
+      'falls back to initialize on a legacy server and notifies it',
+      () async {
+        // Reject `server/discover` to simulate a legacy-only server.
+        final environment = TestEnvironment(
+          TestMCPClient(),
+          (channel) => TestMCPServer(_rejectDiscover(channel)),
+        );
 
         final result = await environment.serverConnection
             .initializeAcrossVersions(_initialization());
@@ -692,4 +720,32 @@ base class _RecordingServer extends TestMCPServer {
     lastInitialization = initialization;
     return super.initialize(initialization);
   }
+}
+
+/// Wraps [channel] to reject `server/discover` with `-32601`.
+StreamChannel<Map<String, Object?>> _rejectDiscover(
+  StreamChannel<Map<String, Object?>> channel,
+) {
+  late final StreamSubscription<Map<String, Object?>> subscription;
+  final incoming = StreamController<Map<String, Object?>>(
+    onCancel: () => subscription.cancel(),
+  );
+  subscription = channel.stream.listen(
+    (message) {
+      if (message[Keys.method] == DiscoverRequest.methodName) {
+        channel.sink.add(
+          _errorResponse(
+            message,
+            error_code.METHOD_NOT_FOUND,
+            'Unknown method "${DiscoverRequest.methodName}".',
+          ),
+        );
+        return;
+      }
+      incoming.add(message);
+    },
+    onError: incoming.addError,
+    onDone: incoming.close,
+  );
+  return StreamChannel.withCloseGuarantee(incoming.stream, channel.sink);
 }

@@ -11,7 +11,8 @@ https://github.com/modelcontextprotocol/modelcontextprotocol/tree/main/schema.
 `ProtocolVersion` in `lib/src/api/api.dart` lists the revisions the package
 knows, with the methods each one added or removed.
 
-The stdio transport negotiates a revision from that list during `initialize`.
+The stdio transport supports both 2026-07-28 (`server/discover` and `_meta`
+envelopes) and earlier revisions negotiated via `initialize`.
 The Streamable HTTP transport serves 2026-07-28 only.
 
 ## Checks

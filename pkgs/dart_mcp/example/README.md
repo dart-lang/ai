@@ -17,10 +17,9 @@ Run the server first. It prints its URL. Then run
 `package:dart_mcp/streamable_http.dart` is the client transport.
 
 `multi_version_server.dart` and `multi_version_client.dart` are a pair. The
-client spawns the server over stdio and answers the `elicitation/create`
-request that this package converts the tool's `input_required` result into.
-Run the server with `--http` and it prints two `curl` commands that ask a
-2026-07-28 client for the same name with an `input_required` result.
+client spawns the server over stdio (2026-07-28 by default, or 2025-11-25 with
+`--legacy`) and answers the tool's elicitation. Run the server with `--http`
+to print two `curl` commands for the same flow over Streamable HTTP.
 
 # Full Featured Examples
 

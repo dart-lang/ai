@@ -70,6 +70,10 @@
   requests after `ServerConnection.initializeAcrossVersions` or when passing
   `initialization` to `ServerConnection.fromStreamChannel`, and make `meta`
   optional on `ServerConnection.listen`.
+- Support MCP protocol revision `2026-07-28` over stdio in `MCPServer`
+  (including `server/discover`, per-request `_meta` envelopes, and
+  `subscriptions/listen`), while remaining backward-compatible with legacy
+  `initialize` clients.
 
 ## 0.6.0-beta.0
 
