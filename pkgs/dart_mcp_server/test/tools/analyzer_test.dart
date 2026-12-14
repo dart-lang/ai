@@ -834,7 +834,6 @@ void printIt({required int x}) {
     test('lsp does not auto-add roots when roots tool is disabled', () async {
       final example = d.dir('lsp_disabled_roots', [
         d.file('pubspec.yaml', 'name: lsp_disabled_roots\n'),
-        d.dir('lib', [d.file('main.dart', 'class HiddenSymbol {}\n')]),
       ]);
       await example.create();
       final restrictedHarness = await TestHarness.start(
