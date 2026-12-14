@@ -62,6 +62,62 @@ void main() {
         'vscode-remote://host/repo',
       ]),
     );
+    // The runtime doesn't report the tools or the isolation of a
+    // conversation that the user started.
+    expect(environment.tools, isA<Unknown>());
+    expect(environment.inheritsUserCustomizations, isA<Unknown>());
+  });
+
+  test("loads the tools and isolation of a subagent's agent", () async {
+    final source = AntigravityEnvironmentSource(
+      runProcess: _runnerReporting(
+        stdout: jsonEncode({
+          'response': {
+            'conversationMetadata': {
+              'metadata': {
+                'rootConversationId': 'top',
+                'parentConversationId': 'top',
+                'staticConfig': {
+                  'agentConfig': {
+                    'mixinConfig': {
+                      'tools': [
+                        {'name': 'read_file'},
+                      ],
+                    },
+                    'customizationDiscovery': {
+                      'mcp': {'inheritUser': false},
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
+
+    final environment = await source.loadEnvironment('subagent');
+
+    expect(
+      environment.tools,
+      isA<Known<List<String>>>().having((known) => known.value, 'value', [
+        'read_file',
+      ]),
+    );
+    expect(
+      environment.inheritsUserCustomizations,
+      isA<Known<Map<CustomizationKind, bool>>>()
+          .having(
+            (known) => known.value[CustomizationKind.mcpServers],
+            'MCP servers',
+            isFalse,
+          )
+          .having(
+            (known) => known.value[CustomizationKind.skills],
+            'skills',
+            isTrue,
+          ),
+    );
   });
 
   test('knows only the parts that the metadata has', () async {
@@ -98,6 +154,8 @@ void main() {
       expect(environment.conversationId, 'missing');
       expect(environment.identity, _isUnknown(reason));
       expect(environment.workspacePaths, _isUnknown(reason));
+      expect(environment.tools, _isUnknown(reason));
+      expect(environment.inheritsUserCustomizations, _isUnknown(reason));
     }
 
     test('the runtime reports an error', () async {
