@@ -212,6 +212,41 @@ void main() {
       contains('Value `123` is not of type `String` at path #root["message"]'),
     );
   });
+
+  test(
+    'server returns INTERNAL_ERROR when tool inputSchema is invalid',
+    () async {
+      final environment = TestEnvironment(
+        TestMCPClient(),
+        TestMCPServerWithTools.new,
+      );
+      await environment.initializeServer();
+      final server = environment.server;
+      server.registerTool(
+        Tool(
+          name: 'broken_schema_tool',
+          inputSchema: const ObjectSchema.fromMap({
+            'type': 'object',
+            r'$schema': 'http://json-schema.org/draft-07/schema#',
+          }),
+        ),
+        (_) => CallToolResult(content: []),
+      );
+
+      await expectLater(
+        environment.serverConnection.callTool(
+          CallToolRequest(name: 'broken_schema_tool', arguments: {}),
+        ),
+        throwsA(
+          isA<RpcException>().having(
+            (e) => e.code,
+            'code',
+            error_code.INTERNAL_ERROR,
+          ),
+        ),
+      );
+    },
+  );
 }
 
 final class TestMCPServerWithTools extends TestMCPServer with ToolsSupport {

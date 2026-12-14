@@ -80,8 +80,8 @@ void main() {
         patternProperties: {'^foo': StringSchema()},
         properties: {'foo': StringSchema(), 'bar': IntegerSchema()},
         required: ['foo'],
-        additionalProperties: false,
-        unevaluatedProperties: true,
+        additionalProperties: const Schema.fromBool(false),
+        unevaluatedProperties: const Schema.fromBool(true),
         propertyNames: StringSchema(pattern: r'^[a-z]+$'),
         minProperties: 1,
         maxProperties: 2,
@@ -221,7 +221,7 @@ void main() {
         description: 'Bar',
         items: StringSchema(),
         prefixItems: [IntegerSchema(), BooleanSchema()],
-        unevaluatedItems: false,
+        unevaluatedItems: const Schema.fromBool(false),
         minItems: 1,
         maxItems: 10,
         uniqueItems: true,
@@ -358,13 +358,13 @@ void main() {
           defaultValue: 'a',
           values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
         );
-        final titledSingleWithOptionType = EnumSchema.fromMap({
+        final titledSingleWithOptionType = const EnumSchema.fromMap({
           'type': 'string',
           'oneOf': [
             {'const': 'a', 'title': 'A', 'type': 'string'},
           ],
         });
-        final legacyTitled = EnumSchema.fromMap({
+        final legacyTitled = const EnumSchema.fromMap({
           'type': 'string',
           'enum': ['a', 'b'],
           'enumNames': ['A', 'B'],
@@ -385,7 +385,7 @@ void main() {
           maxItems: 2,
           values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
         );
-        final titledMultiWithTypes = EnumSchema.fromMap({
+        final titledMultiWithTypes = const EnumSchema.fromMap({
           'type': 'array',
           'items': {
             'type': 'string',
@@ -704,13 +704,13 @@ void main() {
         }
 
         // Shape getters and Schema.type must not throw on malformed values.
-        final badType = EnumSchema.fromMap({
+        final badType = const EnumSchema.fromMap({
           'type': 7,
           'enum': ['a'],
         });
         expect(badType.type, isNull);
         expect(
-          Schema.fromMap({
+          const Schema.fromMap({
             'type': ['string'],
           }).type,
           isNull,
@@ -720,11 +720,14 @@ void main() {
         expect(badType.isUntitledMultiSelect, isFalse);
         expect(badType.isTitledMultiSelect, isFalse);
 
-        final badItems = EnumSchema.fromMap({'type': 'array', 'items': 'red'});
+        final badItems = const EnumSchema.fromMap({
+          'type': 'array',
+          'items': 'red',
+        });
         expect(badItems.isUntitledMultiSelect, isFalse);
         expect(badItems.isTitledMultiSelect, isFalse);
 
-        final untypedItems = EnumSchema.fromMap({
+        final untypedItems = const EnumSchema.fromMap({
           'type': 'array',
           'items': <Object?, Object?>{
             'enum': ['a'],
@@ -746,7 +749,7 @@ void main() {
         allOf: [StringSchema(), IntegerSchema()],
         anyOf: [StringSchema(), IntegerSchema()],
         oneOf: [StringSchema(), IntegerSchema()],
-        not: [StringSchema()],
+        not: StringSchema(),
       );
       expect(schema, {
         'type': 'boolean',
@@ -764,9 +767,7 @@ void main() {
           {'type': 'string'},
           {'type': 'integer'},
         ],
-        'not': [
-          {'type': 'string'},
-        ],
+        'not': {'type': 'string'},
       });
     });
 
@@ -917,11 +918,8 @@ void main() {
         ]);
       });
 
-      test('notConditionViolated - matches 1 sub-schema in "not" list', () {
-        final schema = Schema.combined(
-          not: [StringSchema(maxLength: 2), StringSchema(pattern: 'test')],
-        );
-        // 'test' matches the second sub-schema in the "not" list.
+      test('notConditionViolated - matches sub-schema', () {
+        final schema = Schema.combined(not: StringSchema(pattern: 'test'));
         expectFailuresMatch(schema, 'test', [
           ValidationError(
             ValidationErrorType.notConditionViolated,
@@ -950,7 +948,7 @@ void main() {
       test('additionalPropertyNotAllowed - boolean false', () {
         final schema = ObjectSchema(
           properties: {'name': StringSchema()},
-          additionalProperties: false,
+          additionalProperties: const Schema.fromBool(false),
         );
         // 'age' is an additional property not allowed.
         expectFailuresMatch(
@@ -1054,7 +1052,7 @@ void main() {
       test('unevaluatedPropertyNotAllowed', () {
         final schema = ObjectSchema(
           properties: {'name': StringSchema()},
-          unevaluatedProperties: false,
+          unevaluatedProperties: const Schema.fromBool(false),
         );
         // 'age' is unevaluated and not allowed.
         expectFailuresMatch(
@@ -1171,7 +1169,7 @@ void main() {
         () {
           final schema = ListSchema(
             prefixItems: [IntegerSchema()],
-            unevaluatedItems: false,
+            unevaluatedItems: const Schema.fromBool(false),
           );
           // 'extra' is unevaluated and not allowed.
           expectFailuresMatch(
@@ -1544,10 +1542,8 @@ void main() {
         ]);
       });
 
-      test('notConditionViolated - matches 1 sub-schemas in "not" list', () {
-        final schema = Schema.combined(
-          not: [StringSchema(maxLength: 2), StringSchema(pattern: 'test')],
-        );
+      test('notConditionViolated - matches sub-schema', () {
+        final schema = Schema.combined(not: StringSchema(pattern: 'test'));
         expectFailuresMatch(schema, 'test', [
           ValidationError(
             ValidationErrorType.notConditionViolated,
@@ -1556,20 +1552,9 @@ void main() {
         ]);
       });
 
-      test('notConditionViolated - matches >0 sub-schemas in "not" list', () {
-        final schema = Schema.combined(
-          not: [StringSchema(maxLength: 10), StringSchema(pattern: 'test')],
-        );
-        expectFailuresMatch(schema, 'test', [
-          ValidationError(
-            ValidationErrorType.notConditionViolated,
-            path: const [],
-          ),
-          ValidationError(
-            ValidationErrorType.notConditionViolated,
-            path: const [],
-          ),
-        ]);
+      test('notConditionViolated - does not match sub-schema', () {
+        final schema = Schema.combined(not: StringSchema(maxLength: 2));
+        expectFailuresMatch(schema, 'test', []);
       });
     });
 
@@ -1591,7 +1576,7 @@ void main() {
       test('additionalPropertyNotAllowed - boolean false', () {
         final schema = ObjectSchema(
           properties: {'name': StringSchema()},
-          additionalProperties: false,
+          additionalProperties: const Schema.fromBool(false),
         );
         expectFailuresMatch(
           schema,
@@ -1689,7 +1674,7 @@ void main() {
       test('unevaluatedPropertyNotAllowed', () {
         final schema = ObjectSchema(
           properties: {'name': StringSchema()},
-          unevaluatedProperties: false,
+          unevaluatedProperties: const Schema.fromBool(false),
           // additionalProperties is implicitly null/not defined here
         );
         expectFailuresMatch(
@@ -1707,7 +1692,7 @@ void main() {
       test('additionalPropertyAllowed - boolean true', () {
         final schema = ObjectSchema(
           properties: {'name': StringSchema()},
-          additionalProperties: true,
+          additionalProperties: const Schema.fromBool(true),
         );
         expectFailuresMatch(
           schema,
@@ -1803,7 +1788,7 @@ void main() {
         () {
           final schema = ListSchema(
             prefixItems: [IntegerSchema()],
-            unevaluatedItems: false,
+            unevaluatedItems: const Schema.fromBool(false),
           );
           expectFailuresMatch(
             schema,
@@ -1819,7 +1804,9 @@ void main() {
       );
 
       test('unevaluatedItemNotAllowed - no prefixItems, no items schema', () {
-        final schema = ListSchema(unevaluatedItems: false);
+        final schema = ListSchema(
+          unevaluatedItems: const Schema.fromBool(false),
+        );
         expectFailuresMatch(
           schema,
           ['extra'],
@@ -1844,7 +1831,9 @@ void main() {
           items: StringSchema(
             minLength: 2,
           ), // Applies to items after prefixItems
-          unevaluatedItems: false, // Should not be hit if items covers the rest
+          unevaluatedItems: const Schema.fromBool(
+            false,
+          ), // Should not be hit if items covers the rest
         );
         // [10, "a"] -> "a" fails StringSchema(minLength:2), so itemInvalid
         expectFailuresMatch(
@@ -1862,7 +1851,7 @@ void main() {
         final schemaNoItems = ListSchema(
           prefixItems: [IntegerSchema()],
           // items: null, (implicit)
-          unevaluatedItems: false,
+          unevaluatedItems: const Schema.fromBool(false),
         );
         expectFailuresMatch(
           schemaNoItems,
@@ -1971,6 +1960,10 @@ void main() {
         final schema = StringSchema(enumValues: {'a', 'b'});
         expectFailuresMatch(schema, 1, [
           ValidationError(ValidationErrorType.typeMismatch, path: const []),
+          ValidationError(
+            ValidationErrorType.enumValueNotAllowed,
+            path: const [],
+          ),
         ]);
       });
     });
@@ -2069,7 +2062,6 @@ void main() {
           (3e-15, 3e-14, true),
           (0.1, -0.3, true),
           (0.1, -0.25, false),
-          (-0.1, 0.3, true),
           (0.1, -0.0, true),
           (1e20, 1e21, true),
           (3, 1e21, false),
@@ -2079,11 +2071,6 @@ void main() {
           (1e-300, 1e308, true),
           (7, double.maxFinite, false),
           (double.minPositive, double.minPositive * 4, true),
-          (0.1, double.nan, false),
-          (0.1, double.infinity, false),
-          (0.1, double.negativeInfinity, false),
-          (double.nan, 1.0, false),
-          (double.infinity, 1.0, false),
         ]) {
           expectFailuresMatch(
             NumberSchema(multipleOf: factor),
@@ -2091,6 +2078,27 @@ void main() {
             valid ? [] : invalid,
             reason: '$value multipleOf $factor should be valid: $valid',
           );
+        }
+        // Non-finite data fails both `type: "number"` and `multipleOf`.
+        for (final nonFinite in [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          expectFailuresMatch(NumberSchema(multipleOf: 0.1), nonFinite, [
+            ValidationError(ValidationErrorType.typeMismatch, path: const []),
+            ValidationError(
+              ValidationErrorType.multipleOfInvalid,
+              path: const [],
+            ),
+          ]);
+        }
+        // Per JSON Schema 2020-12 Validation §6.2.1, `multipleOf` must be a
+        // finite number strictly greater than 0.
+        for (final badFactor in [0, -0.1, double.nan, double.infinity]) {
+          expectFailuresMatch(NumberSchema(multipleOf: badFactor), 1.0, [
+            ValidationError(ValidationErrorType.invalidSchema, path: const []),
+          ]);
         }
       });
 
@@ -2115,17 +2123,12 @@ void main() {
         }
       });
 
-      test('multipleOf zero is ignored (NumberSchema)', () {
-        // JSON Schema spec says multipleOf MUST be > 0.
-        // Current implementation ignores multipleOf if it's 0.
+      test('multipleOf zero is rejected as invalidSchema (NumberSchema)', () {
+        // JSON Schema 2020-12 Validation §6.2.1 requires multipleOf > 0.
         final schema = NumberSchema(multipleOf: 0);
-        expectFailuresMatch(
-          schema,
-          10.5,
-          [],
-          reason:
-              'multipleOf: 0 is currently ignored, data should pass regardless',
-        );
+        expectFailuresMatch(schema, 10.5, [
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
+        ]);
       });
     });
 
@@ -2235,24 +2238,16 @@ void main() {
           ),
         ]);
         expectFailuresMatch(IntegerSchema(multipleOf: double.infinity), 1, [
-          ValidationError(
-            ValidationErrorType.multipleOfInvalid,
-            path: const [],
-          ),
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
         ]);
       });
 
-      test('multipleOf zero is ignored (IntegerSchema)', () {
-        // JSON Schema spec says multipleOf MUST be > 0.
-        // Current implementation ignores multipleOf if it's 0.
+      test('multipleOf zero is rejected as invalidSchema (IntegerSchema)', () {
+        // JSON Schema 2020-12 Validation §6.2.1 requires multipleOf > 0.
         final schema = IntegerSchema(multipleOf: 0);
-        expectFailuresMatch(
-          schema,
-          7,
-          [],
-          reason:
-              'multipleOf: 0 is currently ignored, data should pass regardless',
-        );
+        expectFailuresMatch(schema, 7, [
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
+        ]);
       });
     });
 
@@ -2348,38 +2343,39 @@ void main() {
     });
 
     group('Schema Combinators - Advanced', () {
-      test('empty combinator lists', () {
-        // Per JSON Schema spec, allOf, anyOf, oneOf arrays must be non-empty.
-        // 'not' takes a single schema. Assuming dart_mcp's List<Schema> for 'not'
-        // means data must not match any in the list.
-
+      test('empty combinator lists are rejected as invalidSchema', () {
+        // Per JSON Schema 2020-12 Core §10.2.1, allOf, anyOf, and oneOf arrays
+        // MUST be non-empty.
         final schemaAllOfEmpty = Schema.combined(allOf: []);
-        expectFailuresMatch(
-          schemaAllOfEmpty,
-          'any data',
-          [],
-          reason: 'allOf:[] is vacuously true',
-        );
+        expectFailuresMatch(schemaAllOfEmpty, 'any data', [
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
+        ]);
 
         final schemaAnyOfEmpty = Schema.combined(anyOf: []);
         expectFailuresMatch(schemaAnyOfEmpty, 'any data', [
-          ValidationError(ValidationErrorType.anyOfNotMet, path: const []),
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
         ]);
 
         final schemaOneOfEmpty = Schema.combined(oneOf: []);
         expectFailuresMatch(schemaOneOfEmpty, 'any data', [
-          ValidationError(ValidationErrorType.oneOfNotMet, path: const []),
+          ValidationError(ValidationErrorType.invalidSchema, path: const []),
         ]);
 
-        // If 'not' is a list of schemas, and the list is empty,
-        // then the data doesn't match any schema in the 'not' list.
-        // So, the 'not' condition is satisfied.
-        final schemaNotEmpty = Schema.combined(not: []);
+        // `not: false` accepts all values; `not: true` rejects all values.
         expectFailuresMatch(
-          schemaNotEmpty,
+          Schema.combined(not: const Schema.fromBool(false)),
           'any data',
           [],
-          reason: 'not:[] means no forbidden schemas, so it passes validation',
+        );
+        expectFailuresMatch(
+          Schema.combined(not: const Schema.fromBool(true)),
+          'any data',
+          [
+            ValidationError(
+              ValidationErrorType.notConditionViolated,
+              path: const [],
+            ),
+          ],
         );
       });
     });
@@ -2598,7 +2594,7 @@ void main() {
       test('Object with unevaluatedProperties: false and patternProperties', () {
         final schema = ObjectSchema(
           patternProperties: {r'^x-': StringSchema()},
-          unevaluatedProperties: false,
+          unevaluatedProperties: const Schema.fromBool(false),
         );
         // Valid: matches patternProperty
         expectFailuresMatch(schema, {'x-foo': 'bar'}, []);
@@ -2620,9 +2616,12 @@ void main() {
         () {
           final schema = ObjectSchema(
             properties: {'name': StringSchema()},
-            additionalProperties: true, // Allows any additional properties
-            unevaluatedProperties:
-                false, // This should be superseded by additionalProperties: true for evaluation purposes
+            additionalProperties: const Schema.fromBool(
+              true,
+            ), // Allows any additional properties
+            unevaluatedProperties: const Schema.fromBool(
+              false,
+            ), // This should be superseded by additionalProperties: true for evaluation purposes
           );
           // 'age' is covered by additionalProperties: true, so it's evaluated (and allowed).
           // Thus, unevaluatedProperties: false should not trigger.
@@ -2636,7 +2635,7 @@ void main() {
           final schema = ObjectSchema(
             properties: {'name': StringSchema()},
             additionalProperties: IntegerSchema(),
-            unevaluatedProperties: false,
+            unevaluatedProperties: const Schema.fromBool(false),
           );
           // 'age' is covered by additionalProperties: IntegerSchema, and 30 is a valid integer.
           // So it's evaluated. unevaluatedProperties: false should not trigger.
@@ -2650,7 +2649,7 @@ void main() {
           final schema = ObjectSchema(
             properties: {'name': StringSchema()},
             additionalProperties: IntegerSchema(minimum: 100),
-            unevaluatedProperties: false,
+            unevaluatedProperties: const Schema.fromBool(false),
           );
           // 'age' is covered by additionalProperties: IntegerSchema(minimum:100), but 30 is invalid.
           // This should result in `additionalPropertyNotAllowed`.
@@ -2671,7 +2670,7 @@ void main() {
       test('List with unevaluatedItems: false and items schema', () {
         final schema = ListSchema(
           items: IntegerSchema(), // Applies to all items if no prefixItems
-          unevaluatedItems: false,
+          unevaluatedItems: const Schema.fromBool(false),
         );
         // Valid: all items match IntegerSchema
         expectFailuresMatch(schema, [1, 2, 3], []);
@@ -2690,7 +2689,7 @@ void main() {
           final schema = ListSchema(
             prefixItems: [StringSchema()],
             items: IntegerSchema(), // Applies to items after prefixItems
-            unevaluatedItems: false,
+            unevaluatedItems: const Schema.fromBool(false),
           );
           // Valid
           expectFailuresMatch(schema, ['a', 1, 2], []);
@@ -2712,28 +2711,23 @@ void main() {
       test(
         'Schema with no type but with type-specific constraints (e.g. minLength on a generic schema)',
         () {
-          // This schema is malformed from a JSON Schema perspective, as
-          // minLength only applies to strings. The current validator will apply
-          // combinators first. Then, if schema.type is null, it won't call
-          // _validateString, _validateNumber etc. So, minLength would be
-          // ignored if not for a sub-schema in allOf/anyOf/oneOf/not.
-          final schemaWithMinLengthNoType = Schema.fromMap({'minLength': 5});
-          expectFailuresMatch(
-            schemaWithMinLengthNoType,
-            'hi',
-            [],
-          ); // minLength is ignored as type is not string
-          expectFailuresMatch(
-            schemaWithMinLengthNoType,
-            12345,
-            [],
-          ); // minLength is ignored
+          // Type-specific keywords apply by runtime instance type even when
+          // `type` is omitted.
+          const schemaWithMinLengthNoType = Schema.fromMap({'minLength': 5});
+          expectFailuresMatch(schemaWithMinLengthNoType, 'hi', [
+            ValidationError(
+              ValidationErrorType.minLengthNotMet,
+              path: const [],
+            ),
+          ]);
+          expectFailuresMatch(schemaWithMinLengthNoType, 'hello', []);
+          expectFailuresMatch(schemaWithMinLengthNoType, 12345, []);
 
           final s = Schema.fromMap({
             'type': JsonType.string.typeName,
             'minLength': 5,
             'allOf': [
-              Schema.fromMap({'pattern': r'^[a-z]+$'}),
+              const Schema.fromMap({'pattern': r'^[a-z]+$'}),
             ],
           });
 

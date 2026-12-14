@@ -216,7 +216,7 @@ extension type Tool.fromMap(Map<String, Object?> _value)
   /// conform to the schema.
   ///
   /// See https://modelcontextprotocol.io/specification/2026-07-28/server/tools#output-schema.
-  Schema? get outputSchema => _value[Keys.outputSchema] as Schema?;
+  Schema? get outputSchema => _asSchema(_value[Keys.outputSchema]);
 }
 
 /// Additional properties describing a Tool to clients.
@@ -268,7 +268,9 @@ extension type ToolAnnotations.fromMap(Map<String, Object?> _value) {
   String? get title => _value[Keys.title] as String?;
 }
 
-/// The valid types for properties in a JSON-RCP2 schema.
+/// The valid primitive types in JSON Schema 2020-12.
+///
+/// See https://json-schema.org/draft/2020-12/json-schema-core#section-4.2.1.
 enum JsonType {
   object('object'),
   list('array'),
@@ -276,8 +278,6 @@ enum JsonType {
   num('number'),
   int('integer'),
   bool('boolean'),
-  @Deprecated('Use JsonType.string')
-  enumeration('enum'),
   nil('null');
 
   const JsonType(this.typeName);
@@ -294,6 +294,24 @@ enum ValidationErrorType {
   // General
   typeMismatch,
 
+  /// Rejected by a boolean `false` schema.
+  falseSchema,
+
+  /// Fatal: `$schema` specifies an unsupported dialect.
+  unsupportedDialect,
+
+  /// Fatal: `$ref` or `$dynamicRef` is not supported.
+  refResolutionError,
+
+  /// Fatal: validation exceeded `maxDepth`.
+  maxDepthExceeded,
+
+  /// Fatal: combinator evaluations exceeded `maxEvaluations`.
+  maxEvaluationsExceeded,
+
+  /// Fatal: schema is malformed under JSON Schema 2020-12.
+  invalidSchema,
+
   // Schema combinators
   allOfNotMet,
   anyOfNotMet,
@@ -305,16 +323,6 @@ enum ValidationErrorType {
   additionalPropertyNotAllowed,
   minPropertiesNotMet,
   maxPropertiesExceeded,
-  @Deprecated(
-    'These events are no longer emitted, just emit a single error for the '
-    'key itself',
-  )
-  propertyNamesInvalid,
-  @Deprecated(
-    'These events are no longer emitted, just emit a single error for the '
-    'property itself',
-  )
-  propertyValueInvalid,
   patternPropertyValueInvalid,
   unevaluatedPropertyNotAllowed,
 
@@ -322,16 +330,6 @@ enum ValidationErrorType {
   minItemsNotMet,
   maxItemsExceeded,
   uniqueItemsViolated,
-  @Deprecated(
-    'These events are no longer emitted, just emit a single error for the '
-    'item itself',
-  )
-  itemInvalid,
-  @Deprecated(
-    'These events are no longer emitted, just emit a single error for the '
-    'prefix item itself',
-  )
-  prefixItemInvalid,
   unevaluatedItemNotAllowed,
 
   // String specific
@@ -350,7 +348,14 @@ enum ValidationErrorType {
   multipleOfInvalid,
 
   // Constant values
-  wrongConstValue,
+  wrongConstValue;
+
+  /// Whether this error is a problem with the schema rather than the data or
+  /// resource limits.
+  bool get isSchemaError => switch (this) {
+    unsupportedDialect || refResolutionError || invalidSchema => true,
+    _ => false,
+  };
 }
 
 /// A validation error with detailed information about the location of the
@@ -377,9 +382,13 @@ extension type ValidationError.fromMap(Map<String, Object?> _value) {
   );
 
   /// The type of validation error that occurred.
-  ValidationErrorType get error => ValidationErrorType.values.firstWhere(
-    (value) => value.name == _value[Keys.error],
-  );
+  ///
+  /// Unrecognized error names fall back to [ValidationErrorType.custom].
+  ValidationErrorType get error =>
+      ValidationErrorType.values.firstWhereOrNull(
+        (value) => value.name == _value[Keys.error],
+      ) ??
+      ValidationErrorType.custom;
 
   /// The path to the object that had the error.
   List<String> get path => (_value[Keys.path] as List).cast<String>();
@@ -394,44 +403,78 @@ extension type ValidationError.fromMap(Map<String, Object?> _value) {
   }
 }
 
-/// A JSON Schema object defining the any kind of property.
+/// A JSON Schema 2020-12 definition, either an object ([Schema.fromMap]) or a
+/// boolean ([Schema.fromBool]).
 ///
-/// See the subtypes [ObjectSchema], [ListSchema], [StringSchema],
-/// [NumberSchema], [IntegerSchema], [BooleanSchema], [NullSchema].
+/// See subtypes [ObjectSchema], [ListSchema], [StringSchema], [NumberSchema],
+/// [IntegerSchema], [BooleanSchema], [NullSchema], [ConstSchema], and
+/// [EnumSchema].
 ///
-/// To get an instance of a subtype, you should inspect the [type] as well as
-/// check for any schema combinators ([allOf], [anyOf], [oneOf], [not]), as both
-/// may be present.
+/// Inspect [boolValue] for boolean schemas, or [type], [types], and combinators
+/// ([allOf], [anyOf], [oneOf], [not]) for object schemas. For keywords not
+/// exposed here, wrap a raw `Map<String, Object?>` with [Schema.fromMap].
 ///
-/// If a [type] is provided, it applies to all sub-schemas, and you can cast all
-/// the sub-schemas directly to the specified type from the parent schema.
-///
-/// See https://json-schema.org/understanding-json-schema/reference for the full
-/// specification.
-///
-/// **Note:** Only a subset of the json schema spec is supported by these types,
-/// if you need something more complex you can create your own
-/// `Map<String, Object?>` and cast it to [Schema] (or [ObjectSchema]) directly.
-extension type Schema.fromMap(Map<String, Object?> _value) {
+/// See https://json-schema.org/draft/2020-12/json-schema-core.
+extension type const Schema._(Object _value) {
+  /// The default JSON Schema dialect URI (JSON Schema 2020-12).
+  ///
+  /// See https://modelcontextprotocol.io/specification/2026-07-28/basic#json-schema-usage.
+  static const defaultDialect = 'https://json-schema.org/draft/2020-12/schema';
+
+  /// Wraps a JSON Schema object map.
+  const Schema.fromMap(Map<String, Object?> value) : _value = value;
+
+  /// Wraps a boolean schema (`true` matches any value, `false` matches none).
+  ///
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-4.3.2.
+  const Schema.fromBool(core.bool value) : _value = value;
+
   /// A combined schema, see
-  /// https://json-schema.org/understanding-json-schema/reference/combining#schema-composition
+  /// https://json-schema.org/draft/2020-12/json-schema-core#section-10.2.
+  ///
+  /// Specify at most one of [type] or [types]; [types] must be non-empty and
+  /// contain unique values. Passing `constValue: null` requires `null`, while
+  /// omitting it leaves `const` unset.
   factory Schema.combined({
+    String? $schema,
     JsonType? type,
+    List<JsonType>? types,
     String? title,
     String? description,
+    Iterable<Object?>? enumValues,
+    Object? constValue = _omitted,
     List<Schema>? allOf,
     List<Schema>? anyOf,
     List<Schema>? oneOf,
-    List<Schema>? not,
-  }) => Schema.fromMap({
-    if (type != null) Keys.type: type.typeName,
-    if (title != null) Keys.title: title,
-    if (description != null) Keys.description: description,
-    if (allOf != null) Keys.allOf: allOf,
-    if (anyOf != null) Keys.anyOf: anyOf,
-    if (oneOf != null) Keys.oneOf: oneOf,
-    if (not != null) Keys.not: not,
-  });
+    Schema? not,
+  }) {
+    if (type != null && types != null) {
+      throw ArgumentError('Specify at most one of `type` or `types`.');
+    }
+    if (types != null) {
+      if (types.isEmpty) {
+        throw ArgumentError.value(types, 'types', 'Must not be empty');
+      }
+      if (types.toSet().length != types.length) {
+        throw ArgumentError.value(types, 'types', 'Must contain unique types');
+      }
+    }
+    return Schema.fromMap({
+      if ($schema != null) Keys.dollarSchema: $schema,
+      if (type != null)
+        Keys.type: type.typeName
+      else if (types != null)
+        Keys.type: [for (final t in types) t.typeName],
+      if (title != null) Keys.title: title,
+      if (description != null) Keys.description: description,
+      if (enumValues != null) Keys.enum_: enumValues.toList(growable: false),
+      if (!identical(constValue, _omitted)) Keys.const_: constValue,
+      if (allOf != null) Keys.allOf: allOf,
+      if (anyOf != null) Keys.anyOf: anyOf,
+      if (oneOf != null) Keys.oneOf: oneOf,
+      if (not != null) Keys.not: not,
+    });
+  }
 
   /// Alias for [StringSchema.new].
   static const string = StringSchema.new;
@@ -454,272 +497,76 @@ extension type Schema.fromMap(Map<String, Object?> _value) {
   /// Alias for [NullSchema.new].
   static const nil = NullSchema.new;
 
-  /// The [JsonType] of this schema, if present.
-  ///
-  /// Use this in switch statements to determine the type of schema and cast to
-  /// the appropriate subtype.
-  ///
-  /// Note that it is good practice to include a default case, to avoid breakage
-  /// in the case that a new type is added.
-  ///
-  /// This is not required, and commonly won't be present if one of the schema
-  /// combinators ([allOf], [anyOf], [oneOf], or [not]) are used.
-  JsonType? get type =>
-      JsonType.values.firstWhereOrNull((t) => t.typeName == _value[Keys.type]);
+  Map<String, Object?>? get _map => _asJsonObject(_value);
+
+  /// The boolean value if this is a boolean schema, or `null` otherwise.
+  core.bool? get boolValue => switch (_value) {
+    final core.bool value => value,
+    _ => null,
+  };
+
+  /// The `$schema` dialect URI declared on this schema, if present.
+  String? get $schema => _map?[Keys.dollarSchema] as String?;
+
+  /// The single [JsonType] of this schema, or `null` if `type` is absent, a
+  /// type array (use [types]), unrecognized, or this is a boolean schema.
+  JsonType? get type {
+    final raw = _map?[Keys.type];
+    return raw is String ? _jsonTypeByName[raw] : null;
+  }
+
+  /// The allowed [JsonType]s (from a single type or type array), or `null` if
+  /// absent, malformed, or a boolean schema.
+  List<JsonType>? get types {
+    final raw = _map?[Keys.type];
+    if (raw is String) {
+      final parsed = _jsonTypeByName[raw];
+      return parsed == null ? null : [parsed];
+    }
+    if (raw is List) {
+      if (raw.isEmpty) return null;
+      final result = <JsonType>[];
+      for (final entry in raw) {
+        final parsed = entry is String ? _jsonTypeByName[entry] : null;
+        if (parsed == null || result.contains(parsed)) return null;
+        result.add(parsed);
+      }
+      return result;
+    }
+    return null;
+  }
 
   /// A title for this schema, should be short.
-  String? get title => _value[Keys.title] as String?;
+  String? get title => _map?[Keys.title] as String?;
 
   /// A description of this schema.
-  String? get description => _value[Keys.description] as String?;
+  String? get description => _map?[Keys.description] as String?;
+
+  /// The allowed values (`enum`).
+  List<Object?>? get enumValues =>
+      (_map?[Keys.enum_] as List?)?.cast<Object?>();
+
+  /// The required constant value (`const`).
+  ///
+  /// Use [hasConst] to distinguish `"const": null` from an omitted `const`.
+  Object? get constValue => _map?[Keys.const_];
+
+  /// Whether this schema defines a `const` constraint (including `null`).
+  core.bool get hasConst => _map?.containsKey(Keys.const_) ?? false;
 
   /// Schema combinator that requires all sub-schemas to match.
-  List<Schema>? get allOf => (_value[Keys.allOf] as List?)?.cast<Schema>();
+  List<Schema>? get allOf => _asSchemaList(_map?[Keys.allOf]);
 
   /// Schema combinator that requires at least one of the sub-schemas to match.
-  List<Schema>? get anyOf => (_value[Keys.anyOf] as List?)?.cast<Schema>();
+  List<Schema>? get anyOf => _asSchemaList(_map?[Keys.anyOf]);
 
   /// Schema combinator that requires exactly one of the sub-schemas to match.
-  List<Schema>? get oneOf => (_value[Keys.oneOf] as List?)?.cast<Schema>();
+  List<Schema>? get oneOf => _asSchemaList(_map?[Keys.oneOf]);
 
-  /// Schema combinator that requires none of the sub-schemas to match.
-  List<Schema>? get not => (_value[Keys.not] as List?)?.cast<Schema>();
-}
-
-extension SchemaValidation on Schema {
-  /// Validates the given [data] against this schema.
+  /// Schema combinator that requires the sub-schema not to match.
   ///
-  /// Returns a list of [ValidationError] if validation fails,
-  /// or an empty list if validation succeeds.
-  List<ValidationError> validate(Object? data) {
-    final failures = _createHashSet();
-    _validateSchema(data, [], failures);
-
-    return failures.toList();
-  }
-
-  /// Performs validation based on the direct, non-combinator keywords of this
-  /// schema.
-  ///
-  /// Adds failures to [accumulatedFailures] and returns `false` if any occur.
-  bool _performDirectValidation(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    var isValid = true;
-    if (type case final schemaType?) {
-      switch (schemaType) {
-        case JsonType.object:
-          isValid = (this as ObjectSchema)._validateObject(
-            data,
-            currentPath,
-            accumulatedFailures,
-          );
-        case JsonType.list:
-          isValid = (this as ListSchema)._validateList(
-            data,
-            currentPath,
-            accumulatedFailures,
-          );
-        case JsonType.string:
-        case JsonType
-            .enumeration: // ignore: deprecated_member_use_from_same_package
-          isValid = (this as StringSchema)._validateString(
-            data,
-            currentPath,
-            accumulatedFailures,
-          );
-        case JsonType.num:
-          isValid = (this as NumberSchema)._validateNumber(
-            data,
-            currentPath,
-            accumulatedFailures,
-          );
-        case JsonType.int:
-          isValid = (this as IntegerSchema)._validateInteger(
-            data,
-            currentPath,
-            accumulatedFailures,
-          );
-        case JsonType.bool:
-          if (data is! bool) {
-            isValid = false;
-            accumulatedFailures.add(
-              ValidationError.typeMismatch(
-                path: currentPath,
-                expectedType: bool,
-                actualValue: data,
-              ),
-            );
-          }
-        case JsonType.nil:
-          if (data != null) {
-            isValid = false;
-            accumulatedFailures.add(
-              ValidationError.typeMismatch(
-                path: currentPath,
-                expectedType: Null,
-                actualValue: data,
-              ),
-            );
-          }
-      }
-    }
-    // A `null` const is still a constraint, and JSON Schema compares arrays
-    // and objects structurally, so `==` is not enough for decoded JSON.
-    if (_value case {
-      Keys.const_: final constValue,
-    } when !const DeepCollectionEquality().equals(data, constValue)) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.wrongConstValue,
-          path: currentPath,
-          details: 'Value $data does not match constant $constValue',
-        ),
-      );
-    }
-    return isValid;
-  }
-
-  /// Validates data against the schema.
-  ///
-  /// Adds failures to [accumulatedFailures] and returns `false` if any occur.
-  bool _validateSchema(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    var isValid = true;
-
-    // Validate data against the non-combinator keywords of the current schema
-    // ('this').
-    isValid =
-        _performDirectValidation(data, currentPath, accumulatedFailures) &&
-        isValid;
-
-    // Handle combinator keywords. Create the "base schema" from 'this' schema,
-    // excluding combinator keywords. This base schema's constraints are
-    // effectively ANDed with each sub-schema in combinators.
-    final baseSchemaMapForCombinators = Map<String, Object?>.from(_value);
-    baseSchemaMapForCombinators.remove(Keys.allOf);
-    baseSchemaMapForCombinators.remove(Keys.anyOf);
-    baseSchemaMapForCombinators.remove(Keys.oneOf);
-    baseSchemaMapForCombinators.remove(Keys.not);
-    final baseSchemaForCombinators = Schema.fromMap(
-      baseSchemaMapForCombinators,
-    );
-
-    // Helper to merge a sub-schema with the baseSchemaForCombinators.
-    Schema mergeWithBase(Schema subSchema) {
-      final mergedMap = Map<String, Object?>.from(
-        baseSchemaForCombinators._value,
-      );
-      // Sub-schema's values override base's if keys conflict. This is generally
-      // correct; if sub-schema specifies a conflicting 'type', the merged
-      // schema will use sub-schema's type, and validation will proceed. If this
-      // makes the schema unsatisfiable with base constraints, validation will
-      // fail.
-      mergedMap.addAll(subSchema._value);
-      return Schema.fromMap(mergedMap);
-    }
-
-    if (allOf case final allOfList?) {
-      var allSubSchemasAreValid = true;
-
-      for (final subSchemaMember in allOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
-        allSubSchemasAreValid =
-            effectiveSubSchema._validateSchema(
-              data,
-              currentPath,
-              accumulatedFailures,
-            ) &&
-            allSubSchemasAreValid;
-      }
-      // `allOf` fails if any effective sub-schema (Base AND SubMember) failed.
-      if (!allSubSchemasAreValid) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(ValidationErrorType.allOfNotMet, path: currentPath),
-        );
-      }
-    }
-    if (anyOf case final anyOfList?) {
-      var oneSubSchemaPassed = false;
-      anyOfList.any((element) {
-        final effectiveSubSchema = mergeWithBase(element);
-        if (effectiveSubSchema._validateSchema(
-          data,
-          currentPath,
-          _createHashSet(),
-        )) {
-          oneSubSchemaPassed = true;
-          return true;
-        }
-        return false;
-      });
-      if (!oneSubSchemaPassed) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.anyOfNotMet,
-            path: currentPath,
-            details: 'No sub-schema passed validation for $data',
-          ),
-        );
-      }
-    }
-    if (oneOf case final oneOfList?) {
-      var matchingSubSchemaCount = 0;
-      for (final subSchemaMember in oneOfList) {
-        final effectiveSubSchema = mergeWithBase(subSchemaMember);
-        if (effectiveSubSchema._validateSchema(
-          data,
-          currentPath,
-          _createHashSet(),
-        )) {
-          matchingSubSchemaCount++;
-        }
-      }
-      if (matchingSubSchemaCount != 1) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.oneOfNotMet,
-            path: currentPath,
-            details:
-                'Exactly one sub-schema must match $data but '
-                '$matchingSubSchemaCount did',
-          ),
-        );
-      }
-    }
-    if (not case final notList?) {
-      for (final subSchemaInNot in notList) {
-        final effectiveSubSchemaForNot = mergeWithBase(subSchemaInNot);
-        // 'not' is violated if data *validates* against the (Base AND
-        // NotSubSchema).
-        if (effectiveSubSchemaForNot._validateSchema(
-          data,
-          currentPath,
-          _createHashSet(),
-        )) {
-          isValid = false;
-          accumulatedFailures.add(
-            ValidationError(
-              ValidationErrorType.notConditionViolated,
-              path: currentPath,
-              details: '$data matched the schema $subSchemaInNot',
-            ),
-          );
-        }
-      }
-    }
-
-    return isValid;
-  }
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-10.2.1.4.
+  Schema? get not => _asSchema(_map?[Keys.not]);
 }
 
 /// A JSON Schema definition for an object with properties.
@@ -775,7 +622,7 @@ extension SchemaValidation on Schema {
 ///       required: ['length', 'width', 'height'],
 ///     ),
 ///   },
-///   additionalProperties: false, // No other properties allowed beyond those defined
+///   additionalProperties: Schema.fromBool(false), // No other properties allowed beyond those defined
 /// );
 /// ```
 ///
@@ -810,22 +657,22 @@ extension SchemaValidation on Schema {
 ///   "color": "blue" // Invalid if additionalProperties is false
 /// }
 /// ```
-extension type ObjectSchema.fromMap(Map<String, Object?> _value)
+extension type const ObjectSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory ObjectSchema({
+    String? $schema,
     String? title,
     String? description,
     Map<String, Schema>? properties,
     Map<String, Schema>? patternProperties,
     List<String>? required,
-
-    /// Must be one of bool, Schema, or Null
-    Object? additionalProperties,
-    bool? unevaluatedProperties,
-    StringSchema? propertyNames,
+    Schema? additionalProperties,
+    Schema? unevaluatedProperties,
+    Schema? propertyNames,
     int? minProperties,
     int? maxProperties,
   }) => ObjectSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.object.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -850,8 +697,7 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
 
   /// A map of the properties of the object to the nested [Schema]s for those
   /// properties.
-  Map<String, Schema>? get properties =>
-      (_value[Keys.properties] as Map?)?.cast<String, Schema>();
+  Map<String, Schema>? get properties => _asSchemaMap(_value[Keys.properties]);
 
   /// A map of the property patterns of the object to the nested [Schema]s for
   /// those properties.
@@ -864,7 +710,7 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
   /// ```
   ///
   Map<String, Schema>? get patternProperties =>
-      (_value[Keys.patternProperties] as Map?)?.cast<String, Schema>();
+      _asSchemaMap(_value[Keys.patternProperties]);
 
   /// A list of the required properties by name.
   ///
@@ -893,8 +739,7 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
   /// Rules for additional properties that don't match the
   /// [properties] or [patternProperties] schemas.
   ///
-  /// Can be either a [bool] or a [Schema], if it is a [Schema] then additional
-  /// properties should match that [Schema].
+  /// Use [Schema.fromBool] for boolean schemas.
   ///
   /// For example, to define a schema where any property not explicitly defined
   /// in `properties` should have an integer value:
@@ -910,230 +755,39 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
   /// valid, but `{'name': 'John', 'age': 'thirty'}` would be invalid because
   /// `age` is not a defined property and its value is not an integer as
   /// required by `additionalProperties`.
-  Object? get additionalProperties => _value[Keys.additionalProperties];
+  Schema? get additionalProperties =>
+      _asSchema(_value[Keys.additionalProperties]);
 
-  /// Similar to [additionalProperties] but more flexible, see
-  /// https://json-schema.org/understanding-json-schema/reference/object#unevaluatedproperties
-  /// for more details.
+  /// Like [additionalProperties], but also sees properties evaluated by
+  /// combinators (`allOf`, `anyOf`, `oneOf`).
   ///
-  /// For example, to define a schema where any property not explicitly defined
-  /// in `properties` or matched by `patternProperties` is disallowed:
+  /// Use [Schema.fromBool] for boolean schemas.
   ///
-  /// ```dart
-  /// final schema = ObjectSchema(
-  ///   properties: {'name': Schema.string()},
-  ///   patternProperties: {r'^x-': Schema.string()},
-  ///   unevaluatedProperties: false,
-  /// );
-  /// ```
-  ///
-  /// In this schema, an object like `{'name': 'John', 'x-id': '123'}` would be
-  /// valid, but `{'name': 'John', 'age': 30}` would be invalid because `age` is
-  /// neither a defined property nor matches the pattern, and
-  /// `unevaluatedProperties` is set to `false`.
-  bool? get unevaluatedProperties =>
-      _value[Keys.unevaluatedProperties] as bool?;
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-11.3.
+  Schema? get unevaluatedProperties =>
+      _asSchema(_value[Keys.unevaluatedProperties]);
 
-  /// A list of valid patterns for all property names.
+  /// A schema that all property names in the object must satisfy.
   ///
-  /// For example, to define a schema where all property names must start with
-  /// a lowercase letter:
-  ///
-  /// ```dart
-  /// final schema = ObjectSchema(
-  ///   propertyNames: Schema.string(pattern: r'^[a-z].*$'),
-  /// );
-  /// ```
-  ///
-  /// In this schema, an object like `{'name': 'John', 'age': 30}` would be
-  /// valid, but `{'Name': 'John', 'Age': 30}` would be invalid because the
-  /// property names do not start with a lowercase letter.
-  StringSchema? get propertyNames =>
-      (_value[Keys.propertyNames] as Map?)?.cast<String, Object?>()
-          as StringSchema?;
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.2.4.
+  Schema? get propertyNames => _asSchema(_value[Keys.propertyNames]);
 
   /// The minimum number of properties in this object.
   ///
   /// If the object has less than this many properties, it will be invalid.
-  int? get minProperties => _value[Keys.minProperties] as int?;
+  int? get minProperties => _asInt(_value[Keys.minProperties]);
 
   /// The maximum number of properties in this object.
   ///
   /// If the object has more than this many properties, it will be invalid.
-  int? get maxProperties => _value[Keys.maxProperties] as int?;
-
-  bool _validateObject(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    if (data is! Map<String, Object?>) {
-      accumulatedFailures.add(
-        ValidationError.typeMismatch(
-          path: currentPath,
-          expectedType: Map<String, Object?>,
-          actualValue: data,
-        ),
-      );
-      return false;
-    }
-
-    var isValid = true;
-
-    if (minProperties case final min? when data.keys.length < min) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.minPropertiesNotMet,
-          path: currentPath,
-          details:
-              'There should be at least $minProperties '
-              'properties. Only ${data.keys.length} were found',
-        ),
-      );
-    }
-
-    if (maxProperties case final max? when data.keys.length > max) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.maxPropertiesExceeded,
-          path: currentPath,
-          details:
-              'Exceeded ${Keys.maxProperties} limit of $maxProperties '
-              '(${data.keys.length})',
-        ),
-      );
-    }
-
-    for (final reqProp in required ?? const []) {
-      if (!data.containsKey(reqProp)) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.requiredPropertyMissing,
-            path: currentPath,
-            details: 'Required property "$reqProp" is missing',
-          ),
-        );
-      }
-    }
-
-    // Check for property values that match any defined properties in the
-    // `properties` map. If a property name exists in the `properties` map, the
-    // value of that property is validated against the schema associated with
-    // that property.
-    final evaluatedKeys = <String>{};
-    if (properties case final props?) {
-      for (final entry in props.entries) {
-        if (data.containsKey(entry.key)) {
-          currentPath.add(entry.key);
-          evaluatedKeys.add(entry.key);
-          isValid =
-              entry.value._validateSchema(
-                data[entry.key],
-                currentPath,
-                accumulatedFailures,
-              ) &&
-              isValid;
-          currentPath.removeLast();
-        }
-      }
-    }
-
-    // Check for property values that match any defined pattern properties.
-    // If a property name matches a pattern in `patternProperties`, the value
-    // of that property is validated against the schema associated with that
-    // pattern.
-    if (patternProperties case final patternProps?) {
-      for (final entry in patternProps.entries) {
-        final pattern = RegExp(entry.key);
-        for (final dataKey in data.keys) {
-          if (pattern.hasMatch(dataKey)) {
-            currentPath.add(dataKey);
-            evaluatedKeys.add(dataKey);
-            isValid =
-                entry.value._validateSchema(
-                  data[dataKey],
-                  currentPath,
-                  accumulatedFailures,
-                ) &&
-                isValid;
-            currentPath.removeLast();
-          }
-        }
-      }
-    }
-
-    // If a `propertyNames` schema is defined, iterate over each key (property
-    // name) in the input `data` object and validate it against that schema.
-    // If any property name is invalid, mark the overall validation as failed
-    // and record the specific errors.
-    if (propertyNames case final propNamesSchema?) {
-      for (final key in data.keys) {
-        currentPath.add(key);
-        isValid =
-            propNamesSchema._validateSchema(
-              key,
-              currentPath,
-              accumulatedFailures,
-            ) &&
-            isValid;
-        currentPath.removeLast();
-      }
-    }
-
-    // If additionalProperties is defined, check if unevaluated properties
-    // (properties not in `properties` or `patternProperties`) are allowed. If
-    // additionalProperties is not defined, check if unevaluated properties are
-    // allowed based on the value of unevaluatedProperties.
-    for (final dataKey in data.keys) {
-      if (evaluatedKeys.contains(dataKey)) continue;
-
-      if (additionalProperties != null) {
-        final ap = additionalProperties;
-        currentPath.add(dataKey);
-        if (ap is bool && !ap) {
-          isValid = false;
-          accumulatedFailures.add(
-            ValidationError(
-              ValidationErrorType.additionalPropertyNotAllowed,
-              path: currentPath,
-              details: 'Additional property "$dataKey" is not allowed',
-            ),
-          );
-        } else if (ap is Schema) {
-          isValid =
-              ap._validateSchema(
-                data[dataKey],
-                currentPath,
-                accumulatedFailures,
-              ) &&
-              isValid;
-        }
-        currentPath.removeLast();
-      } else if (unevaluatedProperties == false) {
-        isValid = false;
-        // Only applies if additionalProperties is not defined
-        currentPath.add(dataKey);
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.unevaluatedPropertyNotAllowed,
-            path: currentPath,
-            details: 'Unevaluated property "$dataKey" is not allowed',
-          ),
-        );
-        currentPath.removeLast();
-      }
-    }
-    return isValid;
-  }
+  int? get maxProperties => _asInt(_value[Keys.maxProperties]);
 }
 
 /// A JSON Schema definition for a String.
 extension type const StringSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory StringSchema({
+    String? $schema,
     String? title,
     String? description,
     int? minLength,
@@ -1144,6 +798,7 @@ extension type const StringSchema.fromMap(Map<String, Object?> _value)
     @Deprecated('Use UntitledSingleSelectEnumSchema instead.')
     Iterable<String>? enumValues,
   }) => StringSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.string.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -1156,10 +811,10 @@ extension type const StringSchema.fromMap(Map<String, Object?> _value)
   });
 
   /// The minimum allowed length of this String.
-  int? get minLength => _value[Keys.minLength] as int?;
+  int? get minLength => _asInt(_value[Keys.minLength]);
 
   /// The maximum allowed length of this String.
-  int? get maxLength => _value[Keys.maxLength] as int?;
+  int? get maxLength => _asInt(_value[Keys.maxLength]);
 
   /// A regular expression pattern that the String must match.
   String? get pattern => _value[Keys.pattern] as String?;
@@ -1167,84 +822,22 @@ extension type const StringSchema.fromMap(Map<String, Object?> _value)
   /// The default value for this schema.
   String? get defaultValue => _value[Keys.default_] as String?;
 
-  /// The format of this String, corresponds to the `format` key.
+  /// The raw `format` string, if any (including formats outside [StringFormat],
+  /// such as `uuid` or `ipv4`).
+  String? get rawFormat => _value[Keys.format] as String?;
+
+  /// The known [StringFormat], or `null` if absent or unrecognized (see
+  /// [rawFormat]).
   StringFormat? get format {
-    final format = _value[Keys.format] as String?;
+    final format = rawFormat;
     if (format == null) return null;
-    return StringFormat.values.firstWhere((value) => value.name == format);
+    return StringFormat.values.firstWhereOrNull(
+      (value) => value.name == format,
+    );
   }
 
   /// The allowed values for this String, corresponds to the `enum` key.
-  Iterable<String>? get enumValues {
-    final values = (_value[Keys.enum_] as Iterable?)?.cast<String>();
-    assert(
-      values?.toSet().length == values?.length,
-      "The '${Keys.enum_}' property has duplicate entries.",
-    );
-    return values;
-  }
-
-  bool _validateString(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    if (data is! String) {
-      accumulatedFailures.add(
-        ValidationError.typeMismatch(
-          path: currentPath,
-          expectedType: String,
-          actualValue: data,
-        ),
-      );
-      return false;
-    }
-    var isValid = true;
-    if (minLength case final minLen? when data.runes.length < minLen) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.minLengthNotMet,
-          path: currentPath,
-          details: 'String "$data" is not at least $minLen characters long',
-        ),
-      );
-    }
-    if (maxLength case final maxLen? when data.runes.length > maxLen) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.maxLengthExceeded,
-          path: currentPath,
-          details: 'String "$data" is more than $maxLen characters long',
-        ),
-      );
-    }
-    if (pattern case final dataPattern?
-        when !RegExp(dataPattern).hasMatch(data)) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.patternMismatch,
-          path: currentPath,
-          details: 'String "$data" doesn\'t match the pattern "$dataPattern"',
-        ),
-      );
-    }
-    if (enumValues case final enumValues? when !enumValues.contains(data)) {
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.enumValueNotAllowed,
-          path: currentPath,
-          details:
-              'String "$data" is not one of the allowed values: '
-              '${enumValues.join(', ')}',
-        ),
-      );
-      return false;
-    }
-    return isValid;
-  }
+  List<String>? get enumValues => (_value[Keys.enum_] as List?)?.cast<String>();
 }
 
 /// The valid string formats.
@@ -1264,7 +857,7 @@ enum StringFormat {
 ///
 /// Includes [UntitledSingleSelectEnumSchema], [TitledSingleSelectEnumSchema],
 /// [UntitledMultiSelectEnumSchema], and [TitledMultiSelectEnumSchema].
-extension type EnumSchema.fromMap(Map<String, Object?> _value)
+extension type const EnumSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   /// Alias for [UntitledSingleSelectEnumSchema.new].
   static const untitledSingleSelect = UntitledSingleSelectEnumSchema.new;
@@ -1443,14 +1036,14 @@ extension type EnumSchema.fromMap(Map<String, Object?> _value)
 }
 
 /// Common properties for single-select enum schemas.
-extension type SingleSelectEnumSchema.fromMap(Map<String, Object?> _value)
+extension type const SingleSelectEnumSchema.fromMap(Map<String, Object?> _value)
     implements EnumSchema {
   /// The default value for this schema.
   String? get defaultValue => _value[Keys.default_] as String?;
 }
 
 /// Schema for single-selection enumeration without display titles for options.
-extension type UntitledSingleSelectEnumSchema.fromMap(
+extension type const UntitledSingleSelectEnumSchema.fromMap(
   Map<String, Object?> _value
 ) implements SingleSelectEnumSchema {
   factory UntitledSingleSelectEnumSchema({
@@ -1481,8 +1074,9 @@ extension type UntitledSingleSelectEnumSchema.fromMap(
 }
 
 /// Schema for single-selection enumeration with display titles for each option.
-extension type TitledSingleSelectEnumSchema.fromMap(Map<String, Object?> _value)
-    implements SingleSelectEnumSchema {
+extension type const TitledSingleSelectEnumSchema.fromMap(
+  Map<String, Object?> _value
+) implements SingleSelectEnumSchema {
   factory TitledSingleSelectEnumSchema({
     String? title,
     String? description,
@@ -1511,21 +1105,21 @@ extension type TitledSingleSelectEnumSchema.fromMap(Map<String, Object?> _value)
 }
 
 /// Common properties for multi-select enum schemas.
-extension type MultiSelectEnumSchema._fromMap(Map<String, Object?> _value)
+extension type const MultiSelectEnumSchema._fromMap(Map<String, Object?> _value)
     implements EnumSchema {
   /// Optional default value.
   Iterable<String>? get defaultValue =>
       (_value[Keys.default_] as Iterable?)?.cast<String>();
 
   /// The minimum number of items to select.
-  int? get minItems => _value[Keys.minItems] as int?;
+  int? get minItems => _asInt(_value[Keys.minItems]);
 
   /// The maximum number of items to select.
-  int? get maxItems => _value[Keys.maxItems] as int?;
+  int? get maxItems => _asInt(_value[Keys.maxItems]);
 }
 
 /// Schema for multiple-selection enumeration without display titles.
-extension type UntitledMultiSelectEnumSchema.fromMap(
+extension type const UntitledMultiSelectEnumSchema.fromMap(
   Map<String, Object?> _value
 ) implements MultiSelectEnumSchema {
   factory UntitledMultiSelectEnumSchema({
@@ -1566,8 +1160,9 @@ extension type UntitledMultiSelectEnumSchema.fromMap(
 }
 
 /// Schema for multiple-selection enumeration with display titles.
-extension type TitledMultiSelectEnumSchema.fromMap(Map<String, Object?> _value)
-    implements MultiSelectEnumSchema {
+extension type const TitledMultiSelectEnumSchema.fromMap(
+  Map<String, Object?> _value
+) implements MultiSelectEnumSchema {
   factory TitledMultiSelectEnumSchema({
     String? title,
     String? description,
@@ -1603,7 +1198,7 @@ extension type TitledMultiSelectEnumSchema.fromMap(Map<String, Object?> _value)
 }
 
 /// A const value for an enum schema with an attached title.
-extension type EnumValueWithTitle.fromMap(Map<String, Object?> _value)
+extension type const EnumValueWithTitle.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory EnumValueWithTitle({
     required String title,
@@ -1621,9 +1216,10 @@ extension type EnumValueWithTitle.fromMap(Map<String, Object?> _value)
 }
 
 /// A JSON Schema definition for a [num].
-extension type NumberSchema.fromMap(Map<String, Object?> _value)
+extension type const NumberSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory NumberSchema({
+    String? $schema,
     String? title,
     String? description,
     num? minimum,
@@ -1633,6 +1229,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
     num? multipleOf,
     num? defaultValue,
   }) => NumberSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.num.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -1661,84 +1258,13 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
 
   /// The default value for this schema.
   num? get defaultValue => _value[Keys.default_] as num?;
-
-  bool _validateNumber(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    if (data is! num) {
-      accumulatedFailures.add(
-        ValidationError.typeMismatch(
-          path: currentPath,
-          expectedType: num,
-          actualValue: data,
-        ),
-      );
-      return false;
-    }
-
-    var isValid = true;
-    if (minimum case final min? when data < min) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.minimumNotMet,
-          path: currentPath,
-          details: 'Value $data is not at least $min',
-        ),
-      );
-    }
-    if (maximum case final max? when data > max) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.maximumExceeded,
-          path: currentPath,
-          details: 'Value $data is larger than $max',
-        ),
-      );
-    }
-    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.exclusiveMinimumNotMet,
-          path: currentPath,
-
-          details: 'Value $data is not greater than $exclusiveMin',
-        ),
-      );
-    }
-    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.exclusiveMaximumExceeded,
-          path: currentPath,
-          details: 'Value $data is not less than $exclusiveMax',
-        ),
-      );
-    }
-    if (multipleOf case final multOf?
-        when multOf != 0 && !_isMultipleOf(data, multOf)) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.multipleOfInvalid,
-          path: currentPath,
-          details: 'Value $data is not a multiple of $multipleOf',
-        ),
-      );
-    }
-    return isValid;
-  }
 }
 
 /// A JSON Schema definition for an [int].
-extension type IntegerSchema.fromMap(Map<String, Object?> _value)
+extension type const IntegerSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory IntegerSchema({
+    String? $schema,
     String? title,
     String? description,
     num? minimum,
@@ -1748,6 +1274,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
     num? multipleOf,
     num? defaultValue,
   }) => IntegerSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.int.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -1776,102 +1303,18 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
 
   /// The default value for this schema.
   num? get defaultValue => _value[Keys.default_] as num?;
-
-  bool _validateInteger(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    if (data == null || (data is! int && data is! num)) {
-      accumulatedFailures.add(
-        ValidationError.typeMismatch(
-          path: currentPath,
-          expectedType: int,
-          actualValue: data,
-        ),
-      );
-      return false;
-    }
-    if (data is num) {
-      final intData = data.toInt();
-      if (data != intData) {
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.typeMismatch,
-            path: currentPath,
-            details: 'Value $data is a number, but is not an integer',
-          ),
-        );
-        return false;
-      }
-      data = intData;
-    } else {
-      data = data as int;
-    }
-    var isValid = true;
-    if (minimum case final min? when data < min) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.minimumNotMet,
-          path: currentPath,
-          details: 'Value $data is less than the minimum of $min',
-        ),
-      );
-    }
-    if (maximum case final max? when data > max) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.maximumExceeded,
-          path: currentPath,
-          details: 'Value $data is more than the maximum of $max',
-        ),
-      );
-    }
-    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.exclusiveMinimumNotMet,
-          path: currentPath,
-          details: 'Value $data is not greater than $exclusiveMin',
-        ),
-      );
-    }
-    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.exclusiveMaximumExceeded,
-          path: currentPath,
-          details: 'Value $data is not less than $exclusiveMax',
-        ),
-      );
-    }
-    if (multipleOf case final multOf?
-        when multOf != 0 && !_isMultipleOf(data, multOf)) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.multipleOfInvalid,
-          path: currentPath,
-          details: 'Value $data is not a multiple of $multOf',
-        ),
-      );
-    }
-    return isValid;
-  }
 }
 
 /// A JSON Schema definition for a [bool].
-extension type BooleanSchema.fromMap(Map<String, Object?> _value)
+extension type const BooleanSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory BooleanSchema({
+    String? $schema,
     String? title,
     String? description,
     bool? defaultValue,
   }) => BooleanSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.bool.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -1883,10 +1326,11 @@ extension type BooleanSchema.fromMap(Map<String, Object?> _value)
 }
 
 /// A JSON Schema definition for `null`.
-extension type NullSchema.fromMap(Map<String, Object?> _value)
+extension type const NullSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
-  factory NullSchema({String? title, String? description}) =>
+  factory NullSchema({String? $schema, String? title, String? description}) =>
       NullSchema.fromMap({
+        if ($schema != null) Keys.dollarSchema: $schema,
         Keys.type: JsonType.nil.typeName,
         if (title != null) Keys.title: title,
         if (description != null) Keys.description: description,
@@ -1894,18 +1338,20 @@ extension type NullSchema.fromMap(Map<String, Object?> _value)
 }
 
 /// A JSON Schema definition for a [List].
-extension type ListSchema.fromMap(Map<String, Object?> _value)
+extension type const ListSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory ListSchema({
+    String? $schema,
     String? title,
     String? description,
     Schema? items,
     List<Schema>? prefixItems,
-    bool? unevaluatedItems,
+    Schema? unevaluatedItems,
     int? minItems,
     int? maxItems,
     bool? uniqueItems,
   }) => ListSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.type: JsonType.list.typeName,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -1920,242 +1366,44 @@ extension type ListSchema.fromMap(Map<String, Object?> _value)
   /// The schema for all the items in this list, or all those after
   /// [prefixItems] (if present).
   ///
-  /// For example, to define a schema for a list where all items must be
-  /// strings:
+  /// Use [Schema.fromBool] for boolean schemas.
   ///
-  /// ```dart
-  /// final schema = ListSchema(items: Schema.string());
-  /// ```
-  ///
-  /// In this schema, a list like `['apple', 'banana', 'cherry']` would be
-  /// valid, but `['apple', 42, 'cherry']` would be invalid because it
-  /// contains a non-string item.
-  ///
-  /// Note that if you want to define a schema for a list where the initial
-  /// items have specific types and the remaining items follow a different
-  /// schema, you can use the `prefixItems` property in conjunction with
-  /// `items`. For example, to allow a string followed by an integer, and
-  /// then any number of booleans:
-  ///
-  /// ```dart
-  /// final schema = ListSchema(
-  ///   prefixItems: [Schema.string(), Schema.int()],
-  ///   items: Schema.bool(),
-  /// );
-  /// ```
-  Schema? get items => _value[Keys.items] as Schema?;
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.1.2.
+  Schema? get items => _asSchema(_value[Keys.items]);
 
   /// The schema for the initial items in this list, if specified.
   ///
-  /// For example, to define a schema for a list where the first item must be
-  /// a string and the second item must be an integer:
-  ///
-  /// ```dart
-  /// final schema = ListSchema(
-  ///   prefixItems: [Schema.string(), Schema.int()],
-  /// );
-  /// ```
-  ///
-  /// In this schema, a list like `['hello', 42]` would be valid, but
-  /// `[42, 'hello']` or `['hello']` would be invalid because they do not
-  /// conform to the specified order and types of the prefix items.
-  ///
-  /// Note that if you want to allow additional items in the list that do not
-  /// match the prefix items, you can use the `items` property to define a
-  /// schema for those additional items. For example, to allow any number of
-  /// additional strings after the initial string and integer:
-  ///
-  /// ```dart
-  /// final schema = ListSchema(
-  ///   prefixItems: [Schema.string(), Schema.int()],
-  ///   items: Schema.string()
-  /// );
-  /// ```
-  List<Schema>? get prefixItems =>
-      (_value[Keys.prefixItems] as List?)?.cast<Schema>();
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-10.3.1.1.
+  List<Schema>? get prefixItems => _asSchemaList(_value[Keys.prefixItems]);
 
-  /// Whether or not  additional items in the list are allowed that don't
-  /// match the [items] or [prefixItems] schemas.
+  /// The schema for items not evaluated by [prefixItems], [items], or
+  /// combinators (`allOf`, `anyOf`, `oneOf`).
   ///
-  /// For example, to define a schema for a list where only items matching
-  /// `prefixItems` or `items` are allowed:
+  /// Use [Schema.fromBool] for boolean schemas.
   ///
-  /// ```dart
-  /// final schema = ListSchema(
-  ///   prefixItems: [Schema.string(), Schema.int()],
-  ///   items: Schema.bool(),
-  ///   unevaluatedItems: false,
-  /// );
-  /// ```
-  ///
-  /// In this schema, a list like `['hello', 42, true]` would be valid, but
-  /// `['hello', 42, true, 123]` would be invalid because the last item does
-  /// not match the schema defined by `items` (which applies to items
-  /// beyond those covered by `prefixItems`), and `unevaluatedItems` is set
-  /// to `false`, disallowing any items not explicitly matched by the
-  /// schema.
-  bool? get unevaluatedItems => _value[Keys.unevaluatedItems] as bool?;
+  /// See https://json-schema.org/draft/2020-12/json-schema-core#section-11.2.
+  Schema? get unevaluatedItems => _asSchema(_value[Keys.unevaluatedItems]);
 
   /// The minimum number of items in this list.
-  int? get minItems => _value[Keys.minItems] as int?;
+  int? get minItems => _asInt(_value[Keys.minItems]);
 
   /// The maximum number of items in this list.
-  int? get maxItems => _value[Keys.maxItems] as int?;
+  int? get maxItems => _asInt(_value[Keys.maxItems]);
 
   /// Whether or not all the items in this list must be unique.
-  ///
-  /// For example, to define a schema for a list where all items must be
-  /// unique:
-  ///
-  /// ```dart
-  /// final schema = ListSchema(
-  ///   items: Schema.string(),
-  ///   uniqueItems: true,
-  /// );
-  /// ```
-  ///
-  /// In this schema, a list like `['apple', 'banana', 'cherry']` would be
-  /// valid, but `['apple', 'banana', 'apple']` would be invalid because it
-  /// contains duplicate items. Note that the type of the items is also
-  /// defined using the `items` property; `uniqueItems` only enforces the
-  /// uniqueness of the items, not their type or value, which are handled by
-  /// the corresponding schema in the `items` property.
   bool? get uniqueItems => _value[Keys.uniqueItems] as bool?;
-
-  bool _validateList(
-    Object? data,
-    List<String> currentPath,
-    HashSet<ValidationError> accumulatedFailures,
-  ) {
-    if (data is! List<dynamic>) {
-      accumulatedFailures.add(
-        ValidationError.typeMismatch(
-          path: currentPath,
-          expectedType: List<dynamic>,
-          actualValue: data,
-        ),
-      );
-      return false;
-    }
-
-    var isValid = true;
-
-    if (minItems case final min? when data.length < min) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.minItemsNotMet,
-          path: currentPath,
-          details:
-              'List has ${data.length} items, but must have at least '
-              '$min',
-        ),
-      );
-    }
-
-    if (maxItems case final max? when data.length > max) {
-      isValid = false;
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.maxItemsExceeded,
-          path: currentPath,
-          details:
-              'List has ${data.length} items, but must have less than '
-              '$max',
-        ),
-      );
-    }
-
-    if (uniqueItems == true) {
-      // JSON Schema compares items by instance equality, which is structural
-      // for arrays and objects, so `==` is not enough for decoded JSON.
-      const equality = DeepCollectionEquality();
-      final seenItems = LinkedHashSet<Object?>(
-        equals: equality.equals,
-        hashCode: equality.hash,
-      );
-      final duplicates = LinkedHashSet<Object?>(
-        equals: equality.equals,
-        hashCode: equality.hash,
-      );
-      for (final item in data) {
-        if (!seenItems.add(item)) duplicates.add(item);
-      }
-      if (duplicates.isNotEmpty) {
-        isValid = false;
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.uniqueItemsViolated,
-            path: currentPath,
-            details: 'List contains duplicate items: ${duplicates.join(', ')}',
-          ),
-        );
-      }
-    }
-
-    final evaluatedItems = List<bool>.filled(data.length, false);
-    if (prefixItems case final pItems?) {
-      for (var i = 0; i < pItems.length && i < data.length; i++) {
-        evaluatedItems[i] = true;
-        currentPath.add(i.toString());
-        isValid =
-            pItems[i]._validateSchema(
-              data[i],
-              currentPath,
-              accumulatedFailures,
-            ) &&
-            isValid;
-        currentPath.removeLast();
-      }
-    }
-    if (items case final itemSchema?) {
-      final startIndex = prefixItems?.length ?? 0;
-      for (var i = startIndex; i < data.length; i++) {
-        evaluatedItems[i] = true;
-        currentPath.add(i.toString());
-        isValid =
-            itemSchema._validateSchema(
-              data[i],
-              currentPath,
-              accumulatedFailures,
-            ) &&
-            isValid;
-        currentPath.removeLast();
-      }
-    }
-    if (unevaluatedItems == false) {
-      for (var i = 0; i < data.length; i++) {
-        if (!evaluatedItems[i]) {
-          currentPath.add(i.toString());
-
-          isValid = false;
-          accumulatedFailures.add(
-            ValidationError(
-              ValidationErrorType.unevaluatedItemNotAllowed,
-              path: currentPath,
-              details: 'Unevaluated item in list at index $i',
-            ),
-          );
-          currentPath.removeLast();
-          // Only report the first unevaluated item to avoid excessive errors.
-          // If we want all, remove the break. For now, keeping existing
-          // behavior of early exit.
-          break;
-        }
-      }
-    }
-    return isValid;
-  }
 }
 
 /// A JSON Schema definition for a constant value.
-extension type ConstSchema.fromMap(Map<String, Object?> _value)
+extension type const ConstSchema.fromMap(Map<String, Object?> _value)
     implements Schema {
   factory ConstSchema({
+    String? $schema,
     String? title,
     String? description,
     required Object? constValue,
   }) => ConstSchema.fromMap({
+    if ($schema != null) Keys.dollarSchema: $schema,
     Keys.const_: constValue,
     if (title != null) Keys.title: title,
     if (description != null) Keys.description: description,
@@ -2176,37 +1424,44 @@ extension type ConstSchema.fromMap(Map<String, Object?> _value)
   String? get description => _value[Keys.description] as String?;
 }
 
-HashSet<ValidationError> _createHashSet() {
-  return HashSet<ValidationError>(
-    equals: (ValidationError a, ValidationError b) {
-      return const ListEquality<String>().equals(a.path, b.path) &&
-          a.details == b.details &&
-          a.error == b.error;
-    },
-    hashCode: (ValidationError error) {
-      return Object.hashAll([...error.path, error.details, error.error]);
-    },
+Map<String, Object?>? _asJsonObject(Object? value) {
+  if (value is Map<String, Object?>) return value;
+  if (value is Map && value.keys.every((k) => k is String)) {
+    return value.cast<String, Object?>();
+  }
+  return null;
+}
+
+Schema? _asSchema(Object? value) {
+  if (value == null) return null;
+  if (value is bool) return Schema.fromBool(value);
+  final map = _asJsonObject(value);
+  if (map != null) return Schema.fromMap(map);
+  throw ArgumentError.value(
+    value,
+    'schema',
+    'Expected a boolean or JSON object schema',
   );
 }
 
-bool _isMultipleOf(num value, num factor) {
-  if (!value.isFinite || !factor.isFinite) return false;
-  final (valueDigits, valueScale) = _decimalParts(value);
-  final (factorDigits, factorScale) = _decimalParts(factor);
-  final shift = BigInt.from(10).pow((valueScale - factorScale).abs());
-  return valueScale >= factorScale
-      ? valueDigits % (factorDigits * shift) == BigInt.zero
-      : valueDigits * shift % factorDigits == BigInt.zero;
+Schema _requireSchema(Object? value) {
+  final schema = _asSchema(value);
+  if (schema == null) {
+    throw ArgumentError.value(
+      value,
+      'schema',
+      'Expected a boolean or JSON object schema',
+    );
+  }
+  return schema;
 }
 
-(BigInt, int) _decimalParts(num number) {
-  final [mantissa, ...exponent] = number.toString().split('e');
-  final [whole, ...fraction] = mantissa.split('.');
-  final decimals = fraction.join();
-  return (
-    BigInt.parse(whole + decimals),
-    decimals.length - int.parse(exponent.firstOrNull ?? '0'),
-  );
+List<Schema>? _asSchemaList(Object? value) {
+  if (value == null) return null;
+  if (value is! List) {
+    throw ArgumentError.value(value, 'schemas', 'Expected a list of schemas');
+  }
+  return [for (final item in value) _requireSchema(item)];
 }
 
 bool _hasSchemaCombinators(Map<String, Object?> value, {String? except}) =>
@@ -2228,5 +1483,35 @@ bool _hasDisallowedEnumStringKeywords(Map<String, Object?> value) =>
     value.containsKey(Keys.pattern) ||
     value.containsKey(Keys.format);
 
-/// An omitted `structuredContent`, since JSON `null` is a valid value.
+Map<String, Schema>? _asSchemaMap(Object? value) {
+  if (value == null) return null;
+  final map = _asJsonObject(value);
+  if (map == null) {
+    throw ArgumentError.value(value, 'schemas', 'Expected a map of schemas');
+  }
+  return {
+    for (final entry in map.entries) entry.key: _requireSchema(entry.value),
+  };
+}
+
+/// Converts a JSON integer ([int] or whole [double]) to a 64-bit [int], or
+/// returns `null` if non-finite, fractional, or out of range.
+int? _asInt(Object? value) {
+  if (value is! num || !value.isFinite) return null;
+  if (value == 0) return 0;
+  if (value is int) {
+    if (identical(0, 0.0) &&
+        (value < -9223372036854775808.0 || value >= 9223372036854775808.0)) {
+      return null;
+    }
+    return value;
+  }
+  final d = value as double;
+  if (d.truncateToDouble() != d) return null;
+  final i = d.toInt();
+  return i.compareTo(d) == 0 ? i : null;
+}
+
+/// An omitted `structuredContent` or `constValue`, since JSON `null` is a valid
+/// value.
 const _omitted = Object();

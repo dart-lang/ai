@@ -50,6 +50,9 @@ extension Keys on Never {
   static const description = 'description';
   static const destructiveHint = 'destructiveHint';
   static const details = 'details';
+  static const dollarDynamicRef = r'$dynamicRef';
+  static const dollarRef = r'$ref';
+  static const dollarSchema = r'$schema';
   static const elicitation = 'elicitation';
   static const elicitationId = 'elicitationId';
   static const embeddedResource = 'embeddedResource';

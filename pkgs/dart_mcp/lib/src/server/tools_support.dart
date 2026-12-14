@@ -72,6 +72,13 @@ base mixin ToolsSupport on MCPServer {
                 request.arguments ?? const <String, Object?>{},
               );
               if (errors.isNotEmpty) {
+                if (errors.any((e) => e.error.isSchemaError)) {
+                  throw RpcException(
+                    error_code.INTERNAL_ERROR,
+                    'Invalid input schema for tool "${tool.name}": '
+                    '${errors.map((e) => e.toErrorString()).join('; ')}',
+                  );
+                }
                 return CallToolResult(
                   content: [
                     Content.text(

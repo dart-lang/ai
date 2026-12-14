@@ -8,6 +8,8 @@
 library;
 
 import 'dart:collection';
+import 'dart:core' as core;
+import 'dart:core';
 
 import 'package:collection/collection.dart';
 
@@ -24,6 +26,7 @@ part 'prompts.dart';
 part 'resources.dart';
 part 'roots.dart';
 part 'sampling.dart';
+part 'schema_validation.dart';
 part 'subscriptions.dart';
 part 'tools.dart';
 

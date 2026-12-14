@@ -520,10 +520,8 @@ final class WorkflowClient extends MCPClient with RootsSupport {
         );
       case JsonType.string
           when (inputSchema as StringSchema).enumValues != null:
-      case JsonType.enumeration: // ignore: deprecated_member_use
-        final schema = inputSchema as StringSchema;
         return gemini.Schema.enumString(
-          enumValues: schema.enumValues!.toList(),
+          enumValues: inputSchema.enumValues!.toList(),
           description: description,
           nullable: nullable,
         );

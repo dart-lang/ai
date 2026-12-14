@@ -93,20 +93,14 @@ void main() {
               'titled': EnumSchema.titledSingleSelect(
                 values: [EnumValueWithTitle(constValue: 'a', title: 'A')],
               ),
-              'legacy': Schema.fromMap({
+              'legacy': const Schema.fromMap({
                 'type': 'string',
                 'enum': ['a', 'b'],
                 'enumNames': ['A', 'B'],
               }),
-              'deprecatedEnum': Schema.fromMap({
-                'type': 'enum',
-                'enum': ['a', 'b'],
-                'enumNames': ['A', 'B'],
-              }),
-              'deprecatedBareEnum': Schema.fromMap({'type': 'enum'}),
             },
             required: ['str'],
-            additionalProperties: false,
+            additionalProperties: const Schema.fromBool(false),
           ),
         ),
         isTrue,
@@ -115,13 +109,13 @@ void main() {
       // Omitted or empty properties maps are valid.
       expect(
         ElicitRequest.validateRequestedSchema(
-          ObjectSchema.fromMap({'type': 'object'}),
+          const ObjectSchema.fromMap({'type': 'object'}),
         ),
         isTrue,
       );
       expect(
         ElicitRequest.validateRequestedSchema(
-          ObjectSchema.fromMap({
+          const ObjectSchema.fromMap({
             r'$schema': 'https://json-schema.org/draft/2020-12/schema',
             'type': 'object',
             'properties': {},
@@ -142,7 +136,7 @@ void main() {
             EnumValueWithTitle(constValue: 'b', title: 'B'),
           ],
         ),
-        TitledSingleSelectEnumSchema.fromMap(_titledSingleSelectSchema),
+        const TitledSingleSelectEnumSchema.fromMap(_titledSingleSelectSchema),
       ]) {
         expect(property as Map<String, Object?>, _titledSingleSelectSchema);
         final requestedSchema = ObjectSchema(
@@ -329,7 +323,7 @@ void main() {
         ElicitRequest.validateRequestedSchema(
           ObjectSchema(
             properties: {
-              'selection': Schema.fromMap(_titledSingleSelectSchema),
+              'selection': const Schema.fromMap(_titledSingleSelectSchema),
               'nested': ObjectSchema(properties: {'child': StringSchema()}),
             },
           ),
@@ -726,12 +720,15 @@ void main() {
       for (final requestedSchema in <ObjectSchema>[
         ObjectSchema(
           properties: {
-            'selection': Schema.fromMap({'type': 'string', 'oneOf': 'invalid'}),
+            'selection': const Schema.fromMap({
+              'type': 'string',
+              'oneOf': 'invalid',
+            }),
           },
         ),
         ObjectSchema(
           properties: {
-            'selection': Schema.fromMap({
+            'selection': const Schema.fromMap({
               'type': 'string',
               'enum': [1, 2],
             }),
@@ -746,6 +743,19 @@ void main() {
             'nested': ObjectSchema(),
           },
         ),
+        // A legacy array-valued `not` combinator is still rejected.
+        ObjectSchema(
+          properties: {
+            'selection': const Schema.fromMap({
+              'type': 'string',
+              'not': [
+                {'type': 'string'},
+              ],
+            }),
+          },
+        ),
+        // Boolean schemas are not primitive elicitation property schemas.
+        ObjectSchema(properties: {'flag': const Schema.fromBool(true)}),
       ]) {
         expect(
           () => ElicitRequest.form(

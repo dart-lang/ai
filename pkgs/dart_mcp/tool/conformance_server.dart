@@ -111,7 +111,7 @@ final _stateKey = List<int>.unmodifiable(
 final _stateHmac = Hmac(sha256, _stateKey);
 
 // http-header-validation. Only `region` is annotated with `x-mcp-header`.
-final _headerToolSchema = ObjectSchema.fromMap({
+const _headerToolSchema = ObjectSchema.fromMap({
   'type': 'object',
   'properties': {
     'region': {
@@ -126,7 +126,7 @@ final _headerToolSchema = ObjectSchema.fromMap({
 // json-schema-2020-12 round-trips `$schema`, `$defs`, `$ref`, `$anchor`,
 // `allOf`/`anyOf`, and `if`/`then`/`else`. The package validator does not
 // implement that draft, so the tool registers with validateArguments: false.
-final _jsonSchema = ObjectSchema.fromMap({
+const _jsonSchema = ObjectSchema.fromMap({
   r'$schema': 'https://json-schema.org/draft/2020-12/schema',
   'type': 'object',
   r'$defs': {

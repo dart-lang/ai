@@ -62,6 +62,33 @@
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 - Compare `const` values structurally in `Schema.validate`, so an equal JSON
   object or array matches, and make a `null` const accept only `null`.
+- **Breaking**: Align `Schema` and `Schema.validate` with JSON Schema 2020-12
+  and MCP 2026-07-28:
+  - Support boolean schemas via `Schema.fromBool` and `Schema.boolValue`
+    (`Schema`'s representation type is now `Object`).
+  - Change `ObjectSchema`'s `additionalProperties`, `unevaluatedProperties`,
+    `propertyNames`, and `ListSchema.unevaluatedItems` to `Schema?` (use
+    `const Schema.fromBool(false)` instead of `false`).
+  - Change `Schema.not` and `Schema.combined(not:)` from `List<Schema>?` to
+    `Schema?`, and throw `ArgumentError` from schema getters on malformed
+    values.
+  - Remove deprecated `JsonType.enumeration` and unused `ValidationErrorType`
+    values (`propertyNamesInvalid`, `propertyValueInvalid`, `itemInvalid`,
+    `prefixItemInvalid`).
+  - Add `Schema.defaultDialect`, `$schema`, `Schema.types`,
+    `Schema.combined(types:)`, `Schema.enumValues`, `Schema.constValue`,
+    `Schema.hasConst`, `StringSchema.rawFormat`, and
+    `ValidationErrorType.isSchemaError`. `Schema.type` returns `null` for type
+    arrays and boolean schemas, `StringSchema.enumValues` returns
+    `List<String>?`, and `StringSchema.format` returns `null` for unknown
+    formats.
+  - Default `$schema` to 2020-12, fail closed on unsupported dialects, `$ref`/
+    `$dynamicRef`, and malformed schemas, and add `maxDepth`/`maxEvaluations`
+    limits to `Schema.validate`. `ToolsSupport` reports schema errors as
+    JSON-RPC `INTERNAL_ERROR`.
+  - Fix combinator isolation, `unevaluatedProperties`/`unevaluatedItems`
+    annotation propagation, untyped schemas, generic `enum`, non-finite numbers,
+    and Unicode regex validation.
 
 ## 0.6.0-beta.0
 

@@ -154,7 +154,8 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
   }
 
   static bool _isValidPropertySchema(Schema propertySchema) {
-    final value = propertySchema._value;
+    final value = propertySchema._map;
+    if (value == null) return false;
     if (EnumSchema.fromMap(value).isWellFormed) return true;
     if (_hasSchemaCombinators(value) ||
         !_hasValidAnnotations(value) ||
@@ -169,8 +170,6 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
         !value.containsKey(Keys.enum_) &&
             !value.containsKey(Keys.enumNames) &&
             (!value.containsKey(Keys.default_) || value[Keys.default_] is bool),
-      // ignore: deprecated_member_use_from_same_package
-      JsonType.enumeration => _isValidLegacyEnumerationProperty(value),
       JsonType.list || JsonType.object || JsonType.nil || null => false,
     };
   }
@@ -214,32 +213,6 @@ extension type ElicitRequest._fromMap(Map<String, Object?> _value)
       if (value.containsKey(key) && value[key] is! num) {
         return false;
       }
-    }
-    return true;
-  }
-
-  static bool _isValidLegacyEnumerationProperty(Map<String, Object?> value) {
-    if (value.containsKey(Keys.pattern)) return false;
-    if (value.containsKey(Keys.minLength) && value[Keys.minLength] is! int) {
-      return false;
-    }
-    if (value.containsKey(Keys.maxLength) && value[Keys.maxLength] is! int) {
-      return false;
-    }
-    if (value.containsKey(Keys.default_) && value[Keys.default_] is! String) {
-      return false;
-    }
-    if (value.containsKey(Keys.enumNames)) {
-      final values = value[Keys.enum_];
-      final names = value[Keys.enumNames];
-      return values is List<Object?> &&
-          names is List<Object?> &&
-          _isStringList(values) &&
-          _isStringList(names) &&
-          names.length == values.length;
-    }
-    if (value.containsKey(Keys.enum_)) {
-      return _isStringList(value[Keys.enum_]);
     }
     return true;
   }

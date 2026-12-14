@@ -115,7 +115,7 @@ Do you want to accept (a), decline (d), or cancel (c) the elicitation?
         final name = property.key;
         final type = property.value.type;
         final allowedValues =
-            (type == JsonType.enumeration || type == JsonType.string) &&
+            type == JsonType.string &&
                     (property.value as StringSchema).enumValues != null
                 ? ' ('
                     '${(property.value as StringSchema).enumValues!.join(', ')}'
@@ -129,7 +129,7 @@ Do you want to accept (a), decline (d), or cancel (c) the elicitation?
           try {
             // Convert the value to the correct type.
             final convertedValue = switch (type) {
-              JsonType.string || JsonType.enumeration => userValue,
+              JsonType.string => userValue,
               JsonType.num => num.parse(userValue),
               JsonType.int => int.parse(userValue),
               JsonType.bool => bool.parse(userValue),
