@@ -813,7 +813,9 @@ void main() {
 
 class FakeProcessManager extends Fake implements ProcessManager {}
 
+/// A [ForwardingFileSystem] that throws from [type] for [failPath].
 class _ThrowingTypeFileSystem extends ForwardingFileSystem {
+  /// The path that causes [type] to throw.
   final String failPath;
 
   _ThrowingTypeFileSystem(super.delegate, this.failPath);
