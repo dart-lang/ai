@@ -279,6 +279,7 @@ void main() {
         ),
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
+      expect(processManager.commandsRan.single.workingDirectory, '/repo/pkg');
     });
 
     test('dart_format auto-discovers root from subdir', () async {
@@ -295,6 +296,10 @@ void main() {
         ),
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
+      expect(
+        processManager.commandsRan.single.workingDirectory,
+        '/repo/pkg/lib/sub',
+      );
     });
 
     test('dart_fix auto-discovers root from subdir', () async {
