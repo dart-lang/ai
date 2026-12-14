@@ -407,10 +407,12 @@ Future<Root?> discoverRootForUri(
 }) async {
   final uri = Uri.tryParse(uriString);
   final rawPath = uri == null ? null : tryFromFileUri(uri, fileSystem);
-  if (rawPath == null) return null;
-  final normalizedPath = fileSystem.path.normalize(
-    fileSystem.path.absolute(rawPath),
-  );
+  if (rawPath == null ||
+      !fileSystem.path.isAbsolute(rawPath) ||
+      fileSystem.path.isRootRelative(rawPath)) {
+    return null;
+  }
+  final normalizedPath = fileSystem.path.normalize(rawPath);
 
   final FileSystemEntityType entityType;
   try {

@@ -755,6 +755,18 @@ void main() {
       final root = await discoverRootForUri('file:///repo/sub', fs);
       expect(root?.uri, 'file:///repo/');
     });
+
+    test('rejects empty, relative, and root-relative file URIs', () async {
+      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
+      fileSystem.currentDirectory = fileSystem.directory('/repo/pkg');
+      expect(await discoverRootForUri('file:.', fileSystem), isNull);
+      expect(await discoverRootForUri('file://', fileSystem), isNull);
+
+      final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
+      windowsFs.file(r'C:\repo\pkg\pubspec.yaml').createSync(recursive: true);
+      windowsFs.currentDirectory = windowsFs.directory(r'C:\repo\pkg');
+      expect(await discoverRootForUri('file:///repo/pkg', windowsFs), isNull);
+    });
   });
 }
 
