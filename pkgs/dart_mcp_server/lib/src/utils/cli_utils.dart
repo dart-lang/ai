@@ -328,7 +328,8 @@ validateRootConfig(
       errorResult: invalidRootSchemeResponse(rootUriString),
     );
   }
-  if (tryFromFileUri(rootUri, fileSystem) == null) {
+  final rawPath = tryFromFileUri(rootUri, fileSystem);
+  if (rawPath == null) {
     return (
       root: null,
       paths: null,
@@ -340,6 +341,13 @@ validateRootConfig(
     (root) => isUnderRoot(root, rootUriString, fileSystem),
   );
   if (knownRoot == null) {
+    var pathExists = true;
+    try {
+      pathExists =
+          fileSystem.typeSync(rawPath) != FileSystemEntityType.notFound;
+    } on FileSystemException {
+      // Assume the path exists if it cannot be inspected.
+    }
     return (
       root: null,
       paths: null,
@@ -347,6 +355,7 @@ validateRootConfig(
         rootUriString,
         knownRoots,
         rootsFallbackEnabled: rootsFallbackEnabled,
+        pathExists: pathExists,
       ),
     );
   }
@@ -426,15 +435,6 @@ String? tryFromFileUri(Uri uri, FileSystem fileSystem) {
   }
 }
 
-/// Parses a `file:` [uriString] into a normalized absolute path, or `null`.
-String? tryNormalizedFilePath(String uriString, FileSystem fileSystem) {
-  final uri = Uri.tryParse(uriString);
-  if (uri == null) return null;
-  final rawPath = tryFromFileUri(uri, fileSystem);
-  if (rawPath == null) return null;
-  return fileSystem.path.normalize(fileSystem.path.absolute(rawPath));
-}
-
 /// Walks up from [uriString] to find the nearest ancestor containing
 /// `pubspec.yaml` or `.git`, stopping before the user's home directory and
 /// filesystem root.
@@ -447,8 +447,14 @@ Future<Root?> discoverRootForUri(
   bool allowMissing = false,
   @visibleForTesting String? homeDirectory,
 }) async {
-  final normalizedPath = tryNormalizedFilePath(uriString, fileSystem);
-  if (normalizedPath == null) return null;
+  final uri = Uri.tryParse(uriString);
+  final rawPath = uri == null ? null : tryFromFileUri(uri, fileSystem);
+  if (rawPath == null ||
+      !fileSystem.path.isAbsolute(rawPath) ||
+      fileSystem.path.isRootRelative(rawPath)) {
+    return null;
+  }
+  final normalizedPath = fileSystem.path.normalize(rawPath);
 
   final FileSystemEntityType entityType;
   try {
@@ -459,11 +465,11 @@ Future<Root?> discoverRootForUri(
 
   Directory current;
   if (entityType == FileSystemEntityType.directory) {
-    current = fileSystem.directory(normalizedPath).absolute;
+    current = fileSystem.directory(normalizedPath);
   } else if (entityType == FileSystemEntityType.file) {
-    current = fileSystem.file(normalizedPath).parent.absolute;
+    current = fileSystem.file(normalizedPath).parent;
   } else if (allowMissing && entityType == FileSystemEntityType.notFound) {
-    current = fileSystem.directory(normalizedPath).absolute;
+    current = fileSystem.directory(normalizedPath);
     try {
       while (!await current.exists() && current.parent.path != current.path) {
         current = current.parent;
@@ -479,7 +485,6 @@ Future<Root?> discoverRootForUri(
   final effectiveHome = homeDirectory ?? _defaultHomeDirectory();
   final canonicalHome =
       effectiveHome != null &&
-          effectiveHome.isNotEmpty &&
           fileSystem.path.isAbsolute(effectiveHome) &&
           !fileSystem.path.isRootRelative(effectiveHome)
       ? fileSystem.path.canonicalize(effectiveHome)
@@ -506,15 +511,16 @@ Future<Root?> discoverRootForUri(
   return null;
 }
 
+/// Returns the user's home directory from Windows or POSIX environment
+/// variables, or `null` if unset.
 String? _defaultHomeDirectory() {
   final env = io.Platform.environment;
-  final home = io.Platform.isWindows
+  return io.Platform.isWindows
       ? env['USERPROFILE'] ??
             (env['HOMEDRIVE'] != null && env['HOMEPATH'] != null
                 ? '${env['HOMEDRIVE']}${env['HOMEPATH']}'
                 : null)
       : env['HOME'];
-  return (home == null || home.isEmpty) ? null : home;
 }
 
 /// Creates an error [CallToolResult] with [text] and [reason].
@@ -564,22 +570,31 @@ CallToolResult invalidRootPathResponse(
   String rootUriString,
   List<Root> knownRoots, {
   bool rootsFallbackEnabled = true,
+  bool pathExists = true,
 }) {
   if (knownRoots.isEmpty) {
+    if (!rootsFallbackEnabled) {
+      return rootErrorResult(
+        'No roots set. The client has not registered any project roots.',
+        CallToolFailureReason.noRootsSet,
+      );
+    }
     return rootErrorResult(
-      rootsFallbackEnabled
+      pathExists
           ? 'No roots set, and no `pubspec.yaml` or `.git` was found above '
                 '`$rootUriString`. ${_addRootHint(rootUriString)}'
-          : 'No roots set. The client has not registered any project roots.',
+          : 'No roots set, and path `$rootUriString` does not exist.',
       CallToolFailureReason.noRootsSet,
     );
   }
 
   final registered = knownRoots.map((r) => '- ${r.uri}').join('\n');
-  final hint = rootsFallbackEnabled
+  final hint = !rootsFallbackEnabled
+      ? ''
+      : pathExists
       ? '\n\nNo `pubspec.yaml` or `.git` was found above this path. '
             '${_addRootHint(rootUriString)}'
-      : '';
+      : '\n\nPath `$rootUriString` does not exist.';
   return rootErrorResult(
     'Invalid root $rootUriString, must be under one of the registered project '
     'roots:\n\n$registered$hint',

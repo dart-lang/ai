@@ -475,6 +475,7 @@ void main() {
     });
 
     test('includes roots tool hint when rootsFallbackEnabled is true', () {
+      fileSystem.directory('/other').createSync(recursive: true);
       final result = validateRootConfig(
         {ParameterNames.root: 'file:///other/'},
         knownRoots: [Root(uri: 'file:///project/')],
@@ -511,6 +512,7 @@ void main() {
     });
 
     test('reports noRootsSet when knownRoots is empty', () {
+      fileSystem.directory('/other').createSync(recursive: true);
       final result = validateRootConfig(
         {ParameterNames.root: 'file:///other/'},
         knownRoots: const [],
@@ -528,6 +530,45 @@ void main() {
           contains('No roots set'),
           contains('`roots` tool'),
           contains('file:///other/'),
+        ),
+      );
+    });
+
+    test('reports path does not exist for missing root paths', () {
+      final noRootsResult = validateRootConfig(
+        {ParameterNames.root: 'file:///missing/'},
+        knownRoots: const [],
+        fileSystem: fileSystem,
+      );
+      expect(
+        noRootsResult.errorResult!.failureReason,
+        CallToolFailureReason.noRootsSet,
+      );
+      expect(
+        (noRootsResult.errorResult!.content.single as TextContent).text,
+        allOf(
+          contains('does not exist'),
+          isNot(contains('pubspec.yaml')),
+          isNot(contains('`roots` tool')),
+        ),
+      );
+
+      final withRootsResult = validateRootConfig(
+        {ParameterNames.root: 'file:///missing/'},
+        knownRoots: [Root(uri: 'file:///project/')],
+        fileSystem: fileSystem,
+      );
+      expect(
+        withRootsResult.errorResult!.failureReason,
+        CallToolFailureReason.invalidRootPath,
+      );
+      expect(
+        (withRootsResult.errorResult!.content.single as TextContent).text,
+        allOf(
+          contains('- file:///project/'),
+          contains('does not exist'),
+          isNot(contains('pubspec.yaml')),
+          isNot(contains('`roots` tool')),
         ),
       );
     });
@@ -755,12 +796,26 @@ void main() {
       final root = await discoverRootForUri('file:///repo/sub', fs);
       expect(root?.uri, 'file:///repo/');
     });
+
+    test('rejects empty, relative, and root-relative file URIs', () async {
+      fileSystem.file('/repo/pkg/pubspec.yaml').createSync(recursive: true);
+      fileSystem.currentDirectory = fileSystem.directory('/repo/pkg');
+      expect(await discoverRootForUri('file:.', fileSystem), isNull);
+      expect(await discoverRootForUri('file://', fileSystem), isNull);
+
+      final windowsFs = MemoryFileSystem(style: FileSystemStyle.windows);
+      windowsFs.file(r'C:\repo\pkg\pubspec.yaml').createSync(recursive: true);
+      windowsFs.currentDirectory = windowsFs.directory(r'C:\repo\pkg');
+      expect(await discoverRootForUri('file:///repo/pkg', windowsFs), isNull);
+    });
   });
 }
 
 class FakeProcessManager extends Fake implements ProcessManager {}
 
+/// A [ForwardingFileSystem] that throws from [type] for [failPath].
 class _ThrowingTypeFileSystem extends ForwardingFileSystem {
+  /// The path that causes [type] to throw.
   final String failPath;
 
   _ThrowingTypeFileSystem(super.delegate, this.failPath);

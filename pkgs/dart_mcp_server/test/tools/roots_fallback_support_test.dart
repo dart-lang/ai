@@ -248,9 +248,6 @@ void main() {
       fileSystem.file('/repo/pkg/pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync('name: pkg\n');
-      fileSystem.file('/repo/pkg/lib/pkg.dart')
-        ..createSync(recursive: true)
-        ..writeAsStringSync('const greeting = "hi";\n');
       fileSystem.directory('/repo/pkg/lib/sub').createSync(recursive: true);
 
       harness = await TestHarness.start(
@@ -270,7 +267,7 @@ void main() {
     test('pub auto-discovers nearest pubspec.yaml root', () async {
       expect(await rootUris(), isEmpty);
 
-      final result = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: PubSupport.pubTool.name,
           arguments: {
@@ -281,14 +278,14 @@ void main() {
           },
         ),
       );
-      expect(result.isError, isNot(true));
       expect(await rootUris(), ['file:///repo/pkg/']);
+      expect(processManager.commandsRan.single.workingDirectory, '/repo/pkg');
     });
 
-    test('dart_fix and dart_format auto-discover root from subdir', () async {
+    test('dart_format auto-discovers root from subdir', () async {
       expect(await rootUris(), isEmpty);
 
-      final formatResult = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.dartFormatTool.name,
           arguments: {
@@ -298,20 +295,27 @@ void main() {
           },
         ),
       );
-      expect(formatResult.isError, isNot(true));
       expect(await rootUris(), ['file:///repo/pkg/']);
+      expect(
+        processManager.commandsRan.single.workingDirectory,
+        '/repo/pkg/lib/sub',
+      );
+    });
 
-      final fixResult = await harness.callTool(
+    test('dart_fix auto-discovers root from subdir', () async {
+      expect(await rootUris(), isEmpty);
+
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.dartFixTool.name,
           arguments: {
             ParameterNames.roots: [
-              {ParameterNames.root: 'file:///repo/pkg'},
+              {ParameterNames.root: 'file:///repo/pkg/lib/sub'},
             ],
           },
         ),
       );
-      expect(fixResult.isError, isNot(true));
+      expect(await rootUris(), ['file:///repo/pkg/']);
     });
 
     test('run_tests auto-discovers root and validates coverage path', () async {
@@ -335,7 +339,7 @@ void main() {
       );
       expect(await rootUris(), ['file:///repo/pkg/']);
 
-      final okResult = await harness.callTool(
+      await harness.callTool(
         CallToolRequest(
           name: DashCliSupport.runTestsTool.name,
           arguments: {
@@ -346,25 +350,6 @@ void main() {
           },
         ),
       );
-      expect(okResult.isError, isNot(true));
-    });
-
-    test('create_project auto-discovers .git root', () async {
-      fileSystem.directory('/git_repo/.git').createSync(recursive: true);
-      fileSystem.directory('/git_repo/apps').createSync(recursive: true);
-
-      final result = await harness.callTool(
-        CallToolRequest(
-          name: DashCliSupport.createProjectTool.name,
-          arguments: {
-            ParameterNames.root: 'file:///git_repo/apps',
-            ParameterNames.directory: 'my_app',
-            ParameterNames.projectType: 'dart',
-          },
-        ),
-      );
-      expect(result.isError, isNot(true));
-      expect(await rootUris(), ['file:///git_repo/']);
     });
 
     test(
@@ -372,7 +357,7 @@ void main() {
       () async {
         fileSystem.directory('/git_repo/.git').createSync(recursive: true);
 
-        final result = await harness.callTool(
+        await harness.callTool(
           CallToolRequest(
             name: DashCliSupport.createProjectTool.name,
             arguments: {
@@ -382,7 +367,6 @@ void main() {
             },
           ),
         );
-        expect(result.isError, isNot(true));
         expect(await rootUris(), ['file:///git_repo/']);
       },
     );

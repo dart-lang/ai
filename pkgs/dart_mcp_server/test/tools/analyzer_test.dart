@@ -681,73 +681,6 @@ void printIt({required int x}) {
       );
     });
 
-    test(
-      'lsp rejects uris outside registered roots without auto-discovering',
-      () async {
-        final pkgA = d.dir('lsp_root_a', [
-          d.file('pubspec.yaml', 'name: lsp_root_a\n'),
-          d.dir('lib', [d.file('main.dart', 'void a() {}\n')]),
-        ]);
-        final pkgB = d.dir('lsp_root_b', [
-          d.file('pubspec.yaml', 'name: lsp_root_b\n'),
-          d.dir('lib', [
-            d.file('main.dart', '/// Greets.\nvoid greet(String name) {}\n'),
-          ]),
-        ]);
-        await pkgA.create();
-        await pkgB.create();
-        final fileBUri = Uri.file(
-          p.join(pkgB.io.path, 'lib', 'main.dart'),
-        ).toString();
-        final server = testHarness.serverConnectionPair.server!;
-
-        // No roots set: does not auto-discover from uri.
-        final noRootsResult = await testHarness.callTool(
-          CallToolRequest(
-            name: DartAnalyzerSupport.lspTool.name,
-            arguments: {
-              ParameterNames.command: LspCommands.hover,
-              ParameterNames.uri: fileBUri,
-              ParameterNames.line: 1,
-              ParameterNames.column: 6,
-            },
-          ),
-          expectError: true,
-        );
-        expect(
-          (noRootsResult.content.single as TextContent).text,
-          contains('No roots set'),
-        );
-        expect(await server.roots, isEmpty);
-
-        // Register pkgA; uri in pkgB is still rejected without auto-adding
-        // pkgB.
-        final rootA = testHarness.rootForPath(pkgA.io.path);
-        testHarness.mcpClient.addRoot(rootA);
-        await pumpEventQueue();
-
-        for (final command in [LspCommands.hover, LspCommands.signatureHelp]) {
-          final outsideResult = await testHarness.callTool(
-            CallToolRequest(
-              name: DartAnalyzerSupport.lspTool.name,
-              arguments: {
-                ParameterNames.command: command,
-                ParameterNames.uri: fileBUri,
-                ParameterNames.line: 1,
-                ParameterNames.column: 6,
-              },
-            ),
-            expectError: true,
-          );
-          expect(
-            (outsideResult.content.single as TextContent).text,
-            contains('not under any registered project root'),
-          );
-        }
-        expect((await server.roots).map((r) => r.uri), [rootA.uri]);
-      },
-    );
-
     Future<String> resolveSymbols(
       String query, {
       List<String>? roots,
@@ -853,77 +786,45 @@ void printIt({required int x}) {
       },
     );
 
-    test(
-      'lsp hover auto-discovers from provided roots and validates uri',
-      () async {
-        final workspace = d.dir('lsp_explicit_parent', [
-          d.dir('.git'),
-          d.dir('nested_pkg', [
-            d.file('pubspec.yaml', 'name: nested_pkg\n'),
-            d.dir('lib', [
-              d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
-            ]),
+    test('lsp hover auto-discovers from provided roots', () async {
+      final workspace = d.dir('lsp_explicit_parent', [
+        d.dir('.git'),
+        d.dir('nested_pkg', [
+          d.file('pubspec.yaml', 'name: nested_pkg\n'),
+          d.dir('lib', [
+            d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
           ]),
-        ]);
-        final other = d.dir('lsp_other_pkg', [
-          d.file('pubspec.yaml', 'name: lsp_other_pkg\n'),
-          d.dir('lib', [d.file('main.dart', 'void other() {}\n')]),
-        ]);
-        await workspace.create();
-        await other.create();
-        final parentRoot = testHarness.rootForPath(workspace.io.path);
-        final fileUri = Uri.file(
-          p.join(workspace.io.path, 'nested_pkg', 'lib', 'main.dart'),
-        ).toString();
-        final otherFileUri = Uri.file(
-          p.join(other.io.path, 'lib', 'main.dart'),
-        ).toString();
-        final server = testHarness.serverConnectionPair.server!;
+        ]),
+      ]);
+      await workspace.create();
+      final parentRoot = testHarness.rootForPath(workspace.io.path);
+      final fileUri = Uri.file(
+        p.join(workspace.io.path, 'nested_pkg', 'lib', 'main.dart'),
+      ).toString();
+      final server = testHarness.serverConnectionPair.server!;
 
-        final result = await testHarness.callToolWithRetry(
-          CallToolRequest(
-            name: DartAnalyzerSupport.lspTool.name,
-            arguments: {
-              ParameterNames.command: LspCommands.hover,
-              ParameterNames.roots: [
-                {ParameterNames.root: parentRoot.uri},
-              ],
-              ParameterNames.uri: fileUri,
-              ParameterNames.line: 1,
-              ParameterNames.column: 6,
-            },
-          ),
-        );
-        expect(
-          (result.content.single as TextContent).text,
-          contains('Explicit root doc.'),
-        );
-        expect((await server.roots).map((r) => r.uri), [parentRoot.uri]);
+      final result = await testHarness.callToolWithRetry(
+        CallToolRequest(
+          name: DartAnalyzerSupport.lspTool.name,
+          arguments: {
+            ParameterNames.command: LspCommands.hover,
+            ParameterNames.roots: [
+              {ParameterNames.root: parentRoot.uri},
+            ],
+            ParameterNames.uri: fileUri,
+            ParameterNames.line: 1,
+            ParameterNames.column: 6,
+          },
+        ),
+      );
+      expect(
+        (result.content.single as TextContent).text,
+        contains('Explicit root doc.'),
+      );
+      expect((await server.roots).map((r) => r.uri), [parentRoot.uri]);
+    });
 
-        // URI outside the provided roots is rejected.
-        final outsideResult = await testHarness.callTool(
-          CallToolRequest(
-            name: DartAnalyzerSupport.lspTool.name,
-            arguments: {
-              ParameterNames.command: LspCommands.hover,
-              ParameterNames.roots: [
-                {ParameterNames.root: parentRoot.uri},
-              ],
-              ParameterNames.uri: otherFileUri,
-              ParameterNames.line: 0,
-              ParameterNames.column: 5,
-            },
-          ),
-          expectError: true,
-        );
-        expect(
-          (outsideResult.content.single as TextContent).text,
-          contains('not under any registered project root'),
-        );
-      },
-    );
-
-    test('lsp rejects invalid, empty, or unmarked roots', () async {
+    test('lsp rejects invalid, empty, or nonexistent roots', () async {
       final server = testHarness.serverConnectionPair.server!;
 
       expect(
@@ -944,10 +845,7 @@ void printIt({required int x}) {
           roots: ['file:///nonexistent_lsp_root_dir'],
           expectError: true,
         ),
-        allOf(
-          contains('No roots set'),
-          contains('no `pubspec.yaml` or `.git` was found'),
-        ),
+        allOf(contains('No roots set'), contains('does not exist')),
       );
       expect(await server.roots, isEmpty);
     });

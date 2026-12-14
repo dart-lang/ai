@@ -129,12 +129,16 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
 
   /// Auto-discovers and registers project roots for any `root` or `roots`
   /// arguments in [request] not already covered by [roots].
+  ///
+  /// When [allowMissing] is `true`, walks up past missing path segments first.
+  /// Returns the updated list of known [Root]s.
   Future<List<Root>> ensureRootsForRequest(
     CallToolRequest request, {
     bool allowMissing = false,
   }) async {
+    final knownRoots = await roots;
     final args = request.arguments;
-    if (args == null) return await roots;
+    if (!rootsFallbackEnabled || args == null) return knownRoots;
 
     final uris = <String>[
       if (args[ParameterNames.root] case final String rootUri) rootUri,
@@ -142,17 +146,7 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
         for (final config in rootConfigs)
           if (config case {ParameterNames.root: final String rootUri}) rootUri,
     ];
-    return ensureRootsForUris(uris, allowMissing: allowMissing);
-  }
-
-  /// Auto-discovers and registers project roots for any `file:` URI in [uris]
-  /// not already under [roots], when [rootsFallbackEnabled] is `true`.
-  Future<List<Root>> ensureRootsForUris(
-    Iterable<String> uris, {
-    bool allowMissing = false,
-  }) async {
-    final knownRoots = await roots;
-    if (!rootsFallbackEnabled || uris.isEmpty) return knownRoots;
+    if (uris.isEmpty) return knownRoots;
 
     final newRoots = <Root>[];
     bool isCovered(String uri) =>
@@ -166,7 +160,7 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
         fileSystem,
         allowMissing: allowMissing,
       );
-      if (discovered != null && !isCovered(discovered.uri)) {
+      if (discovered != null) {
         newRoots.add(discovered);
       }
     }
