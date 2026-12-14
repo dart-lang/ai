@@ -36,9 +36,7 @@ typedef MCPServerFactory =
 /// `resultType`, and, for the requests the caching rules name, carries `ttlMs`
 /// and `cacheScope` unless it is an interim `resources/read` result, which is
 /// not cacheable. The acknowledgement and result for `subscriptions/listen`
-/// carry the request ID under `io.modelcontextprotocol/subscriptionId`.
-/// A listen request is named before delivery by setting
-/// [SubscriptionsSupport.nextSubscriptionId] to that ID. A
+/// carry the request ID under `io.modelcontextprotocol/subscriptionId`. A
 /// field the handler left out is filled in: a `resultType`
 /// left `null` becomes `complete`, a `ttlMs` which is `null` becomes `0`, and
 /// a `cacheScope` which is `null` becomes `private`. The dispatcher cannot
@@ -198,29 +196,13 @@ Future<Map<String, Object?>?> handleRequestScopedMessage(
             }
           case JsonRpc2Kind.response:
             if (!response.isCompleted) {
-              final refusal = _inputRequiredRefusal(
+              _deliverFinalizedResponse(
                 data,
-                method,
-                initialization,
-              );
-              response.complete(
-                refusal == null
-                    ? _withServerFields(
-                      data,
-                      server.implementation,
-                      method,
-                      initialization.protocolVersion,
-                    )
-                    : _rpcErrorResponse(message[Keys.id], refusal),
-              );
-              // A result the schema does not allow here is a bug in the
-              // server. Let it reach the zone the way a frame this dispatcher
-              // cannot process does. The client still gets the refusal above.
-              // Asking for a capability the client left out is not a bug: a
-              // server cannot know what the next client declares.
-              assert(
-                refusal == null || refusal.code != error_code.INTERNAL_ERROR,
-                refusal.message,
+                requestId: message[Keys.id],
+                method: method,
+                initialization: initialization,
+                serverImplementation: server.implementation,
+                deliver: response.complete,
               );
             }
         }
@@ -262,10 +244,6 @@ Future<Map<String, Object?>?> handleRequestScopedMessage(
       // as it would after a dispatched exchange, by closing `inbound` on an
       // empty stream.
       return isRequest ? rejection.serialize(message) : null;
-    }
-    if (server case final SubscriptionsSupport subscriptions
-        when isRequest && method == SubscriptionsListenRequest.methodName) {
-      subscriptions.nextSubscriptionId = RequestId(message[Keys.id]!);
     }
     inbound.add(message);
     if (isRequest) {
@@ -317,6 +295,37 @@ bool _isResponseFor(Map<String, Object?> response, Object? id) {
   return error is Map<String, Object?> &&
       error[Keys.code] is int &&
       error[Keys.message] is String;
+}
+
+/// Validates `input_required` and adds server fields to [response], then
+/// passes it to [deliver].
+void _deliverFinalizedResponse(
+  Map<String, Object?> response, {
+  required Object? requestId,
+  required String method,
+  required MCPServerInitialization initialization,
+  required Implementation serverImplementation,
+  required void Function(Map<String, Object?>) deliver,
+}) {
+  final refusal = _inputRequiredRefusal(response, method, initialization);
+  deliver(
+    refusal == null
+        ? _withServerFields(
+          response,
+          serverImplementation,
+          method,
+          initialization.protocolVersion,
+        )
+        : _rpcErrorResponse(requestId, refusal),
+  );
+  // A result the schema does not allow here is a bug in the server. Let it
+  // reach the zone the way a frame this dispatcher cannot process does. The
+  // client still gets the refusal above. Asking for a capability the client
+  // left out is not a bug: a server cannot know what the next client declares.
+  assert(
+    refusal == null || refusal.code != error_code.INTERNAL_ERROR,
+    refusal.message,
+  );
 }
 
 /// A JSON-RPC error response to the request with the given [id], carrying the
@@ -544,16 +553,7 @@ Map<String, Object?> _withSubscriptionIdOnAcknowledgement(
   if (params is! Map<String, Object?>) return notification;
   final meta = params[Keys.meta];
   if (meta is! Map<String, Object?>?) return notification;
-  return {
-    ...notification,
-    Keys.params: {
-      ...params,
-      Keys.meta: MetaWithSubscriptionId.fromMap({
-        ...?meta,
-        Keys.subscriptionIdMeta: requestId,
-      }),
-    },
-  };
+  return withSubscriptionId(notification, requestId);
 }
 
 /// Returns a copy of [response] with the fields a server on this protocol

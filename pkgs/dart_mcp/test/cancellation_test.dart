@@ -1429,7 +1429,6 @@ final class _SubscriptionHarness {
   }
 
   void listen(int id, {SubscriptionFilter? notifications}) {
-    server.nextSubscriptionId = RequestId(id);
     _toServer.add({
       'jsonrpc': '2.0',
       'id': id,

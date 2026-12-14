@@ -48,8 +48,7 @@ base class _MalformedAckServer extends MCPServer with SubscriptionsSupport {
   Future<SubscriptionsListenResult> handleSubscriptionsListen(
     SubscriptionsListenRequest request,
   ) async {
-    final subscriptionId = nextSubscriptionId!;
-    nextSubscriptionId = null;
+    final subscriptionId = currentRequestId!;
     // Carries the filter, but nothing that names the subscription.
     sendNotification(
       SubscriptionsAcknowledgedNotification.methodName,
@@ -294,22 +293,15 @@ void main() {
     environment.server.handleInitialized();
   });
 
-  /// Opens a subscription for [notifications] and names it on the server the
-  /// way a transport serving this method does.
-  ///
-  /// `listen` returns before the request reaches the server, so the ID it went
-  /// out under is there to name the subscription by.
-  Subscription listen([SubscriptionFilter? notifications]) {
-    final subscription = environment.serverConnection.listen(
-      notifications ?? SubscriptionFilter(toolsListChanged: true),
-      meta: MetaWithRequestEnvelope(
-        protocolVersion: ProtocolVersion.v2026_07_28,
-        capabilities: environment.client.capabilities,
-      ),
-    );
-    environment.server.nextSubscriptionId = subscription.id;
-    return subscription;
-  }
+  /// Opens a subscription for [notifications].
+  Subscription listen([SubscriptionFilter? notifications]) =>
+      environment.serverConnection.listen(
+        notifications ?? SubscriptionFilter(toolsListChanged: true),
+        meta: MetaWithRequestEnvelope(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          capabilities: environment.client.capabilities,
+        ),
+      );
 
   /// Sends a tools-list change from the server under [subscriptionId], as
   /// a server stamps every message it sends on a subscription.
@@ -1243,7 +1235,6 @@ void main() {
         capabilities: malformed.client.capabilities,
       ),
     );
-    malformed.server.nextSubscriptionId = subscription.id;
     await pumpEventQueue();
 
     await expectLater(
@@ -1267,10 +1258,9 @@ void main() {
   });
 
   test('reports a refused subscription on both of its ends', () async {
-    // A transport that does not name the subscription gets the request
-    // refused, and neither end of the handle may hang on that.
+    // A malformed filter is refused, and neither end of the handle should hang.
     final subscription = environment.serverConnection.listen(
-      SubscriptionFilter(toolsListChanged: true),
+      SubscriptionFilter.fromMap({Keys.toolsListChanged: 'yes'}),
       meta: MetaWithRequestEnvelope(
         protocolVersion: ProtocolVersion.v2026_07_28,
         capabilities: environment.client.capabilities,

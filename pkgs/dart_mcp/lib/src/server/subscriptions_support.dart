@@ -6,10 +6,8 @@ part of 'server.dart';
 
 /// A mixin for MCP servers which serve `subscriptions/listen` requests.
 ///
-/// Stamps the subscription ID on the acknowledgement and holds the request
-/// until shutdown. A `package:json_rpc_2` handler does not receive that ID,
-/// so a transport sets [nextSubscriptionId] before delivering the request.
-/// [handleRequestScopedMessage] does. A request without one is refused.
+/// Stamps the incoming request's JSON-RPC ID on the acknowledgement and holds
+/// the request until shutdown or cancellation.
 ///
 /// See https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions.
 base mixin SubscriptionsSupport on MCPServer {
@@ -21,14 +19,6 @@ base mixin SubscriptionsSupport on MCPServer {
 
   /// Listens for cancellations naming one of [_subscriptions].
   StreamSubscription<CancelledNotification>? _cancellationSubscription;
-
-  /// The ID the next `subscriptions/listen` request opens its subscription
-  /// under.
-  ///
-  /// A handler cannot read the JSON-RPC ID of the request it answers, and a
-  /// subscription is named by that ID. The transport serving the request sets
-  /// this before delivering it. Leaving it `null` refuses the request.
-  RequestId? nextSubscriptionId;
 
   /// Advertises every registered capability, since this server serves the
   /// `subscriptions/listen` requests a client opens to hear those
@@ -104,13 +94,12 @@ base mixin SubscriptionsSupport on MCPServer {
   /// [ResourcesSupport.updateResource] reaches the client that asked for it.
   ///
   /// Throws an [RpcException] with `-32602` if the filter is not the shape
-  /// the schema describes, and `-32600` if [nextSubscriptionId] is missing
-  /// or already names an open subscription.
+  /// the schema describes, and `-32600` if no incoming request ID is active
+  /// or it already names an open subscription.
   FutureOr<SubscriptionsListenResult> handleSubscriptionsListen(
     SubscriptionsListenRequest request,
   ) async {
-    final subscriptionId = nextSubscriptionId;
-    nextSubscriptionId = null;
+    final subscriptionId = currentRequestId;
     final fields = request as Map<String, Object?>;
     final notifications = fields[Keys.notifications];
     if (notifications is! Map<String, Object?>) {

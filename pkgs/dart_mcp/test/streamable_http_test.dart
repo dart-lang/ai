@@ -332,6 +332,70 @@ void main() {
       await Future.wait([channel.stream.first, observed.future]);
     });
 
+    test('stamps logLevel in _meta when provided and honors per-request '
+        'override', () async {
+      final wireServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => wireServer.close(force: true));
+      final observedLevels = <Object?>[];
+      final observed = Completer<void>();
+      wireServer.listen((request) async {
+        final sent =
+            jsonDecode(await utf8.decodeStream(request))
+                as Map<String, Object?>;
+        try {
+          final meta =
+              (sent[Keys.params] as Map<String, Object?>)[Keys.meta]
+                  as Map<String, Object?>;
+          observedLevels.add(meta[Keys.logLevelMeta]);
+          if (observedLevels.length == 2) observed.complete();
+        } catch (error, stackTrace) {
+          if (!observed.isCompleted) {
+            observed.completeError(error, stackTrace);
+          }
+        } finally {
+          request.response
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode({
+                Keys.jsonrpc: '2.0',
+                Keys.id: sent[Keys.id],
+                Keys.result: <String, Object?>{},
+              }),
+            );
+          await request.response.close();
+        }
+      });
+
+      final channel = streamableHttpClientChannel(
+        Uri.http('${wireServer.address.host}:${wireServer.port}', '/mcp'),
+        protocolVersion: ProtocolVersion.v2026_07_28,
+        clientCapabilities: ClientCapabilities(),
+        logLevel: LoggingLevel.debug,
+      );
+      addTearDown(() => channel.sink.close());
+      final responses = channel.stream.take(2).toList();
+
+      channel.sink.add({
+        Keys.jsonrpc: '2.0',
+        Keys.id: 1,
+        Keys.method: 'test/request',
+      });
+      channel.sink.add({
+        Keys.jsonrpc: '2.0',
+        Keys.id: 2,
+        Keys.method: 'test/request',
+        Keys.params: {
+          Keys.meta: {Keys.logLevelMeta: LoggingLevel.error.name},
+        },
+      });
+
+      await Future.wait<Object?>([responses, observed.future]);
+      expect(
+        observedLevels,
+        unorderedEquals([LoggingLevel.debug.name, LoggingLevel.error.name]),
+      );
+    });
+
     test('posts request metadata and emits the JSON response', () async {
       final wireServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => wireServer.close(force: true));
@@ -4912,6 +4976,43 @@ void main() {
         expect(servers, isEmpty);
       }
     });
+
+    test(
+      'rejects malformed capability sub-objects and clientInfo fields',
+      () async {
+        for (final capabilities in <Map<String, Object?>>[
+          {Keys.roots: true},
+          {
+            Keys.roots: {Keys.listChanged: 'yes'},
+          },
+          {Keys.sampling: 1},
+          {Keys.elicitation: <Object?>[]},
+          {Keys.experimental: 'bad'},
+        ]) {
+          final (status, _, text) = await post(
+            headers: headers(listTools),
+            json: body(listTools, capabilities: capabilities),
+          );
+          expect(status, 400);
+          expect(errorCode(text), error_code.INVALID_PARAMS);
+          expect(servers, isEmpty);
+        }
+
+        final malformedClientInfo = body(listTools);
+        final meta =
+            (malformedClientInfo[Keys.params] as Map<String, Object?>)[Keys
+                    .meta]
+                as Map<String, Object?>;
+        meta[Keys.clientInfoMeta] = {Keys.name: 5, Keys.version: '1.0'};
+        final (status, _, text) = await post(
+          headers: headers(listTools),
+          json: malformedClientInfo,
+        );
+        expect(status, 400);
+        expect(errorCode(text), error_code.INVALID_PARAMS);
+        expect(servers, isEmpty);
+      },
+    );
 
     test('rejects a request without an envelope', () async {
       final (status, _, text) = await post(

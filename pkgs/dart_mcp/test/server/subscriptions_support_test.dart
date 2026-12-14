@@ -9,6 +9,7 @@ import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp/src/utils/constants.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
 import 'package:json_rpc_2/json_rpc_2.dart';
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import '../test_utils.dart';
@@ -73,40 +74,36 @@ void main() {
     environment.server.handleInitialized();
   });
 
-  /// Opens a subscription the way a transport serving this method does, by
-  /// naming it before the request reaches the handler.
+  /// Opens a subscription over the connection.
   Future<SubscriptionsListenResult> listen({
-    String? named,
     SubscriptionFilter? notifications,
-  }) {
-    environment.server.nextSubscriptionId =
-        named == null ? null : RequestId(named);
-    return environment.serverConnection.sendRequest(
-      SubscriptionsListenRequest.methodName,
-      request: SubscriptionsListenRequest(
-        notifications:
-            notifications ?? SubscriptionFilter(toolsListChanged: true),
-        meta: MetaWithRequestEnvelope(
-          protocolVersion: ProtocolVersion.v2026_07_28,
-          capabilities: environment.client.capabilities,
-        ),
+  }) => environment.serverConnection.sendRequest(
+    SubscriptionsListenRequest.methodName,
+    request: SubscriptionsListenRequest(
+      notifications:
+          notifications ?? SubscriptionFilter(toolsListChanged: true),
+      meta: MetaWithRequestEnvelope(
+        protocolVersion: ProtocolVersion.v2026_07_28,
+        capabilities: environment.client.capabilities,
       ),
-    );
-  }
+    ),
+  );
 
   test(
-    'stamps the id on the acknowledgement and holds until shutdown',
+    'stamps the request id on the acknowledgement and holds until shutdown',
     () async {
-      final listening = listen(named: 'a');
+      final listening = listen();
       var completed = false;
       unawaited(listening.then((_) => completed = true));
       await pumpEventQueue(times: 20);
 
       expect(acknowledgements, hasLength(1));
+      final subscriptionId =
+          acknowledgements.single.meta[Keys.subscriptionIdMeta];
       expect(
-        acknowledgements.single.meta[Keys.subscriptionIdMeta],
-        'a',
-        reason: 'the mixin stamps the id, it does not wait for HTTP to do it',
+        subscriptionId,
+        isNotNull,
+        reason: 'the mixin stamps the request id without transport help',
       );
       expect(
         completed,
@@ -117,16 +114,23 @@ void main() {
       unawaited(environment.server.shutdown());
       expect(
         (await listening.timeout(const Duration(seconds: 5))).subscriptionId,
-        'a',
+        subscriptionId,
       );
       expect(completed, isTrue);
     },
   );
 
-  test('refuses a request the transport did not name, and stays open for the '
-      'next one', () async {
+  test('refuses a call without an active incoming request id', () async {
     await expectLater(
-      listen(),
+      () => environment.server.handleSubscriptionsListen(
+        SubscriptionsListenRequest(
+          notifications: SubscriptionFilter(toolsListChanged: true),
+          meta: MetaWithRequestEnvelope(
+            protocolVersion: ProtocolVersion.v2026_07_28,
+            capabilities: environment.client.capabilities,
+          ),
+        ),
+      ),
       throwsA(
         isA<RpcException>()
             .having((e) => e.code, 'code', error_code.INVALID_REQUEST)
@@ -138,13 +142,6 @@ void main() {
       isEmpty,
       reason: 'a refused request opens nothing',
     );
-
-    final listening = listen(named: 'a');
-    await pumpEventQueue();
-    expect(acknowledgements, hasLength(1));
-
-    await environment.server.shutdown();
-    expect((await listening).subscriptionId, 'a');
   });
 
   test('arms an acknowledged resource subscription', () async {
@@ -163,10 +160,11 @@ void main() {
     addTearDown(updates.cancel);
 
     final listening = listen(
-      named: 'a',
       notifications: SubscriptionFilter(resourceSubscriptions: [watched.uri]),
     );
     await pumpEventQueue();
+    final subscriptionId =
+        acknowledgements.single.meta[Keys.subscriptionIdMeta];
     expect(acknowledgements.single.notifications?.resourceSubscriptions, [
       watched.uri,
     ]);
@@ -179,11 +177,10 @@ void main() {
     ], reason: 'a resource the acknowledged filter leaves out sends nothing');
 
     await environment.server.shutdown();
-    expect((await listening).subscriptionId, 'a');
+    expect((await listening).subscriptionId, subscriptionId);
   });
 
-  test('does not keep a reserved id after a malformed filter', () async {
-    environment.server.nextSubscriptionId = RequestId('leaked');
+  test('rejects a malformed filter', () async {
     await expectLater(
       environment.serverConnection.sendRequest(
         SubscriptionsListenRequest.methodName,
@@ -199,33 +196,71 @@ void main() {
         ),
       ),
     );
-    expect(
-      environment.server.nextSubscriptionId,
-      isNull,
-      reason: 'a rejected request must not name the next one',
-    );
   });
 
   test(
     'refuses a duplicate subscription id and keeps the first open',
     () async {
-      final first = listen(named: 'a');
-      await pumpEventQueue();
+      final toServer = StreamController<Map<String, Object?>>();
+      final fromServer = StreamController<Map<String, Object?>>();
+      addTearDown(toServer.close);
+      addTearDown(fromServer.close);
 
-      await expectLater(
-        listen(named: 'a'),
-        throwsA(
-          isA<RpcException>().having(
-            (e) => e.code,
-            'code',
-            error_code.INVALID_REQUEST,
-          ),
+      final server = _SubscribingServer(
+        StreamChannel.withCloseGuarantee(toServer.stream, fromServer.sink),
+      );
+      addTearDown(server.shutdown);
+      await server.initialize(
+        MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: ClientCapabilities(),
         ),
       );
-      expect(acknowledgements, hasLength(1));
+      server.handleInitialized();
 
-      await environment.server.shutdown();
-      expect((await first).subscriptionId, 'a');
+      final sent = <Map<String, Object?>>[];
+      final sub = fromServer.stream.listen(sent.add);
+      addTearDown(sub.cancel);
+
+      Map<String, Object?> listenRequest() => {
+        Keys.jsonrpc: '2.0',
+        Keys.id: 'dup',
+        Keys.method: SubscriptionsListenRequest.methodName,
+        Keys.params: SubscriptionsListenRequest(
+          notifications: SubscriptionFilter(toolsListChanged: true),
+          meta: MetaWithRequestEnvelope(
+            protocolVersion: ProtocolVersion.v2026_07_28,
+            capabilities: ClientCapabilities(),
+          ),
+        ),
+      };
+
+      toServer.add(listenRequest());
+      await pumpEventQueue();
+      expect(
+        sent.where(
+          (m) =>
+              m[Keys.method] ==
+              SubscriptionsAcknowledgedNotification.methodName,
+        ),
+        hasLength(1),
+      );
+
+      toServer.add(listenRequest());
+      await pumpEventQueue();
+      final errorResponse = sent.firstWhere((m) => m.containsKey(Keys.error));
+      expect(
+        (errorResponse[Keys.error] as Map)[Keys.code],
+        error_code.INVALID_REQUEST,
+      );
+
+      await server.shutdown();
+      final resultResponse = sent.firstWhere((m) => m.containsKey(Keys.result));
+      expect(
+        ((resultResponse[Keys.result] as Map)[Keys.meta] as Map)[Keys
+            .subscriptionIdMeta],
+        'dup',
+      );
     },
   );
 }

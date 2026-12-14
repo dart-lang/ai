@@ -15,6 +15,7 @@ import '../api/api.dart';
 import '../shared.dart';
 import '../utils/constants.dart';
 import '../utils/json_rpc_2_object.dart';
+import '../utils/request_envelope.dart';
 
 part 'completions_support.dart';
 part 'elicitation_request_support.dart';

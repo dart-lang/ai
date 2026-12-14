@@ -14,28 +14,30 @@ import '../api/api.dart';
 import '../shared.dart';
 import '../utils/constants.dart';
 import '../utils/json_rpc_2_object.dart';
+import '../utils/request_envelope.dart';
 import '../utils/sse.dart' show sseMessageStream;
 import '../utils/streamable_http.dart';
 
 /// Creates a [StreamChannel] that POSTs each JSON-RPC message to [uri].
 ///
 /// [protocolVersion] must have [ProtocolVersion.supportsStreamableHttp] and is
-/// written to `_meta` and `MCP-Protocol-Version`. [clientCapabilities] and
-/// [clientInfo] merge into `_meta`. JSON replies use `jsonDecode` and SSE
-/// replies use [sseMessageStream]. A failed POST is a JSON-RPC error for that
-/// request ID, or an error on the channel itself when it carried a
-/// notification. Notifications have no ID to carry an error. A response
-/// stream that ends without answering the request fails it the same way. A
-/// `202` on a notification is not an inbound message. Valid `x-mcp-header`
-/// annotations from `tools/list` are mirrored on later `tools/call` requests.
-/// Invalid tool definitions are dropped. The [headers] map is written to each
-/// POST, and the protocol's own headers override it. Does not send
-/// `initialize`.
+/// written to `_meta` and `MCP-Protocol-Version`. [clientCapabilities],
+/// [clientInfo], and [logLevel] merge into `_meta`. JSON replies use
+/// `jsonDecode` and SSE replies use [sseMessageStream]. A failed POST is a
+/// JSON-RPC error for that request ID, or an error on the channel itself when
+/// it carried a notification. Notifications have no ID to carry an error. A
+/// response stream that ends without answering the request fails it the same
+/// way. A `202` on a notification is not an inbound message. Valid
+/// `x-mcp-header` annotations from `tools/list` are mirrored on later
+/// `tools/call` requests. Invalid tool definitions are dropped. The [headers]
+/// map is written to each POST, and the protocol's own headers override it.
+/// Does not send `initialize`.
 StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
   Uri uri, {
   required ProtocolVersion protocolVersion,
   required ClientCapabilities clientCapabilities,
   Implementation? clientInfo,
+  LoggingLevel? logLevel,
   Map<String, String>? headers,
 }) {
   if (!protocolVersion.supportsStreamableHttp) {
@@ -55,6 +57,12 @@ StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
   // message forwards and a capability set later still reaches the server.
   ClientCapabilities.fromMap(clientCapabilities as Map<String, Object?>);
 
+  final initialization = MCPServerInitialization(
+    protocolVersion: protocolVersion,
+    clientCapabilities: clientCapabilities,
+    clientInfo: clientInfo,
+    logLevel: logLevel,
+  );
   final controller = StreamChannelController<Map<String, Object?>>();
   final httpClient = HttpClient();
   final state = _StreamableHttpClientState();
@@ -65,9 +73,7 @@ StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
           httpClient,
           uri,
           message,
-          protocolVersion,
-          clientCapabilities,
-          clientInfo,
+          initialization,
           headers,
           state,
         ),
@@ -85,9 +91,7 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
   HttpClient httpClient,
   Uri uri,
   Map<String, Object?> message,
-  ProtocolVersion protocolVersion,
-  ClientCapabilities clientCapabilities,
-  Implementation? clientInfo,
+  MCPServerInitialization initialization,
   Map<String, String>? headers,
   _StreamableHttpClientState state,
 ) async* {
@@ -106,18 +110,13 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
     }
 
     final params = (message[Keys.params] as Map?)?.cast<String, Object?>();
-    final meta = (params?[Keys.meta] as Map?)?.cast<String, Object?>();
     final body = <String, Object?>{
       ...message,
-      Keys.params: <String, Object?>{
-        ...?params,
-        Keys.meta: <String, Object?>{
-          ...?meta,
-          Keys.protocolVersionMeta: protocolVersion.versionString,
-          Keys.clientCapabilitiesMeta: clientCapabilities,
-          if (clientInfo != null) Keys.clientInfoMeta: clientInfo,
-        },
-      },
+      Keys.params: withRequestEnvelopeParams(
+        params,
+        initialization,
+        overrideIdentity: true,
+      ),
     };
 
     final nameParam =
@@ -152,7 +151,10 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
         HttpHeaders.acceptHeader,
         '${ContentType.json.mimeType}, $eventStreamMimeType',
       )
-      ..set(protocolVersionHeader, protocolVersion.versionString);
+      ..set(
+        protocolVersionHeader,
+        initialization.protocolVersion.versionString,
+      );
 
     if (object.kind == JsonRpc2Kind.request) {
       request.headers.set(mcpMethodHeader, method);
