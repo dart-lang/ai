@@ -62,6 +62,9 @@
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 - Compare `const` values structurally in `Schema.validate`, so an equal JSON
   object or array matches, and make a `null` const accept only `null`.
+- Support request-scoped transports (such as `streamableHttpClientChannel`) in
+  `ServerConnection.initializeAcrossVersions`: `clientInfo` is optional,
+  legacy fallback is skipped, and legacy protocol versions are rejected.
 
 ## 0.6.0-beta.0
 

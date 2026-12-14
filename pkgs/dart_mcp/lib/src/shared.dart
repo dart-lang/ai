@@ -25,6 +25,12 @@ abstract interface class RequestCancellation {
   Future<void> cancelRequest(RequestId requestId);
 }
 
+/// Marks a channel that only supports request-scoped protocol revisions.
+abstract interface class RequestScopedChannel {
+  /// The protocol version this channel sends on every request.
+  ProtocolVersion get protocolVersion;
+}
+
 /// Holds the ID and deferred channel write captured while one request encodes.
 final class _CapturedRequest {
   RequestId? id;

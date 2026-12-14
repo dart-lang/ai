@@ -77,7 +77,11 @@ StreamChannel<Map<String, Object?>> streamableHttpClientChannel(
         onError: controller.local.sink.addError,
         onDone: controller.local.sink.close,
       );
-  return _StreamableHttpClientChannel(controller.foreign, state);
+  return _StreamableHttpClientChannel(
+    controller.foreign,
+    state,
+    protocolVersion,
+  );
 }
 
 /// Sends one JSON-RPC [message] and emits each message in its response.
@@ -258,13 +262,20 @@ Stream<Map<String, Object?>> _sendStreamableHttpMessage(
   }
 }
 
-/// Adds per-request cancellation to a streamable HTTP channel.
+/// Adds per-request cancellation and marks the channel as request-scoped.
 final class _StreamableHttpClientChannel
     extends DelegatingStreamChannel<Map<String, Object?>>
-    implements RequestCancellation {
-  _StreamableHttpClientChannel(super.channel, this._state);
+    implements RequestCancellation, RequestScopedChannel {
+  _StreamableHttpClientChannel(
+    super.channel,
+    this._state,
+    this.protocolVersion,
+  );
 
   final _StreamableHttpClientState _state;
+
+  @override
+  final ProtocolVersion protocolVersion;
 
   @override
   Future<void> cancelRequest(RequestId requestId) =>
@@ -273,13 +284,21 @@ final class _StreamableHttpClientChannel
   @override
   StreamChannel<Map<String, Object?>> changeStream(
     Stream<Map<String, Object?>> Function(Stream<Map<String, Object?>>) change,
-  ) => _StreamableHttpClientChannel(super.changeStream(change), _state);
+  ) => _StreamableHttpClientChannel(
+    super.changeStream(change),
+    _state,
+    protocolVersion,
+  );
 
   @override
   StreamChannel<Map<String, Object?>> changeSink(
     StreamSink<Map<String, Object?>> Function(StreamSink<Map<String, Object?>>)
     change,
-  ) => _StreamableHttpClientChannel(super.changeSink(change), _state);
+  ) => _StreamableHttpClientChannel(
+    super.changeSink(change),
+    _state,
+    protocolVersion,
+  );
 }
 
 /// Tracks request state shared by the POSTs on one client channel.

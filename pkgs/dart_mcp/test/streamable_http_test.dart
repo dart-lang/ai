@@ -10,7 +10,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dart_mcp/client.dart' show SubscriptionNotification;
+import 'package:dart_mcp/client.dart'
+    show ServerConnection, SubscriptionNotification;
 import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp/src/utils/constants.dart';
 import 'package:dart_mcp/src/utils/streamable_http.dart';
@@ -3118,6 +3119,167 @@ void main() {
 
       expect((await connection.listTools()).tools, isEmpty);
       expect(requestCount, 2, reason: 'the shared client channel remains open');
+    });
+  });
+
+  group('initializeAcrossVersions on streamableHttpClientChannel', () {
+    Future<ServerConnection> connect(
+      void Function(HttpRequest request) onRequest, {
+      Implementation? clientInfo,
+      bool wrapChannel = false,
+    }) async {
+      final host = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => host.close(force: true));
+      host.listen(onRequest);
+      final client = TestMCPClient();
+      addTearDown(client.shutdown);
+      var channel = streamableHttpClientChannel(
+        Uri.http('${host.address.host}:${host.port}', '/mcp'),
+        protocolVersion: ProtocolVersion.v2026_07_28,
+        clientCapabilities: client.capabilities,
+        clientInfo: clientInfo,
+      );
+      if (wrapChannel) {
+        channel = channel
+            .changeStream((stream) => stream)
+            .changeSink((sink) => sink);
+      }
+      return client.connectServer(channel);
+    }
+
+    test('succeeds without clientInfo across supported wrappers', () async {
+      final connection = await connect(
+        (request) => handleStreamableHttpRequest(request, _EquippedServer.new),
+        wrapChannel: true,
+      );
+
+      final initialized = await connection.initializeAcrossVersions(
+        MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: ClientCapabilities(),
+        ),
+      );
+
+      expect(initialized.protocolVersion, ProtocolVersion.v2026_07_28);
+      expect(initialized.serverInfo?.name, 'equipped test server');
+      expect(connection.protocolVersion, ProtocolVersion.v2026_07_28);
+      expect(connection.serverCapabilities, same(initialized.capabilities));
+      expect(connection.serverInfo?.name, 'equipped test server');
+    });
+
+    test('does not fall back on HTTP errors', () async {
+      final methods = <String?>[];
+      final connection = await connect((request) async {
+        final body =
+            jsonDecode(await utf8.decodeStream(request))
+                as Map<String, Object?>;
+        methods.add(body[Keys.method] as String?);
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..write('missing');
+        await request.response.close();
+      }, clientInfo: Implementation(name: 'test client', version: '0.1.0'));
+
+      await expectLater(
+        connection.initializeAcrossVersions(
+          MCPServerInitialization(
+            protocolVersion: ProtocolVersion.v2026_07_28,
+            clientCapabilities: ClientCapabilities(),
+            clientInfo: Implementation(name: 'test client', version: '0.1.0'),
+          ),
+        ),
+        throwsA(isA<RpcException>()),
+      );
+      expect(methods, [DiscoverRequest.methodName]);
+    });
+
+    test('rethrows protocol refusals without falling back', () async {
+      final methods = <String?>[];
+      final connection = await connect((request) async {
+        final body =
+            jsonDecode(await utf8.decodeStream(request))
+                as Map<String, Object?>;
+        methods.add(body[Keys.method] as String?);
+        request.response
+          ..statusCode = HttpStatus.badRequest
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              Keys.jsonrpc: '2.0',
+              Keys.id: body[Keys.id],
+              Keys.error: {
+                Keys.code: McpErrorCodes.unsupportedProtocolVersion,
+                Keys.message: 'Unsupported version',
+              },
+            }),
+          );
+        await request.response.close();
+      });
+
+      await expectLater(
+        connection.initializeAcrossVersions(
+          MCPServerInitialization(
+            protocolVersion: ProtocolVersion.v2026_07_28,
+            clientCapabilities: ClientCapabilities(),
+          ),
+        ),
+        throwsA(
+          isA<RpcException>().having(
+            (e) => e.code,
+            'code',
+            McpErrorCodes.unsupportedProtocolVersion,
+          ),
+        ),
+      );
+      expect(methods, [DiscoverRequest.methodName]);
+    });
+
+    test('rejects legacy versions', () async {
+      var requestCount = 0;
+      final connection = await connect((request) {
+        requestCount++;
+        request.response.close();
+      });
+
+      await expectLater(
+        connection.initializeAcrossVersions(
+          MCPServerInitialization(
+            protocolVersion: ProtocolVersion.v2025_11_25,
+            clientCapabilities: ClientCapabilities(),
+          ),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(requestCount, 0);
+    });
+
+    test('rethrows TimeoutException without falling back', () async {
+      final methods = <String?>[];
+      final requestReceived = Completer<void>();
+      final responseCompleter = Completer<void>();
+      addTearDown(() {
+        if (!responseCompleter.isCompleted) responseCompleter.complete();
+      });
+      final connection = await connect((request) async {
+        final body =
+            jsonDecode(await utf8.decodeStream(request))
+                as Map<String, Object?>;
+        methods.add(body[Keys.method] as String?);
+        if (!requestReceived.isCompleted) requestReceived.complete();
+        await responseCompleter.future;
+        await request.response.close();
+      });
+
+      final future = connection.initializeAcrossVersions(
+        MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: ClientCapabilities(),
+        ),
+        discoverTimeout: const Duration(milliseconds: 50),
+      );
+      await requestReceived.future;
+      await expectLater(future, throwsA(isA<TimeoutException>()));
+      expect(methods, [DiscoverRequest.methodName]);
     });
   });
 
