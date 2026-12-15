@@ -603,7 +603,7 @@ extension SchemaValidation on Schema {
     final effectiveType = type ?? inheritedType;
     final localEvaluatedProperties =
         data is Map<String, Object?> ? <String>{} : null;
-    final localEvaluatedItems = data is List<dynamic> ? <int>{} : null;
+    final localEvaluatedItems = data is List<Object?> ? <int>{} : null;
 
     // Validate data against the non-combinator keywords of the current schema
     // ('this').
@@ -770,7 +770,7 @@ extension SchemaValidation on Schema {
       }
     }
 
-    if (data is List<dynamic> && localEvaluatedItems != null) {
+    if (data is List<Object?> && localEvaluatedItems != null) {
       if (_value[Keys.unevaluatedItems] case final bool unevalItems) {
         if (!unevalItems) {
           for (var i = 0; i < data.length; i++) {
