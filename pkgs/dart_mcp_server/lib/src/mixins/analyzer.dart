@@ -495,13 +495,13 @@ base mixin DartAnalyzerSupport
         final path = fileSystem.path.normalize(
           fileSystem.path.fromUri(Uri.parse(root.uri)),
         );
-        var isDir = false;
+        var isDirectory = false;
         try {
-          isDir = await fileSystem.type(path) == FileSystemEntityType.directory;
+          isDirectory = await fileSystem.isDirectory(path);
         } on FileSystemException {
           // Treat unreadable or invalid paths as non-existent.
         }
-        if (!isDir) {
+        if (!isDirectory) {
           return rootErrorResult(
             'Root `${root.uri}` is not an existing directory.',
             CallToolFailureReason.invalidRootPath,
