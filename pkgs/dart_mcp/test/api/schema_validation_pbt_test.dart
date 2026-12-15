@@ -433,25 +433,8 @@ void main() {
           final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedProperties(base, data);
-          switch (kind) {
-            case 'allOf':
-            case 'anyOf':
-              if (aOk) {
-                evaluated.addAll(_directEvaluatedProperties(subA, data));
-              }
-              if (bOk) {
-                evaluated.addAll(_directEvaluatedProperties(subB, data));
-              }
-            case 'oneOf':
-              if (aOk != bOk) {
-                evaluated.addAll(
-                  _directEvaluatedProperties(aOk ? subA : subB, data),
-                );
-              }
-            case 'not':
-              // `not` sub-schemas never contribute annotations.
-              break;
-          }
+          if (aOk) evaluated.addAll(_directEvaluatedProperties(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedProperties(subB, data));
 
           final expectedValid =
               baseOk && combinatorOk && data.keys.every(evaluated.contains);
@@ -499,21 +482,8 @@ void main() {
           final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedItems(base, data);
-          switch (kind) {
-            case 'allOf':
-            case 'anyOf':
-              if (aOk) evaluated.addAll(_directEvaluatedItems(subA, data));
-              if (bOk) evaluated.addAll(_directEvaluatedItems(subB, data));
-            case 'oneOf':
-              if (aOk != bOk) {
-                evaluated.addAll(
-                  _directEvaluatedItems(aOk ? subA : subB, data),
-                );
-              }
-            case 'not':
-              // `not` sub-schemas never contribute annotations.
-              break;
-          }
+          if (aOk) evaluated.addAll(_directEvaluatedItems(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedItems(subB, data));
 
           final expectedValid =
               baseOk && combinatorOk && evaluated.length == data.length;
