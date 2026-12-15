@@ -252,6 +252,7 @@ base mixin DashCliSupport
       knownRoots: await ensureRootsForRequest(request, allowMissing: true),
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
+      allowMissing: true,
     );
   }
 

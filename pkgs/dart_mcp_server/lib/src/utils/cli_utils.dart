@@ -156,6 +156,7 @@ Future<CallToolResult> runCommandInRoot(
   List<String> defaultPaths = const <String>[],
   required Sdk sdk,
   bool rootsFallbackEnabled = true,
+  bool allowMissing = false,
 }) async {
   rootConfig ??= request.arguments;
   final validated = validateRootConfig(
@@ -164,6 +165,7 @@ Future<CallToolResult> runCommandInRoot(
     fileSystem: fileSystem,
     knownRoots: knownRoots,
     rootsFallbackEnabled: rootsFallbackEnabled,
+    allowMissing: allowMissing,
   );
   if (validated.errorResult case final error?) return error;
 
@@ -267,6 +269,7 @@ validateRootConfig(
   required FileSystem fileSystem,
   required List<Root> knownRoots,
   bool rootsFallbackEnabled = true,
+  bool allowMissing = false,
 }) {
   final rootUriString = rootConfig?[ParameterNames.root] as String?;
   if (rootUriString == null) {
@@ -309,11 +312,13 @@ validateRootConfig(
   );
   if (knownRoot == null) {
     var pathExists = true;
-    try {
-      pathExists =
-          fileSystem.typeSync(rawPath) != FileSystemEntityType.notFound;
-    } on FileSystemException {
-      // Assume the path exists if it cannot be inspected.
+    if (!allowMissing) {
+      try {
+        pathExists =
+            fileSystem.typeSync(rawPath) != FileSystemEntityType.notFound;
+      } on FileSystemException {
+        // Assume the path exists if it cannot be inspected.
+      }
     }
     return (
       root: null,

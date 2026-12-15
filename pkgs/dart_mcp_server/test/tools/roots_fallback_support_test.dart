@@ -371,6 +371,32 @@ void main() {
       },
     );
 
+    test(
+      'create_project suggests roots tool for a missing dir without markers',
+      () async {
+        final result = await harness.callTool(
+          CallToolRequest(
+            name: DashCliSupport.createProjectTool.name,
+            arguments: {
+              ParameterNames.root: 'file:///plain/new_app',
+              ParameterNames.directory: '.',
+              ParameterNames.projectType: 'dart',
+            },
+          ),
+          expectError: true,
+        );
+        expect(
+          (result.content.single as TextContent).text,
+          allOf(
+            contains('No roots set'),
+            contains('no `pubspec.yaml` or `.git` was found'),
+            contains('`roots` tool'),
+            isNot(contains('does not exist')),
+          ),
+        );
+      },
+    );
+
     test('read_package_uris auto-discovers root from subdir', () async {
       final pkgDir = d.dir('read_pkg', [
         d.file('pubspec.yaml', 'name: read_pkg\n'),
