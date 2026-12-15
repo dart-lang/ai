@@ -62,6 +62,7 @@ Gen<Object?> _hostileData() {
   ]);
 }
 
+/// Generates primitive and `const` schemas.
 Gen<Schema> _leafSchema() {
   final strSchema = combine3(
     oneOf([null_, integer(min: 0, max: 4)]),
@@ -114,6 +115,7 @@ Gen<Schema> _leafSchema() {
   ]);
 }
 
+/// Generates nested object, list, and combinator schemas up to [maxDepth].
 Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
   return recursive<Schema>(_leafSchema(), (child) {
@@ -187,6 +189,7 @@ Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
   }, maxDepth: maxDepth);
 }
 
+/// Generates flat [ObjectSchema]s with primitive properties.
 Gen<ObjectSchema> _simpleObjectSchema({
   bool allowUnevaluatedProperties = false,
 }) {
@@ -210,6 +213,7 @@ Gen<ObjectSchema> _simpleObjectSchema({
   );
 }
 
+/// Generates flat [ListSchema]s with primitive items.
 Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
   final itemVal = oneOf([
     constant<Schema>(Schema.int()),
@@ -264,6 +268,7 @@ Set<int> _directEvaluatedItems(ListSchema schema, List<Object?> data) {
   return evaluated;
 }
 
+/// Generates small objects with keys matching [_simpleObjectSchema].
 Gen<Map<String, Object?>> _simpleObjectData() => map(
   constantFrom(['a', 'b', 'c']),
   oneOf([
@@ -274,6 +279,7 @@ Gen<Map<String, Object?>> _simpleObjectData() => map(
   maxLength: 3,
 );
 
+/// Combines [aOk] and [bOk] according to combinator [kind].
 bool _combinatorOk(String kind, bool aOk, bool bOk) => switch (kind) {
   'allOf' => aOk && bOk,
   'anyOf' => aOk || bOk,
@@ -282,6 +288,7 @@ bool _combinatorOk(String kind, bool aOk, bool bOk) => switch (kind) {
   _ => throw StateError('Unexpected combinator: $kind'),
 };
 
+/// Returns `true` if [data] is valid against [schema].
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
