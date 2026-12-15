@@ -116,7 +116,7 @@ Gen<Schema> _leafSchema() {
 }
 
 /// Generates nested object, list, and combinator schemas up to [maxDepth].
-Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
+Gen<Schema> _compositeSchema({required int maxDepth, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
   return recursive<Schema>(_leafSchema(), (child) {
     final objSchema = combine6(
@@ -202,7 +202,7 @@ Gen<ObjectSchema> _simpleObjectSchema({
     map(propKey, propVal, minLength: 0, maxLength: 2),
     list(propKey, minLength: 0, maxLength: 2, unique: true),
     oneOf([null_, boolean()]),
-    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : constant(null),
+    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : null_,
   ).map(
     (t) => ObjectSchema(
       properties: t.$1,
@@ -223,7 +223,7 @@ Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
     oneOf([null_, itemVal]),
     oneOf([null_, list(itemVal, minLength: 1, maxLength: 2)]),
     oneOf([null_, integer(min: 0, max: 3)]),
-    allowUnevaluatedItems ? oneOf([null_, boolean()]) : constant(null),
+    allowUnevaluatedItems ? oneOf([null_, boolean()]) : null_,
   ).map(
     (t) => ListSchema(
       items: t.$1,
@@ -293,74 +293,36 @@ bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
   group('Schema.validate combinator laws', () {
-    test('allOf matches A && B', () {
-      forAll(
-        combine3(
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _anyJson(),
-        ),
-        (t) {
-          final (a, b, data) = t;
-          final combined = Schema.combined(allOf: [a, b]);
-          expect(
-            _isValid(combined, data),
-            equals(_isValid(a, data) && _isValid(b, data)),
-            reason:
-                'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
-                'data=${jsonEncode(data)}',
-          );
-        },
-        maxExamples: 200,
-        seed: 101,
-      );
-    });
-
-    test('anyOf matches A || B', () {
-      forAll(
-        combine3(
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _anyJson(),
-        ),
-        (t) {
-          final (a, b, data) = t;
-          final combined = Schema.combined(anyOf: [a, b]);
-          expect(
-            _isValid(combined, data),
-            equals(_isValid(a, data) || _isValid(b, data)),
-            reason:
-                'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
-                'data=${jsonEncode(data)}',
-          );
-        },
-        maxExamples: 200,
-        seed: 102,
-      );
-    });
-
-    test('oneOf matches A != B', () {
-      forAll(
-        combine3(
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _compositeSchema(maxDepth: 1, includeNot: true),
-          _anyJson(),
-        ),
-        (t) {
-          final (a, b, data) = t;
-          final combined = Schema.combined(oneOf: [a, b]);
-          expect(
-            _isValid(combined, data),
-            equals(_isValid(a, data) != _isValid(b, data)),
-            reason:
-                'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
-                'data=${jsonEncode(data)}',
-          );
-        },
-        maxExamples: 200,
-        seed: 103,
-      );
-    });
+    for (final (kind, seed) in [
+      ('allOf', 101),
+      ('anyOf', 102),
+      ('oneOf', 103),
+    ]) {
+      test('$kind matches combinator semantics', () {
+        forAll(
+          combine3(
+            _compositeSchema(maxDepth: 1, includeNot: true),
+            _compositeSchema(maxDepth: 1, includeNot: true),
+            _anyJson(),
+          ),
+          (t) {
+            final (a, b, data) = t;
+            final combined = Schema.fromMap({
+              kind: [a, b],
+            });
+            expect(
+              _isValid(combined, data),
+              equals(_combinatorOk(kind, _isValid(a, data), _isValid(b, data))),
+              reason:
+                  'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
+                  'data=${jsonEncode(data)}',
+            );
+          },
+          maxExamples: 200,
+          seed: seed,
+        );
+      });
+    }
 
     test('not(not(A)) matches A', () {
       forAll(
@@ -471,25 +433,8 @@ void main() {
           final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedProperties(base, data);
-          switch (kind) {
-            case 'allOf':
-            case 'anyOf':
-              if (aOk) {
-                evaluated.addAll(_directEvaluatedProperties(subA, data));
-              }
-              if (bOk) {
-                evaluated.addAll(_directEvaluatedProperties(subB, data));
-              }
-            case 'oneOf':
-              if (aOk != bOk) {
-                evaluated.addAll(
-                  _directEvaluatedProperties(aOk ? subA : subB, data),
-                );
-              }
-            case 'not':
-              // `not` sub-schemas never contribute annotations.
-              break;
-          }
+          if (aOk) evaluated.addAll(_directEvaluatedProperties(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedProperties(subB, data));
 
           final expectedValid =
               baseOk && combinatorOk && data.keys.every(evaluated.contains);
@@ -537,21 +482,8 @@ void main() {
           final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedItems(base, data);
-          switch (kind) {
-            case 'allOf':
-            case 'anyOf':
-              if (aOk) evaluated.addAll(_directEvaluatedItems(subA, data));
-              if (bOk) evaluated.addAll(_directEvaluatedItems(subB, data));
-            case 'oneOf':
-              if (aOk != bOk) {
-                evaluated.addAll(
-                  _directEvaluatedItems(aOk ? subA : subB, data),
-                );
-              }
-            case 'not':
-              // `not` sub-schemas never contribute annotations.
-              break;
-          }
+          if (aOk) evaluated.addAll(_directEvaluatedItems(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedItems(subB, data));
 
           final expectedValid =
               baseOk && combinatorOk && evaluated.length == data.length;
