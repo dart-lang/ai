@@ -265,6 +265,16 @@ Set<int> _directEvaluatedItems(ListSchema schema, List<Object?> data) {
   return evaluated;
 }
 
+Gen<Map<String, Object?>> _simpleObjectData() => map(
+  constantFrom(['a', 'b', 'c']),
+  oneOf([
+    integer(min: 0, max: 2),
+    constantFrom(['a', 'b']),
+  ]),
+  minLength: 0,
+  maxLength: 3,
+);
+
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
@@ -393,22 +403,13 @@ void main() {
     });
 
     test('sibling object keywords and combinators validate independently', () {
-      final objData = map(
-        constantFrom(['a', 'b', 'c']),
-        oneOf([
-          integer(min: 0, max: 2),
-          constantFrom(['a', 'b']),
-        ]),
-        minLength: 0,
-        maxLength: 3,
-      );
       forAll(
         combine5(
           _simpleObjectSchema(),
           _simpleObjectSchema(),
           _simpleObjectSchema(),
           constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-          objData,
+          _simpleObjectData(),
         ),
         (t) {
           final (base, subA, subB, kind, data) = t;
@@ -440,22 +441,13 @@ void main() {
 
   group('Schema.validate unevaluated annotations', () {
     test('unevaluatedProperties collects annotations across combinators', () {
-      final objData = map(
-        constantFrom(['a', 'b', 'c']),
-        oneOf([
-          integer(min: 0, max: 2),
-          constantFrom(['a', 'b']),
-        ]),
-        minLength: 0,
-        maxLength: 3,
-      );
       forAll(
         combine5(
           _simpleObjectSchema(),
           _simpleObjectSchema(allowUnevaluatedProperties: true),
           _simpleObjectSchema(allowUnevaluatedProperties: true),
           constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-          objData,
+          _simpleObjectData(),
         ),
         (t) {
           final (base, subA, subB, kind, data) = t;
