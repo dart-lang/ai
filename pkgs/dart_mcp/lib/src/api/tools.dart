@@ -507,7 +507,7 @@ extension SchemaValidation on Schema {
     Object? data,
     List<String> currentPath,
     HashSet<ValidationError> accumulatedFailures, {
-    JsonType? effectiveType,
+    required JsonType? effectiveType,
   }) {
     var isValid = true;
     if (effectiveType case final schemaType?) {
