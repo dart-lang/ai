@@ -25,17 +25,16 @@ void forAll<T>(
   Gen<T> generator,
   void Function(T value) body, {
   int maxExamples = 100,
-  int? seed,
+  required int seed,
 }) {
-  final effectiveSeed = seed ?? Random().nextInt(0x7fffffff);
-  final random = Random(effectiveSeed);
+  final random = Random(seed);
   for (var i = 0; i < maxExamples; i++) {
     final value = generator.generate(random);
     try {
       body(value);
     } on TestFailure catch (e) {
       fail(
-        'Property failed on example $i (seed: $effectiveSeed):\n'
+        'Property failed on example $i (seed: $seed):\n'
         '${e.message}',
       );
     }
