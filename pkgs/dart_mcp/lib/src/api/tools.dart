@@ -1568,6 +1568,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
     }
 
     var isValid = true;
+    // Use negated comparisons so NaN fails bounds checks.
     if (minimum case final min? when !(data >= min)) {
       isValid = false;
       accumulatedFailures.add(
