@@ -6,7 +6,7 @@ import 'dart:math';
 
 import 'package:test/test.dart';
 
-/// Generates random values for property-based tests.
+/// A generator of random values for property-based tests.
 final class Gen<T> {
   final T Function(Random random) _generate;
 
