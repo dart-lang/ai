@@ -689,10 +689,10 @@ extension SchemaValidation on Schema {
       }
       if (matchingSubSchemaCount == 1) {
         if (matchedProperties != null) {
-          localEvaluatedProperties!.addAll(matchedProperties);
+          localEvaluatedProperties?.addAll(matchedProperties);
         }
         if (matchedItems != null) {
-          localEvaluatedItems!.addAll(matchedItems);
+          localEvaluatedItems?.addAll(matchedItems);
         }
       } else {
         isValid = false;
