@@ -339,6 +339,10 @@ base class ServerConnection extends MCPBase {
        _requestCancellation =
            channel is RequestCancellation
                ? channel as RequestCancellation
+               : null,
+       _requestScopedVersion =
+           channel is RequestScopedChannel
+               ? (channel as RequestScopedChannel).protocolVersion
                : null {
     if (rootsSupport != null) {
       registerRequestHandler(
@@ -598,30 +602,50 @@ base class ServerConnection extends MCPBase {
   /// following
   /// https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#backward-compatibility-with-initialization-based-versions.
   ///
-  /// If the proposed version has `server/discover`, this probes with [discover]
-  /// first and falls back to [initialize] after [discoverTimeout] or an
-  /// unrecognized [RpcException]. Rethrows 2026-07-28 refusals as
-  /// [RpcException]s.
+  /// On legacy-capable channels (such as stdio), probes with [discover] and
+  /// falls back to `initialize` on [discoverTimeout] or an unrecognized
+  /// [RpcException]; 2026-07-28 refusals are rethrown. Requires
+  /// [MCPServerInitialization.clientInfo].
   ///
-  /// Throws an [ArgumentError] without [MCPServerInitialization.clientInfo],
-  /// since the legacy fallback needs it, and a [StateError] if the discover
-  /// result omits the proposed version or the legacy answer names a version
-  /// this client does not support. If [setLogLevel] fails, the handshake is
-  /// already complete and the fields stay set.
+  /// On request-scoped channels (such as `streamableHttpClientChannel`),
+  /// [MCPServerInitialization.clientInfo] is optional and legacy fallback is
+  /// skipped. Proposing a legacy version throws an [UnsupportedError], and
+  /// mismatching the channel's version throws an [ArgumentError].
   ///
-  /// The fallback needs a channel that also carries legacy requests, such as
-  /// `stdioChannel`. Later 2026-07-28 requests need their own envelope.
+  /// Throws a [StateError] if the server's version is incompatible. If
+  /// [setLogLevel] fails during fallback, the handshake remains complete.
   Future<InitializedServer> initializeAcrossVersions(
     MCPServerInitialization initialization, {
     // Leaves room for a slow server start while bounding how long a silent
     // legacy server delays the fallback.
     Duration discoverTimeout = const Duration(seconds: 10),
   }) async {
-    final clientInfo = ArgumentError.checkNotNull(
-      initialization.clientInfo,
-      'clientInfo',
-    );
     final proposed = initialization.protocolVersion;
+    final channelVersion = _requestScopedVersion;
+    if (channelVersion != null) {
+      if (!proposed.methodIsValid(DiscoverRequest.methodName)) {
+        throw UnsupportedError(
+          'Request-scoped transports do not support protocol version '
+          '${proposed.versionString}.',
+        );
+      }
+      if (proposed != channelVersion) {
+        throw ArgumentError.value(
+          proposed.versionString,
+          'protocolVersion',
+          'Must match channel protocol version '
+              '${channelVersion.versionString}.',
+        );
+      }
+    }
+    final clientInfo =
+        channelVersion == null
+            ? ArgumentError.checkNotNull(
+              initialization.clientInfo,
+              'clientInfo',
+            )
+            : initialization.clientInfo;
+
     if (proposed.methodIsValid(DiscoverRequest.methodName)) {
       try {
         final result = await discover(
@@ -657,6 +681,7 @@ base class ServerConnection extends MCPBase {
           instructions: result.instructions,
         );
       } on TimeoutException {
+        if (channelVersion != null) rethrow;
         // A legacy server may never answer a method it does not know. A
         // silent probe falls back too, and a late answer to it is ignored.
       } on RpcException catch (error) {
@@ -664,7 +689,8 @@ base class ServerConnection extends MCPBase {
         // refused it. The compatibility procedure stops on these errors. For an
         // unsupported version, a caller can retry with one the error lists.
         // The spec falls back on any other error.
-        if (error.code == McpErrorCodes.unsupportedProtocolVersion ||
+        if (channelVersion != null ||
+            error.code == McpErrorCodes.unsupportedProtocolVersion ||
             error.code == McpErrorCodes.missingRequiredClientCapability ||
             error.code == McpErrorCodes.headerMismatch) {
           rethrow;
@@ -678,7 +704,7 @@ base class ServerConnection extends MCPBase {
       InitializeRequest(
         protocolVersion: legacyVersion,
         capabilities: initialization.clientCapabilities,
-        clientInfo: clientInfo,
+        clientInfo: clientInfo!,
       ),
     );
     final serverVersion = result.protocolVersion;
@@ -1149,6 +1175,8 @@ base class ServerConnection extends MCPBase {
   final _subscriptions = <RequestId, Subscription>{};
 
   final RequestCancellation? _requestCancellation;
+
+  final ProtocolVersion? _requestScopedVersion;
 
   /// Opens a subscription for the types [notifications] names across protocol
   /// versions.
