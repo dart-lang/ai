@@ -275,6 +275,14 @@ Gen<Map<String, Object?>> _simpleObjectData() => map(
   maxLength: 3,
 );
 
+bool _combinatorOk(String kind, bool aOk, bool bOk) => switch (kind) {
+  'allOf' => aOk && bOk,
+  'anyOf' => aOk || bOk,
+  'oneOf' => aOk != bOk,
+  'not' => !aOk && !bOk,
+  _ => throw StateError('Unexpected combinator: $kind'),
+};
+
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
@@ -420,13 +428,7 @@ void main() {
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
           expect(
             _isValid(combined, data),
             equals(baseOk && combinatorOk),
@@ -460,13 +462,7 @@ void main() {
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedProperties(base, data);
           switch (kind) {
@@ -532,13 +528,7 @@ void main() {
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedItems(base, data);
           switch (kind) {
