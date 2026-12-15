@@ -265,9 +265,6 @@ Set<int> _directEvaluatedItems(ListSchema schema, List<Object?> data) {
   return evaluated;
 }
 
-Map<String, Object?> _cloneMap(Schema schema) =>
-    Map<String, Object?>.from(schema as Map<String, Object?>);
-
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
@@ -416,7 +413,7 @@ void main() {
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             kind: [subA, subB],
           });
           final baseOk = _isValid(base, data);
@@ -463,7 +460,7 @@ void main() {
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             'unevaluatedProperties': false,
             kind: [subA, subB],
           });
@@ -535,7 +532,7 @@ void main() {
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             'unevaluatedItems': false,
             kind: [subA, subB],
           });
