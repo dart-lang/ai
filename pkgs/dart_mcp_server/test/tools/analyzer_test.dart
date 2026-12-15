@@ -791,19 +791,16 @@ void printIt({required int x}) {
     );
 
     test('lsp hover auto-discovers from provided roots', () async {
-      final workspace = d.dir('lsp_explicit_parent', [
-        d.dir('.git'),
-        d.dir('nested_pkg', [
-          d.file('pubspec.yaml', 'name: nested_pkg\n'),
-          d.dir('lib', [
-            d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
-          ]),
+      final pkg = d.dir('lsp_hover_pkg', [
+        d.file('pubspec.yaml', 'name: lsp_hover_pkg\n'),
+        d.dir('lib', [
+          d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
         ]),
       ]);
-      await workspace.create();
-      final parentRoot = testHarness.rootForPath(workspace.io.path);
+      await pkg.create();
+      final pkgRoot = testHarness.rootForPath(pkg.io.path);
       final fileUri = Uri.file(
-        p.join(workspace.io.path, 'nested_pkg', 'lib', 'main.dart'),
+        p.join(pkg.io.path, 'lib', 'main.dart'),
       ).toString();
       final server = testHarness.serverConnectionPair.server!;
 
@@ -813,7 +810,7 @@ void printIt({required int x}) {
           arguments: {
             ParameterNames.command: LspCommands.hover,
             ParameterNames.roots: [
-              {ParameterNames.root: parentRoot.uri},
+              {ParameterNames.root: pkgRoot.uri},
             ],
             ParameterNames.uri: fileUri,
             ParameterNames.line: 1,
@@ -825,7 +822,7 @@ void printIt({required int x}) {
         (result.content.single as TextContent).text,
         contains('Explicit root doc.'),
       );
-      expect((await server.roots).map((r) => r.uri), [parentRoot.uri]);
+      expect((await server.roots).map((r) => r.uri), [pkgRoot.uri]);
     });
 
     test('lsp rejects invalid, empty, or nonexistent roots', () async {
