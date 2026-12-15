@@ -45,6 +45,7 @@ void forAll<T>(
 /// A generator that always produces `null`.
 const Gen<Null> null_ = Gen(_generateNull);
 
+/// Always returns `null`.
 Null _generateNull(Random _) => null;
 
 /// Generates booleans.
@@ -205,6 +206,7 @@ Gen<Map<K, V>> map<K, V>(
   });
 }
 
+/// Picks a random length in `[minLength, maxLength]` (inclusive).
 int _pickLength(Random random, int minLength, int maxLength) =>
     minLength + random.nextInt(maxLength - minLength + 1);
 
