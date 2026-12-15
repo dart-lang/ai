@@ -53,16 +53,15 @@ void main() async {
       capabilities: client.capabilities,
     ),
   );
-  // Closing the subscription ends this listener too.
-  subscription.notifications.listen((notification) async {
-    if (notification.method == ToolListChangedNotification.methodName) {
+  final toolsListChanged = await subscription.toolsListChanged;
+  if (toolsListChanged == null) {
+    print('tool list changes not accepted');
+  } else {
+    // Closing the subscription ends this listener too.
+    toolsListChanged.listen((_) async {
       final tools = await server.listTools();
       print('tools: ${tools.tools.map((tool) => tool.name).join(', ')}');
-    }
-  });
-  final accepted = await subscription.acknowledged;
-  if (accepted.toolsListChanged != true) {
-    print('tool list changes not accepted');
+    });
   }
 
   // The tool takes no arguments. It asks for the name it greets instead.
