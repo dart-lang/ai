@@ -116,7 +116,7 @@ Gen<Schema> _leafSchema() {
 }
 
 /// Generates nested object, list, and combinator schemas up to [maxDepth].
-Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
+Gen<Schema> _compositeSchema({required int maxDepth, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
   return recursive<Schema>(_leafSchema(), (child) {
     final objSchema = combine6(
