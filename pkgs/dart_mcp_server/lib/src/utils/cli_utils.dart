@@ -542,7 +542,7 @@ CallToolResult invalidRootPathResponse(
   String rootUriString,
   List<Root> knownRoots, {
   bool rootsFallbackEnabled = true,
-  bool pathExists = true,
+  required bool pathExists,
 }) {
   if (knownRoots.isEmpty) {
     if (!rootsFallbackEnabled) {
