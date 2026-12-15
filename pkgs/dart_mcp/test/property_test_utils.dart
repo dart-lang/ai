@@ -210,14 +210,13 @@ int _pickLength(Random random, int minLength, int maxLength) =>
 
 /// Builds a recursive generator from [base], bounded by [maxDepth].
 Gen<T> recursive<T>(
-  Gen<T> Function() base,
-  Gen<T> Function() Function(Gen<T> Function() child) extend, {
-  int maxDepth = 3,
+  Gen<T> base,
+  Gen<T> Function(Gen<T> child) extend, {
+  required int maxDepth,
 }) {
-  var current = base();
+  var current = base;
   for (var i = 0; i < maxDepth; i++) {
-    final nextChild = current;
-    current = extend(() => nextChild)();
+    current = extend(current);
   }
   return current;
 }

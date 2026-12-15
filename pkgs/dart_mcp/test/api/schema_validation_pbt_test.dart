@@ -23,13 +23,12 @@ Gen<Object?> _anyJson({int maxDepth = 2}) {
   ]);
 
   return recursive<Object?>(
-    () => primitives,
-    (child) =>
-        () => frequency([
-          (4, primitives),
-          (3, list(child(), minLength: 0, maxLength: 3)),
-          (3, map(smallKey, child(), minLength: 0, maxLength: 3)),
-        ]),
+    primitives,
+    (child) => frequency([
+      (4, primitives),
+      (3, list(child, minLength: 0, maxLength: 3)),
+      (3, map(smallKey, child, minLength: 0, maxLength: 3)),
+    ]),
     maxDepth: maxDepth,
   );
 }
@@ -126,79 +125,75 @@ Gen<Schema> _leafSchema() {
 
 Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
-  return recursive<Schema>(
-    _leafSchema,
-    (child) => () {
-      final objSchema = combine6(
-        map(propKey, child(), minLength: 0, maxLength: 2),
-        list(propKey, minLength: 0, maxLength: 2, unique: true),
-        oneOf([null_, boolean(), child()]),
-        oneOf([null_, boolean()]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-      ).map(
-        (t) => ObjectSchema(
-          properties: t.$1,
-          required: t.$2.isEmpty ? null : t.$2,
-          additionalProperties: t.$3,
-          unevaluatedProperties: t.$4,
-          minProperties: t.$5,
-          maxProperties: t.$6,
+  return recursive<Schema>(_leafSchema(), (child) {
+    final objSchema = combine6(
+      map(propKey, child, minLength: 0, maxLength: 2),
+      list(propKey, minLength: 0, maxLength: 2, unique: true),
+      oneOf([null_, boolean(), child]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+    ).map(
+      (t) => ObjectSchema(
+        properties: t.$1,
+        required: t.$2.isEmpty ? null : t.$2,
+        additionalProperties: t.$3,
+        unevaluatedProperties: t.$4,
+        minProperties: t.$5,
+        maxProperties: t.$6,
+      ),
+    );
+
+    final listSchema = combine5(
+      oneOf([null_, child]),
+      oneOf([null_, list(child, minLength: 1, maxLength: 2)]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, boolean()]),
+    ).map(
+      (t) => ListSchema(
+        items: t.$1,
+        prefixItems: t.$2,
+        unevaluatedItems: t.$3,
+        minItems: t.$4,
+        uniqueItems: t.$5,
+      ),
+    );
+
+    final allOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(allOf: subs));
+    final anyOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(anyOf: subs));
+    final oneOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(oneOf: subs));
+
+    return frequency([
+      (3, _leafSchema()),
+      (3, objSchema),
+      (2, listSchema),
+      (2, allOfSchema),
+      (2, anyOfSchema),
+      (2, oneOfSchema),
+      if (includeNot)
+        (
+          1,
+          list(
+            child,
+            minLength: 1,
+            maxLength: 2,
+          ).map((subs) => Schema.combined(not: subs)),
         ),
-      );
-
-      final listSchema = combine5(
-        oneOf([null_, child()]),
-        oneOf([null_, list(child(), minLength: 1, maxLength: 2)]),
-        oneOf([null_, boolean()]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-        oneOf([null_, boolean()]),
-      ).map(
-        (t) => ListSchema(
-          items: t.$1,
-          prefixItems: t.$2,
-          unevaluatedItems: t.$3,
-          minItems: t.$4,
-          uniqueItems: t.$5,
-        ),
-      );
-
-      final allOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(allOf: subs));
-      final anyOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(anyOf: subs));
-      final oneOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(oneOf: subs));
-
-      return frequency([
-        (3, _leafSchema()),
-        (3, objSchema),
-        (2, listSchema),
-        (2, allOfSchema),
-        (2, anyOfSchema),
-        (2, oneOfSchema),
-        if (includeNot)
-          (
-            1,
-            list(
-              child(),
-              minLength: 1,
-              maxLength: 2,
-            ).map((subs) => Schema.combined(not: subs)),
-          ),
-      ]);
-    },
-    maxDepth: maxDepth,
-  );
+    ]);
+  }, maxDepth: maxDepth);
 }
 
 Gen<ObjectSchema> _simpleObjectSchema({
