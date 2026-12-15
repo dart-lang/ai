@@ -2431,6 +2431,30 @@ void main() {
         },
       );
 
+      test('Inherited type propagates through nested combinators', () {
+        final nestedSchema = Schema.fromMap({
+          'type': JsonType.string.typeName,
+          'allOf': [
+            Schema.fromMap({
+              'anyOf': [
+                Schema.fromMap({'pattern': r'^[a-z]+$'}),
+                Schema.fromMap({'pattern': r'^[0-9]+$'}),
+              ],
+            }),
+          ],
+        });
+        expectFailuresMatch(nestedSchema, 'abc', []);
+        expectFailuresMatch(nestedSchema, '123', []);
+        expectFailuresExact(nestedSchema, 'abc123', [
+          ValidationError(
+            ValidationErrorType.anyOfNotMet,
+            path: [],
+            details: 'No sub-schema passed validation for abc123',
+          ),
+          ValidationError(ValidationErrorType.allOfNotMet, path: []),
+        ]);
+      });
+
       test('Object with unevaluatedProperties: false collects combinator '
           'annotations', () {
         // allOf: every branch contributes.
