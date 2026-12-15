@@ -1692,7 +1692,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       return false;
     }
     var isValid = true;
-    if (minimum case final min? when !(data >= min)) {
+    if (minimum case final min? when data < min) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1702,7 +1702,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (maximum case final max? when !(data <= max)) {
+    if (maximum case final max? when data > max) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1712,7 +1712,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMinimum case final exclusiveMin? when !(data > exclusiveMin)) {
+    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1722,7 +1722,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMaximum case final exclusiveMax? when !(data < exclusiveMax)) {
+    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
