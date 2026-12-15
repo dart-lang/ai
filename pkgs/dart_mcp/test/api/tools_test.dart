@@ -2455,6 +2455,42 @@ void main() {
         ]);
       });
 
+      test('Sibling keyword failure does not leak into allOf or not', () {
+        final allOfSchema = Schema.fromMap({
+          'type': JsonType.string.typeName,
+          'minLength': 5,
+          'allOf': [
+            Schema.fromMap({'pattern': r'^[a-z]+$'}),
+          ],
+        });
+        expectFailuresExact(allOfSchema, 'abc', [
+          ValidationError(
+            ValidationErrorType.minLengthNotMet,
+            path: [],
+            details: 'String "abc" is not at least 5 characters long',
+          ),
+        ]);
+
+        final notSubSchema = Schema.fromMap({'pattern': r'^[a-z]+$'});
+        final notSchema = Schema.fromMap({
+          'type': JsonType.string.typeName,
+          'minLength': 5,
+          'not': [notSubSchema],
+        });
+        expectFailuresExact(notSchema, 'abc', [
+          ValidationError(
+            ValidationErrorType.minLengthNotMet,
+            path: [],
+            details: 'String "abc" is not at least 5 characters long',
+          ),
+          ValidationError(
+            ValidationErrorType.notConditionViolated,
+            path: [],
+            details: 'abc matched the schema $notSubSchema',
+          ),
+        ]);
+      });
+
       test('Object with unevaluatedProperties: false collects combinator '
           'annotations', () {
         // allOf: every branch contributes.
