@@ -709,6 +709,7 @@ void printIt({required int x}) {
       'lsp resolveWorkspaceSymbol filters results to the provided roots',
       () async {
         final roots = <Root>[];
+        late String rootALibUri;
         for (final label in ['a', 'b', 'c']) {
           final dir = d.dir('lsp_filter_$label', [
             d.file('pubspec.yaml', 'name: lsp_filter_$label\n'),
@@ -718,9 +719,18 @@ void printIt({required int x}) {
                 'class SharedFilterSymbol${label.toUpperCase()} {}\n',
               ),
             ]),
+            if (label == 'a')
+              d.dir('test', [
+                d.file('a_test.dart', 'class SharedFilterSymbolTestA {}\n'),
+              ]),
           ]);
           await dir.create();
           roots.add(testHarness.rootForPath(dir.io.path));
+          if (label == 'a') {
+            rootALibUri = testHarness
+                .rootForPath(p.join(dir.io.path, 'lib'))
+                .uri;
+          }
         }
         final [rootA, rootB, rootC] = roots;
         final server = testHarness.serverConnectionPair.server!;
@@ -733,6 +743,7 @@ void printIt({required int x}) {
           ),
           allOf(
             contains('SharedFilterSymbolA'),
+            contains('SharedFilterSymbolTestA'),
             contains('SharedFilterSymbolB'),
             contains('SharedFilterSymbolC'),
           ),
@@ -747,6 +758,18 @@ void printIt({required int x}) {
           await resolveSymbols('SharedFilterSymbol', rootUris: [rootA.uri]),
           allOf(
             contains('SharedFilterSymbolA'),
+            contains('SharedFilterSymbolTestA'),
+            isNot(contains('SharedFilterSymbolB')),
+            isNot(contains('SharedFilterSymbolC')),
+          ),
+        );
+
+        // Filter to a subdirectory of a registered root.
+        expect(
+          await resolveSymbols('SharedFilterSymbol', rootUris: [rootALibUri]),
+          allOf(
+            contains('SharedFilterSymbolA'),
+            isNot(contains('SharedFilterSymbolTestA')),
             isNot(contains('SharedFilterSymbolB')),
             isNot(contains('SharedFilterSymbolC')),
           ),
