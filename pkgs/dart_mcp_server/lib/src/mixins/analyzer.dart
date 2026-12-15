@@ -932,8 +932,8 @@ base mixin DartAnalyzerSupport
         '- signatureHelp: Get signature help at a position. '
         'Requires: uri, line, column.\n'
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
-        'Requires: query. Pass `roots` or call `${ToolNames.roots.name}` if '
-        'no roots are set.\n'
+        'Requires: query.\n'
+        'Pass `roots` or call `${ToolNames.roots.name}` if no roots are set. '
         'Passing `roots` auto-discovers project roots and filters '
         '`resolveWorkspaceSymbol` results to those roots.',
     inputSchema: Schema.object(
