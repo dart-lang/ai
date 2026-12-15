@@ -55,7 +55,9 @@ Gen<T> constant<T>(T value) => Gen((_) => value);
 
 /// Picks a random element from [values].
 Gen<T> constantFrom<T>(List<T> values) {
-  RangeError.checkNotNegative(values.length - 1, 'values');
+  if (values.isEmpty) {
+    throw ArgumentError.value(values, 'values', 'must not be empty');
+  }
   return Gen((random) => values[random.nextInt(values.length)]);
 }
 
@@ -117,7 +119,9 @@ Gen<String> string({int minLength = 0, int maxLength = 10}) {
 
 /// Picks a random generator from [generators].
 Gen<T> oneOf<T>(List<Gen<T>> generators) {
-  RangeError.checkNotNegative(generators.length - 1, 'generators');
+  if (generators.isEmpty) {
+    throw ArgumentError.value(generators, 'generators', 'must not be empty');
+  }
   return Gen(
     (random) => generators[random.nextInt(generators.length)].generate(random),
   );
@@ -125,7 +129,9 @@ Gen<T> oneOf<T>(List<Gen<T>> generators) {
 
 /// Picks a generator according to its weight.
 Gen<T> frequency<T>(List<(int, Gen<T>)> weighted) {
-  RangeError.checkNotNegative(weighted.length - 1, 'weighted');
+  if (weighted.isEmpty) {
+    throw ArgumentError.value(weighted, 'weighted', 'must not be empty');
+  }
   var total = 0;
   for (final (weight, _) in weighted) {
     if (weight <= 0) {
