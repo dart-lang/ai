@@ -11,7 +11,7 @@ import 'package:test/test.dart';
 import '../property_test_utils.dart';
 
 /// Generates bounded-depth JSON values.
-Gen<Object?> _anyJson({int maxDepth = 2}) {
+Gen<Object?> _anyJson() {
   final smallKey = constantFrom(['a', 'b', 'c', 'x-1', '']);
   final primitives = oneOf([
     null_,
@@ -29,7 +29,7 @@ Gen<Object?> _anyJson({int maxDepth = 2}) {
       (3, list(child, minLength: 0, maxLength: 3)),
       (3, map(smallKey, child, minLength: 0, maxLength: 3)),
     ]),
-    maxDepth: maxDepth,
+    maxDepth: 2,
   );
 }
 
@@ -597,7 +597,7 @@ void main() {
   group('Schema.validate leaf invariants', () {
     test('ConstSchema uses structural equality', () {
       forAll(
-        combine2(_anyJson(maxDepth: 2), _anyJson(maxDepth: 2)),
+        combine2(_anyJson(), _anyJson()),
         (t) {
           final (constVal, data) = t;
           final freshData = jsonDecode(jsonEncode(data));
