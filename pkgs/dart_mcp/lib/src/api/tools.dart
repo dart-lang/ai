@@ -503,6 +503,8 @@ extension SchemaValidation on Schema {
   /// schema.
   ///
   /// Adds failures to [accumulatedFailures] and returns `false` if any occur.
+  /// Updates [evaluatedProperties] and [evaluatedItems] directly, even if
+  /// validation fails.
   bool _performDirectValidation(
     Object? data,
     List<String> currentPath,
@@ -592,6 +594,8 @@ extension SchemaValidation on Schema {
   /// Validates data against the schema.
   ///
   /// Adds failures to [accumulatedFailures] and returns `false` if any occur.
+  /// Updates [evaluatedProperties] and [evaluatedItems] only if validation
+  /// succeeds.
   bool _validateSchema(
     Object? data,
     List<String> currentPath,
