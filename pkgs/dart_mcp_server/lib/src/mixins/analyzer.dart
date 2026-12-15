@@ -934,8 +934,8 @@ base mixin DartAnalyzerSupport
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
         'Requires: query.\n'
         'Pass `roots` or call `${ToolNames.roots.name}` if no roots are set. '
-        'Passing `roots` auto-discovers project roots and filters '
-        '`resolveWorkspaceSymbol` results to those roots.',
+        'Passing `roots` limits `resolveWorkspaceSymbol` to those roots '
+        '(excluding Dart SDK and package dependency symbols).',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(
