@@ -547,10 +547,8 @@ void main() {
               break;
           }
 
-          final allEvaluated = [
-            for (var i = 0; i < data.length; i++) i,
-          ].every(evaluated.contains);
-          final expectedValid = baseOk && combinatorOk && allEvaluated;
+          final expectedValid =
+              baseOk && combinatorOk && evaluated.length == data.length;
           expect(
             _isValid(combined, data),
             equals(expectedValid),
