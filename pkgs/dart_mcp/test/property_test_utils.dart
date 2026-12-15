@@ -32,10 +32,11 @@ void forAll<T>(
     final value = generator.generate(random);
     try {
       body(value);
-    } on TestFailure catch (e) {
-      fail(
-        'Property failed on example $i (seed: $seed):\n'
-        '${e.message}',
+    } on Object catch (e, st) {
+      final message = e is TestFailure ? e.message : e.toString();
+      Error.throwWithStackTrace(
+        TestFailure('Property failed on example $i (seed: $seed):\n$message'),
+        st,
       );
     }
   }
