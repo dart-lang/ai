@@ -507,7 +507,7 @@ extension SchemaValidation on Schema {
     Object? data,
     List<String> currentPath,
     HashSet<ValidationError> accumulatedFailures, {
-    JsonType? effectiveType,
+    required JsonType? effectiveType,
     Set<String>? evaluatedProperties,
     Set<int>? evaluatedItems,
   }) {
@@ -600,7 +600,6 @@ extension SchemaValidation on Schema {
     Set<String>? evaluatedProperties,
     Set<int>? evaluatedItems,
   }) {
-    var isValid = true;
     final effectiveType = type ?? inheritedType;
     final localEvaluatedProperties =
         data is Map<String, Object?> ? <String>{} : null;
@@ -608,16 +607,14 @@ extension SchemaValidation on Schema {
 
     // Validate data against the non-combinator keywords of the current schema
     // ('this').
-    isValid =
-        _performDirectValidation(
-          data,
-          currentPath,
-          accumulatedFailures,
-          effectiveType: effectiveType,
-          evaluatedProperties: localEvaluatedProperties,
-          evaluatedItems: localEvaluatedItems,
-        ) &&
-        isValid;
+    var isValid = _performDirectValidation(
+      data,
+      currentPath,
+      accumulatedFailures,
+      effectiveType: effectiveType,
+      evaluatedProperties: localEvaluatedProperties,
+      evaluatedItems: localEvaluatedItems,
+    );
 
     // Validate combinator sub-schemas independently, inheriting `type` if
     // omitted. Collect evaluated properties and items from passing branches for
@@ -1646,6 +1643,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
     }
 
     var isValid = true;
+    // Use negated comparisons so NaN fails bounds checks.
     if (minimum case final min? when !(data >= min)) {
       isValid = false;
       accumulatedFailures.add(
@@ -1770,7 +1768,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       return false;
     }
     var isValid = true;
-    if (minimum case final min? when !(data >= min)) {
+    if (minimum case final min? when data < min) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1780,7 +1778,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (maximum case final max? when !(data <= max)) {
+    if (maximum case final max? when data > max) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1790,7 +1788,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMinimum case final exclusiveMin? when !(data > exclusiveMin)) {
+    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1800,7 +1798,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMaximum case final exclusiveMax? when !(data < exclusiveMax)) {
+    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(

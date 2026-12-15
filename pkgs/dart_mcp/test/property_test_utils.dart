@@ -6,7 +6,7 @@ import 'dart:math';
 
 import 'package:test/test.dart';
 
-/// Generates random values for property-based tests.
+/// A generator of random values for property-based tests.
 final class Gen<T> {
   final T Function(Random random) _generate;
 
@@ -25,24 +25,24 @@ void forAll<T>(
   Gen<T> generator,
   void Function(T value) body, {
   int maxExamples = 100,
-  int? seed,
+  required int seed,
 }) {
-  final effectiveSeed = seed ?? Random().nextInt(0x7fffffff);
-  final random = Random(effectiveSeed);
+  final random = Random(seed);
   for (var i = 0; i < maxExamples; i++) {
     final value = generator.generate(random);
     try {
       body(value);
-    } on TestFailure catch (e) {
-      fail(
-        'Property failed on example $i (seed: $effectiveSeed):\n'
-        '${e.message}',
+    } on Object catch (e, st) {
+      final message = e is TestFailure ? e.message : e.toString();
+      Error.throwWithStackTrace(
+        TestFailure('Property failed on example $i (seed: $seed):\n$message'),
+        st,
       );
     }
   }
 }
 
-/// Always generates `null`.
+/// A generator that always produces `null`.
 const Gen<Null> null_ = Gen(_generateNull);
 
 Null _generateNull(Random _) => null;
@@ -55,7 +55,9 @@ Gen<T> constant<T>(T value) => Gen((_) => value);
 
 /// Picks a random element from [values].
 Gen<T> constantFrom<T>(List<T> values) {
-  RangeError.checkNotNegative(values.length - 1, 'values');
+  if (values.isEmpty) {
+    throw ArgumentError.value(values, 'values', 'must not be empty');
+  }
   return Gen((random) => values[random.nextInt(values.length)]);
 }
 
@@ -65,7 +67,6 @@ Gen<int> integer({int min = -100, int max = 100}) {
     throw ArgumentError('min ($min) must be <= max ($max)');
   }
   final span = max - min;
-  if (span == 0) return constant(min);
   final boundaries = [min, max, if (min < 0 && max > 0) 0];
   return Gen((random) {
     if (random.nextInt(6) == 0) {
@@ -75,9 +76,9 @@ Gen<int> integer({int min = -100, int max = 100}) {
   });
 }
 
-/// Generates doubles, optionally including `NaN` and `±Infinity`.
-Gen<double> float({bool nan = false, bool infinity = false}) {
-  final specials = [
+/// Generates doubles, including `NaN`, `±Infinity`, and boundary values.
+Gen<double> float() {
+  const specials = [
     0.0,
     -0.0,
     1.0,
@@ -85,9 +86,9 @@ Gen<double> float({bool nan = false, bool infinity = false}) {
     double.maxFinite,
     -double.maxFinite,
     double.minPositive,
-    if (nan) double.nan,
-    if (infinity) double.infinity,
-    if (infinity) double.negativeInfinity,
+    double.nan,
+    double.infinity,
+    double.negativeInfinity,
   ];
   return Gen((random) {
     if (random.nextInt(4) == 0) {
@@ -105,10 +106,7 @@ Gen<String> string({int minLength = 0, int maxLength = 10}) {
     throw ArgumentError('Invalid string length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     return String.fromCharCodes(
       Iterable.generate(length, (_) => 0x20 + random.nextInt(0x5f)),
     );
@@ -117,7 +115,9 @@ Gen<String> string({int minLength = 0, int maxLength = 10}) {
 
 /// Picks a random generator from [generators].
 Gen<T> oneOf<T>(List<Gen<T>> generators) {
-  RangeError.checkNotNegative(generators.length - 1, 'generators');
+  if (generators.isEmpty) {
+    throw ArgumentError.value(generators, 'generators', 'must not be empty');
+  }
   return Gen(
     (random) => generators[random.nextInt(generators.length)].generate(random),
   );
@@ -125,7 +125,9 @@ Gen<T> oneOf<T>(List<Gen<T>> generators) {
 
 /// Picks a generator according to its weight.
 Gen<T> frequency<T>(List<(int, Gen<T>)> weighted) {
-  RangeError.checkNotNegative(weighted.length - 1, 'weighted');
+  if (weighted.isEmpty) {
+    throw ArgumentError.value(weighted, 'weighted', 'must not be empty');
+  }
   var total = 0;
   for (final (weight, _) in weighted) {
     if (weight <= 0) {
@@ -154,10 +156,7 @@ Gen<List<T>> list<T>(
     throw ArgumentError('Invalid list length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     if (!unique) {
       return [for (var i = 0; i < length; i++) element.generate(random)];
     }
@@ -165,6 +164,12 @@ Gen<List<T>> list<T>(
     final maxAttempts = (length + 1) * 10;
     for (var i = 0; i < maxAttempts && result.length < length; i++) {
       result.add(element.generate(random));
+    }
+    if (result.length < minLength) {
+      throw StateError(
+        'Could not generate $minLength unique elements after $maxAttempts '
+        'attempts (got ${result.length})',
+      );
     }
     return result.toList();
   });
@@ -181,10 +186,7 @@ Gen<Map<K, V>> map<K, V>(
     throw ArgumentError('Invalid map length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     final result = <K, V>{};
     final maxAttempts = (length + 1) * 10;
     for (var i = 0; i < maxAttempts && result.length < length; i++) {
@@ -193,20 +195,28 @@ Gen<Map<K, V>> map<K, V>(
         result[k] = value.generate(random);
       }
     }
+    if (result.length < minLength) {
+      throw StateError(
+        'Could not generate $minLength distinct keys after $maxAttempts '
+        'attempts (got ${result.length})',
+      );
+    }
     return result;
   });
 }
 
+int _pickLength(Random random, int minLength, int maxLength) =>
+    minLength + random.nextInt(maxLength - minLength + 1);
+
 /// Builds a recursive generator from [base], bounded by [maxDepth].
 Gen<T> recursive<T>(
-  Gen<T> Function() base,
-  Gen<T> Function() Function(Gen<T> Function() child) extend, {
-  int maxDepth = 3,
+  Gen<T> base,
+  Gen<T> Function(Gen<T> child) extend, {
+  required int maxDepth,
 }) {
-  var current = base();
+  var current = base;
   for (var i = 0; i < maxDepth; i++) {
-    final nextChild = current;
-    current = extend(() => nextChild)();
+    current = extend(current);
   }
   return current;
 }
