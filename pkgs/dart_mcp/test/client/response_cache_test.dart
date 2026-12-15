@@ -8,7 +8,7 @@ import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp/src/utils/constants.dart';
 import 'package:json_rpc_2/error_code.dart' as error_code;
-import 'package:json_rpc_2/json_rpc_2.dart' show RpcException;
+import 'package:json_rpc_2/json_rpc_2.dart' show Parameters, Peer, RpcException;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
@@ -16,11 +16,8 @@ import '../test_utils.dart';
 
 void main() {
   test('client does not cache modern-shaped legacy responses', () async {
-    late _CacheServer server;
-    final environment = TestEnvironment(
-      TestMCPClient(),
-      (channel) => server = _CacheServer(channel),
-    );
+    final environment = _CacheEnvironment();
+    final server = environment.server;
 
     await environment.serverConnection.listTools();
     await environment.serverConnection.listTools();
@@ -29,11 +26,8 @@ void main() {
   });
 
   test('client caches inline responses without a resultType', () async {
-    late _CacheServer server;
-    final environment = TestEnvironment(
-      TestMCPClient(),
-      (channel) => server = _CacheServer(channel),
-    );
+    final environment = _CacheEnvironment();
+    final server = environment.server;
     server.includeResultType = false;
     ListToolsRequest request(String extension) => ListToolsRequest(
       meta: MetaWithProgressToken.fromMap({
@@ -95,7 +89,7 @@ void main() {
   });
 
   group('client response cache', () {
-    late TestEnvironment<TestMCPClient, _CacheServer> environment;
+    late _CacheEnvironment environment;
     late _CacheServer server;
     late ServerConnection connection;
 
@@ -106,10 +100,8 @@ void main() {
     });
 
     setUp(() async {
-      environment = TestEnvironment(
-        TestMCPClient(),
-        (channel) => server = _CacheServer(channel),
-      );
+      environment = _CacheEnvironment();
+      server = environment.server;
       connection = environment.serverConnection;
     });
 
@@ -768,33 +760,69 @@ final class _RequestScopedCacheServer extends TestMCPServer {
   }
 }
 
-final class _CacheServer extends TestMCPServer {
-  _CacheServer(super.channel) {
-    registerRequestHandler<DiscoverRequest?, DiscoverResult>(
+final class _CacheEnvironment {
+  _CacheEnvironment() {
+    final controller = StreamChannelController<Map<String, Object?>>();
+    server = _CacheServer(controller.local);
+    serverConnection = client.connectServer(controller.foreign);
+    addTearDown(() async {
+      await client.shutdown();
+      await server.shutdown();
+    });
+  }
+
+  final client = TestMCPClient();
+  late final _CacheServer server;
+  late final ServerConnection serverConnection;
+}
+
+/// Uses [Peer.withoutJson] directly to bypass [MCPServer] validation and send
+/// raw or malformed cache responses.
+final class _CacheServer {
+  _CacheServer(StreamChannel<Map<String, Object?>> channel)
+    : _peer = Peer.withoutJson(channel) {
+    _register<DiscoverRequest?, DiscoverResult>(
       DiscoverRequest.methodName,
       _discover,
     );
-    registerRequestHandler<ListToolsRequest?, ListToolsResult>(
+    _register<ListToolsRequest?, ListToolsResult>(
       ListToolsRequest.methodName,
       _listTools,
     );
-    registerRequestHandler<ListPromptsRequest?, ListPromptsResult>(
+    _register<ListPromptsRequest?, ListPromptsResult>(
       ListPromptsRequest.methodName,
       _listPrompts,
     );
-    registerRequestHandler<ListResourcesRequest?, ListResourcesResult>(
+    _register<ListResourcesRequest?, ListResourcesResult>(
       ListResourcesRequest.methodName,
       _listResources,
     );
-    registerRequestHandler<
-      ListResourceTemplatesRequest?,
-      ListResourceTemplatesResult
-    >(ListResourceTemplatesRequest.methodName, _listResourceTemplates);
-    registerRequestHandler<ReadResourceRequest, Result>(
+    _register<ListResourceTemplatesRequest?, ListResourceTemplatesResult>(
+      ListResourceTemplatesRequest.methodName,
+      _listResourceTemplates,
+    );
+    _register<ReadResourceRequest, Result>(
       ReadResourceRequest.methodName,
       _readResource,
     );
+    _peer.listen();
   }
+
+  final Peer _peer;
+
+  void _register<T extends Request?, R extends Result?>(
+    String method,
+    FutureOr<R> Function(T) handler,
+  ) => _peer.registerMethod(
+    method,
+    (Parameters p) => handler((p.value as Map?)?.cast<String, Object?>() as T),
+  );
+
+  void sendNotification(String method, [Notification? notification]) {
+    if (!_peer.isClosed) _peer.sendNotification(method, notification);
+  }
+
+  Future<void> shutdown() => _peer.close();
 
   final calls = <String, int>{};
   final readCalls = <String, int>{};

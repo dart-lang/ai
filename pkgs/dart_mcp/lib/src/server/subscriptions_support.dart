@@ -11,8 +11,17 @@ part of 'server.dart';
 ///
 /// See https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions.
 base mixin SubscriptionsSupport on MCPServer {
-  /// Ends each open subscription, under the ID it was opened with.
-  final Map<RequestId, Completer<void>> _subscriptions = {};
+  /// Open subscriptions keyed by request ID.
+  final Map<
+    RequestId,
+    ({
+      Completer<void> end,
+      SubscriptionFilter accepted,
+      Set<String> resourceUris,
+      bool Function() isActive,
+    })
+  >
+  _subscriptions = {};
 
   /// The first [shutdown] call, which every later one waits on.
   Completer<void>? _shutdown;
@@ -44,8 +53,8 @@ base mixin SubscriptionsSupport on MCPServer {
         final id = notification.requestId;
         if (id == null) return;
         final subscription = _subscriptions[id];
-        if (subscription != null && !subscription.isCompleted) {
-          subscription.complete();
+        if (subscription != null && !subscription.end.isCompleted) {
+          subscription.end.complete();
         }
       });
     }
@@ -67,7 +76,7 @@ base mixin SubscriptionsSupport on MCPServer {
       final open = _subscriptions.values.toList();
       _subscriptions.clear();
       for (final subscription in open) {
-        if (!subscription.isCompleted) subscription.complete();
+        if (!subscription.end.isCompleted) subscription.end.complete();
       }
       await _cancellationSubscription?.cancel();
       if (open.isNotEmpty && isActive) {
@@ -172,8 +181,13 @@ base mixin SubscriptionsSupport on MCPServer {
       );
     }
     final subscriptionEnd = Completer<void>();
-    _subscriptions[subscriptionId] = subscriptionEnd;
     final resourceUris = {...?accepted.resourceSubscriptions};
+    _subscriptions[subscriptionId] = (
+      end: subscriptionEnd,
+      accepted: accepted,
+      resourceUris: resourceUris,
+      isActive: captureIncomingRequestActivity(),
+    );
     try {
       if (this case final ResourcesSupport resources) {
         for (final uri in resourceUris) {
@@ -198,6 +212,22 @@ base mixin SubscriptionsSupport on MCPServer {
           for (final uri in resourceUris)
             resources._stopUpdatesFor(uri, subscriptionId: subscriptionId),
         ].wait;
+      }
+    }
+  }
+
+  /// Yields [notification] stamped with each active matching subscription's ID.
+  Iterable<Map<String, Object?>> _fanOutNotification(
+    Map<String, Object?> notification,
+  ) sync* {
+    for (final MapEntry(key: id, value: sub) in _subscriptions.entries) {
+      if (!sub.isActive()) continue;
+      if (selectsSubscriptionNotification(
+        sub.accepted,
+        notification,
+        resourceSubscriptions: sub.resourceUris,
+      )) {
+        yield withSubscriptionId(notification, id);
       }
     }
   }
