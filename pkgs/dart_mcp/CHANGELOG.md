@@ -62,6 +62,10 @@
   such as `100000000000000.1` with `multipleOf: 0.2` are rejected.
 - Compare `const` values structurally in `Schema.validate`, so an equal JSON
   object or array matches, and make a `null` const accept only `null`.
+- Add an optional `logLevel` parameter to `streamableHttpClientChannel`.
+- **Breaking**: Remove `SubscriptionsSupport.nextSubscriptionId`;
+  `SubscriptionsSupport` now reads the incoming request ID automatically via
+  `MCPBase.currentRequestId`.
 
 ## 0.6.0-beta.0
 

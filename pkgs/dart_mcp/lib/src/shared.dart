@@ -261,6 +261,14 @@ base class MCPBase {
     return () => !request.cancelled;
   }
 
+  /// The JSON-RPC ID of the active incoming request, or `null` outside a
+  /// request handler.
+  @protected
+  RequestId? get currentRequestId {
+    final request = Zone.current[_currentRequestKey];
+    return request is _IncomingRequest ? request.id : null;
+  }
+
   /// Notifies the peer of progress towards completing some request.
   void notifyProgress(ProgressNotification notification) =>
       sendNotification(ProgressNotification.methodName, notification);
@@ -505,7 +513,7 @@ base class MCPBase {
               meta.cast<String, Object?>(),
             ).progressToken
             : null;
-    final request = _IncomingRequest(progressToken: token);
+    final request = _IncomingRequest(id: RequestId(id), progressToken: token);
     _inFlightRequests[id] = request;
     if (token != null) {
       // The newest request declaring a token owns it. A cancelled request keeps
@@ -671,10 +679,11 @@ base class MCPBase {
 
 /// Mutable wire state for one incoming request.
 final class _IncomingRequest {
+  final RequestId id;
   final ProgressToken? progressToken;
   bool cancelled = false;
 
-  _IncomingRequest({required this.progressToken});
+  _IncomingRequest({required this.id, required this.progressToken});
 }
 
 /// The client context an MCP server is initialized with.
