@@ -827,8 +827,7 @@ void printIt({required int x}) {
 
     test('lsp rejects empty or non-directory roots', () async {
       final example = d.dir('lsp_non_dir_root', [
-        d.file('pubspec.yaml', 'name: lsp_non_dir_root\n'),
-        d.dir('lib', [d.file('main.dart', 'class NonDirRootSymbol {}\n')]),
+        d.dir('lib', [d.file('main.dart', '')]),
       ]);
       await example.create();
       final exampleRoot = testHarness.rootForPath(example.io.path);
