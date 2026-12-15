@@ -1156,13 +1156,12 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
     // Validate remaining properties against `additionalProperties` and mark
     // them evaluated. `unevaluatedProperties` runs later in `_validateSchema`
     // after combinators finish.
-    if (additionalProperties != null) {
-      final ap = additionalProperties;
+    if (additionalProperties case final additional?) {
       for (final dataKey in data.keys) {
         if (evaluatedKeys.contains(dataKey)) continue;
         evaluatedKeys.add(dataKey);
         currentPath.add(dataKey);
-        if (ap is bool && !ap) {
+        if (additional is bool && !additional) {
           isValid = false;
           accumulatedFailures.add(
             ValidationError(
@@ -1171,9 +1170,9 @@ extension type ObjectSchema.fromMap(Map<String, Object?> _value)
               details: 'Additional property "$dataKey" is not allowed',
             ),
           );
-        } else if (ap is Schema) {
+        } else if (additional case final Schema additionalSchema) {
           isValid =
-              ap._validateSchema(
+              additionalSchema._validateSchema(
                 data[dataKey],
                 currentPath,
                 accumulatedFailures,
