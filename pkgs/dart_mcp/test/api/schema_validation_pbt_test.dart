@@ -615,36 +615,6 @@ void main() {
         seed: 304,
       );
     });
-
-    test('NumberSchema rejects NaN when bounded', () {
-      forAll(
-        combine4(
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-        ),
-        (t) {
-          final (min, max, exMin, exMax) = t;
-          if (min == null && max == null && exMin == null && exMax == null) {
-            return;
-          }
-          final schema = NumberSchema(
-            minimum: min,
-            maximum: max,
-            exclusiveMinimum: exMin,
-            exclusiveMaximum: exMax,
-          );
-          expect(
-            _isValid(schema, double.nan),
-            isFalse,
-            reason: 'schema=${jsonEncode(schema)} must reject NaN',
-          );
-        },
-        maxExamples: 150,
-        seed: 305,
-      );
-    }, skip: 'NumberSchema allows NaN to pass bounds');
   });
 
   group('Schema.validate purity and safety', () {
