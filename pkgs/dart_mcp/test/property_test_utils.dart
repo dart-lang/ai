@@ -165,6 +165,12 @@ Gen<List<T>> list<T>(
     for (var i = 0; i < maxAttempts && result.length < length; i++) {
       result.add(element.generate(random));
     }
+    if (result.length < minLength) {
+      throw StateError(
+        'Could not generate $minLength unique elements after $maxAttempts '
+        'attempts (got ${result.length})',
+      );
+    }
     return result.toList();
   });
 }
@@ -188,6 +194,12 @@ Gen<Map<K, V>> map<K, V>(
       if (!result.containsKey(k)) {
         result[k] = value.generate(random);
       }
+    }
+    if (result.length < minLength) {
+      throw StateError(
+        'Could not generate $minLength distinct keys after $maxAttempts '
+        'attempts (got ${result.length})',
+      );
     }
     return result;
   });
