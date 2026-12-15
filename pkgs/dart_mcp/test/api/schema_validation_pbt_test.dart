@@ -202,7 +202,7 @@ Gen<ObjectSchema> _simpleObjectSchema({
     map(propKey, propVal, minLength: 0, maxLength: 2),
     list(propKey, minLength: 0, maxLength: 2, unique: true),
     oneOf([null_, boolean()]),
-    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : constant(null),
+    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : null_,
   ).map(
     (t) => ObjectSchema(
       properties: t.$1,
@@ -223,7 +223,7 @@ Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
     oneOf([null_, itemVal]),
     oneOf([null_, list(itemVal, minLength: 1, maxLength: 2)]),
     oneOf([null_, integer(min: 0, max: 3)]),
-    allowUnevaluatedItems ? oneOf([null_, boolean()]) : constant(null),
+    allowUnevaluatedItems ? oneOf([null_, boolean()]) : null_,
   ).map(
     (t) => ListSchema(
       items: t.$1,
