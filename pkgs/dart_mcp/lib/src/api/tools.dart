@@ -594,19 +594,16 @@ extension SchemaValidation on Schema {
     HashSet<ValidationError> accumulatedFailures, {
     JsonType? inheritedType,
   }) {
-    var isValid = true;
     final effectiveType = type ?? inheritedType;
 
     // Validate data against the non-combinator keywords of the current schema
     // ('this').
-    isValid =
-        _performDirectValidation(
-          data,
-          currentPath,
-          accumulatedFailures,
-          effectiveType: effectiveType,
-        ) &&
-        isValid;
+    var isValid = _performDirectValidation(
+      data,
+      currentPath,
+      accumulatedFailures,
+      effectiveType: effectiveType,
+    );
 
     // Validate combinator sub-schemas independently, inheriting `type` if
     // omitted.
