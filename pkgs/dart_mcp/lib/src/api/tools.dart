@@ -623,27 +623,16 @@ extension SchemaValidation on Schema {
       var allSubSchemasAreValid = true;
 
       for (final subSchemaMember in allOfList) {
-        final subEvaluatedProperties =
-            localEvaluatedProperties != null ? <String>{} : null;
-        final subEvaluatedItems = localEvaluatedItems != null ? <int>{} : null;
-        final subValid = subSchemaMember._validateSchema(
-          data,
-          currentPath,
-          accumulatedFailures,
-          inheritedType: effectiveType,
-          evaluatedProperties: subEvaluatedProperties,
-          evaluatedItems: subEvaluatedItems,
-        );
-        if (subValid) {
-          if (subEvaluatedProperties != null) {
-            localEvaluatedProperties!.addAll(subEvaluatedProperties);
-          }
-          if (subEvaluatedItems != null) {
-            localEvaluatedItems!.addAll(subEvaluatedItems);
-          }
-        } else {
-          allSubSchemasAreValid = false;
-        }
+        allSubSchemasAreValid =
+            subSchemaMember._validateSchema(
+              data,
+              currentPath,
+              accumulatedFailures,
+              inheritedType: effectiveType,
+              evaluatedProperties: localEvaluatedProperties,
+              evaluatedItems: localEvaluatedItems,
+            ) &&
+            allSubSchemasAreValid;
       }
       if (!allSubSchemasAreValid) {
         isValid = false;
@@ -655,24 +644,15 @@ extension SchemaValidation on Schema {
     if (anyOf case final anyOfList?) {
       var oneSubSchemaPassed = false;
       for (final element in anyOfList) {
-        final subEvaluatedProperties =
-            localEvaluatedProperties != null ? <String>{} : null;
-        final subEvaluatedItems = localEvaluatedItems != null ? <int>{} : null;
         if (element._validateSchema(
           data,
           currentPath,
           _createHashSet(),
           inheritedType: effectiveType,
-          evaluatedProperties: subEvaluatedProperties,
-          evaluatedItems: subEvaluatedItems,
+          evaluatedProperties: localEvaluatedProperties,
+          evaluatedItems: localEvaluatedItems,
         )) {
           oneSubSchemaPassed = true;
-          if (subEvaluatedProperties != null) {
-            localEvaluatedProperties!.addAll(subEvaluatedProperties);
-          }
-          if (subEvaluatedItems != null) {
-            localEvaluatedItems!.addAll(subEvaluatedItems);
-          }
         }
       }
       if (!oneSubSchemaPassed) {
