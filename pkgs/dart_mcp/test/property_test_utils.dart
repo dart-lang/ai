@@ -76,9 +76,9 @@ Gen<int> integer({int min = -100, int max = 100}) {
   });
 }
 
-/// Generates doubles, optionally including `NaN` and `±Infinity`.
-Gen<double> float({bool nan = false, bool infinity = false}) {
-  final specials = [
+/// Generates doubles, including `NaN`, `±Infinity`, and boundary values.
+Gen<double> float() {
+  const specials = [
     0.0,
     -0.0,
     1.0,
@@ -86,9 +86,9 @@ Gen<double> float({bool nan = false, bool infinity = false}) {
     double.maxFinite,
     -double.maxFinite,
     double.minPositive,
-    if (nan) double.nan,
-    if (infinity) double.infinity,
-    if (infinity) double.negativeInfinity,
+    double.nan,
+    double.infinity,
+    double.negativeInfinity,
   ];
   return Gen((random) {
     if (random.nextInt(4) == 0) {

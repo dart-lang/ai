@@ -40,7 +40,7 @@ Gen<Object?> _hostileData() {
     null_,
     boolean(),
     integer(min: -1000000, max: 1000000),
-    float(nan: true, infinity: true),
+    float(),
     constant(-0.0),
     constant(1e20),
     constant(-1e20),
