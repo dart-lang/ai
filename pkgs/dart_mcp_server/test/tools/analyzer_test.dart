@@ -654,6 +654,32 @@ void printIt({required int x}) {
       );
     });
 
+    test('auto-discovers root for analyze_files from roots argument', () async {
+      final example = d.dir('auto_analyze', [
+        d.file('pubspec.yaml', 'name: auto_analyze\n'),
+        d.dir('lib', [
+          d.file('main.dart', "void main() { int x = 'a'; print(x); }"),
+        ]),
+      ]);
+      await example.create();
+      final libRoot = testHarness.rootForPath(p.join(example.io.path, 'lib'));
+
+      final result = await testHarness.callToolWithRetry(
+        CallToolRequest(
+          name: DartAnalyzerSupport.analyzeFilesTool.name,
+          arguments: {
+            ParameterNames.roots: [
+              {ParameterNames.root: libRoot.uri},
+            ],
+          },
+        ),
+      );
+      expect(
+        result.content.map((c) => (c as TextContent).text).join('\n'),
+        contains("A value of type 'String' can't be assigned"),
+      );
+    });
+
     test('cannot get hover information without roots set', () async {
       final result = await testHarness.callTool(
         CallToolRequest(

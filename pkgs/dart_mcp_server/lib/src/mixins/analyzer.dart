@@ -309,7 +309,7 @@ base mixin DartAnalyzerSupport
   ///
   /// Waits for any pending analysis before returning.
   Future<CallToolResult> _analyzeFiles(CallToolRequest request) async {
-    final allRoots = await roots;
+    final allRoots = await ensureRootsForRequest(request);
     final resolved = resolveRootConfigs(
       request,
       knownRoots: allRoots,
