@@ -70,16 +70,22 @@ Gen<Schema> _leafSchema() {
     oneOf([null_, constant(r'^[a-z]*$'), constant(r'^x-')]),
   ).map((t) => Schema.string(minLength: t.$1, maxLength: t.$2, pattern: t.$3));
 
-  final numSchema = combine4(
+  Gen<Schema> numericSchema(
+    List<num> multiples,
+    Schema Function({
+      num? minimum,
+      num? maximum,
+      num? exclusiveMinimum,
+      num? multipleOf,
+    })
+    build,
+  ) => combine4(
     oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([
-      null_,
-      constantFrom<num>([0.1, 0.5, 1, 2]),
-    ]),
+    oneOf([null_, constantFrom<num>(multiples)]),
   ).map(
-    (t) => Schema.num(
+    (t) => build(
       minimum: t.$1,
       maximum: t.$2,
       exclusiveMinimum: t.$3,
@@ -87,22 +93,8 @@ Gen<Schema> _leafSchema() {
     ),
   );
 
-  final intSchema = combine4(
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([
-      null_,
-      constantFrom<num>([0.1, 0.5, 1, 2, 3]),
-    ]),
-  ).map(
-    (t) => Schema.int(
-      minimum: t.$1,
-      maximum: t.$2,
-      exclusiveMinimum: t.$3,
-      multipleOf: t.$4,
-    ),
-  );
+  final numSchema = numericSchema([0.1, 0.5, 1, 2], Schema.num);
+  final intSchema = numericSchema([0.1, 0.5, 1, 2, 3], Schema.int);
 
   final constSchema = oneOf([
     null_,
