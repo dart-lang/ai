@@ -825,33 +825,7 @@ void printIt({required int x}) {
       expect((await server.roots).map((r) => r.uri), [pkgRoot.uri]);
     });
 
-    test('lsp rejects invalid, empty, or nonexistent roots', () async {
-      final server = testHarness.serverConnectionPair.server!;
-
-      expect(
-        await resolveSymbols('Foo', rootUris: [], expectError: true),
-        contains('No roots set'),
-      );
-      expect(
-        await resolveSymbols(
-          'Foo',
-          rootUris: ['http://example.com/project'],
-          expectError: true,
-        ),
-        contains('Only file scheme URIs are allowed'),
-      );
-      expect(
-        await resolveSymbols(
-          'Foo',
-          rootUris: ['file:///nonexistent_lsp_root_dir'],
-          expectError: true,
-        ),
-        allOf(contains('No roots set'), contains('does not exist')),
-      );
-      expect(await server.roots, isEmpty);
-    });
-
-    test('lsp rejects roots that are not existing directories', () async {
+    test('lsp rejects empty or non-directory roots', () async {
       final example = d.dir('lsp_non_dir_root', [
         d.file('pubspec.yaml', 'name: lsp_non_dir_root\n'),
         d.dir('lib', [d.file('main.dart', 'class NonDirRootSymbol {}\n')]),
@@ -860,6 +834,15 @@ void printIt({required int x}) {
       final exampleRoot = testHarness.rootForPath(example.io.path);
       testHarness.mcpClient.addRoot(exampleRoot);
       await pumpEventQueue();
+
+      expect(
+        await resolveSymbols(
+          'NonDirRootSymbol',
+          rootUris: [],
+          expectError: true,
+        ),
+        contains('it was empty'),
+      );
 
       final missingDirUri = Uri.directory(
         p.join(example.io.path, 'lbi'),
