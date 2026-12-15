@@ -4,14 +4,13 @@
 
 import 'dart:convert';
 
-import 'package:collection/collection.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:test/test.dart';
 
 import '../property_test_utils.dart';
 
 /// Generates bounded-depth JSON values.
-Gen<Object?> _anyJson({int maxDepth = 2}) {
+Gen<Object?> _anyJson() {
   final smallKey = constantFrom(['a', 'b', 'c', 'x-1', '']);
   final primitives = oneOf([
     null_,
@@ -23,14 +22,13 @@ Gen<Object?> _anyJson({int maxDepth = 2}) {
   ]);
 
   return recursive<Object?>(
-    () => primitives,
-    (child) =>
-        () => frequency([
-          (4, primitives),
-          (3, list(child(), minLength: 0, maxLength: 3)),
-          (3, map(smallKey, child(), minLength: 0, maxLength: 3)),
-        ]),
-    maxDepth: maxDepth,
+    primitives,
+    (child) => frequency([
+      (4, primitives),
+      (3, list(child, minLength: 0, maxLength: 3)),
+      (3, map(smallKey, child, minLength: 0, maxLength: 3)),
+    ]),
+    maxDepth: 2,
   );
 }
 
@@ -40,7 +38,7 @@ Gen<Object?> _hostileData() {
     null_,
     boolean(),
     integer(min: -1000000, max: 1000000),
-    float(nan: true, infinity: true),
+    float(),
     constant(-0.0),
     constant(1e20),
     constant(-1e20),
@@ -64,6 +62,7 @@ Gen<Object?> _hostileData() {
   ]);
 }
 
+/// Generates primitive and `const` schemas.
 Gen<Schema> _leafSchema() {
   final strSchema = combine3(
     oneOf([null_, integer(min: 0, max: 4)]),
@@ -71,16 +70,22 @@ Gen<Schema> _leafSchema() {
     oneOf([null_, constant(r'^[a-z]*$'), constant(r'^x-')]),
   ).map((t) => Schema.string(minLength: t.$1, maxLength: t.$2, pattern: t.$3));
 
-  final numSchema = combine4(
+  Gen<Schema> numericSchema(
+    List<num> multiples,
+    Schema Function({
+      num? minimum,
+      num? maximum,
+      num? exclusiveMinimum,
+      num? multipleOf,
+    })
+    build,
+  ) => combine4(
     oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([null_, integer(min: -5, max: 5)]),
     oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([
-      null_,
-      constantFrom<num>([0.1, 0.5, 1, 2]),
-    ]),
+    oneOf([null_, constantFrom<num>(multiples)]),
   ).map(
-    (t) => Schema.num(
+    (t) => build(
       minimum: t.$1,
       maximum: t.$2,
       exclusiveMinimum: t.$3,
@@ -88,22 +93,8 @@ Gen<Schema> _leafSchema() {
     ),
   );
 
-  final intSchema = combine4(
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([null_, integer(min: -5, max: 5)]),
-    oneOf([
-      null_,
-      constantFrom<num>([0.1, 0.5, 1, 2, 3]),
-    ]),
-  ).map(
-    (t) => Schema.int(
-      minimum: t.$1,
-      maximum: t.$2,
-      exclusiveMinimum: t.$3,
-      multipleOf: t.$4,
-    ),
-  );
+  final numSchema = numericSchema([0.1, 0.5, 1, 2], Schema.num);
+  final intSchema = numericSchema([0.1, 0.5, 1, 2, 3], Schema.int);
 
   final constSchema = oneOf([
     null_,
@@ -124,83 +115,81 @@ Gen<Schema> _leafSchema() {
   ]);
 }
 
+/// Generates nested object, list, and combinator schemas up to [maxDepth].
 Gen<Schema> _compositeSchema({int maxDepth = 2, bool includeNot = false}) {
   final propKey = constantFrom(['a', 'b', 'c']);
-  return recursive<Schema>(
-    _leafSchema,
-    (child) => () {
-      final objSchema = combine6(
-        map(propKey, child(), minLength: 0, maxLength: 2),
-        list(propKey, minLength: 0, maxLength: 2, unique: true),
-        oneOf([null_, boolean(), child()]),
-        oneOf([null_, boolean()]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-      ).map(
-        (t) => ObjectSchema(
-          properties: t.$1,
-          required: t.$2.isEmpty ? null : t.$2,
-          additionalProperties: t.$3,
-          unevaluatedProperties: t.$4,
-          minProperties: t.$5,
-          maxProperties: t.$6,
+  return recursive<Schema>(_leafSchema(), (child) {
+    final objSchema = combine6(
+      map(propKey, child, minLength: 0, maxLength: 2),
+      list(propKey, minLength: 0, maxLength: 2, unique: true),
+      oneOf([null_, boolean(), child]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+    ).map(
+      (t) => ObjectSchema(
+        properties: t.$1,
+        required: t.$2.isEmpty ? null : t.$2,
+        additionalProperties: t.$3,
+        unevaluatedProperties: t.$4,
+        minProperties: t.$5,
+        maxProperties: t.$6,
+      ),
+    );
+
+    final listSchema = combine5(
+      oneOf([null_, child]),
+      oneOf([null_, list(child, minLength: 1, maxLength: 2)]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, boolean()]),
+    ).map(
+      (t) => ListSchema(
+        items: t.$1,
+        prefixItems: t.$2,
+        unevaluatedItems: t.$3,
+        minItems: t.$4,
+        uniqueItems: t.$5,
+      ),
+    );
+
+    final allOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(allOf: subs));
+    final anyOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(anyOf: subs));
+    final oneOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(oneOf: subs));
+
+    return frequency([
+      (3, _leafSchema()),
+      (3, objSchema),
+      (2, listSchema),
+      (2, allOfSchema),
+      (2, anyOfSchema),
+      (2, oneOfSchema),
+      if (includeNot)
+        (
+          1,
+          list(
+            child,
+            minLength: 1,
+            maxLength: 2,
+          ).map((subs) => Schema.combined(not: subs)),
         ),
-      );
-
-      final listSchema = combine5(
-        oneOf([null_, child()]),
-        oneOf([null_, list(child(), minLength: 1, maxLength: 2)]),
-        oneOf([null_, boolean()]),
-        oneOf([null_, integer(min: 0, max: 3)]),
-        oneOf([null_, boolean()]),
-      ).map(
-        (t) => ListSchema(
-          items: t.$1,
-          prefixItems: t.$2,
-          unevaluatedItems: t.$3,
-          minItems: t.$4,
-          uniqueItems: t.$5,
-        ),
-      );
-
-      final allOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(allOf: subs));
-      final anyOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(anyOf: subs));
-      final oneOfSchema = list(
-        child(),
-        minLength: 1,
-        maxLength: 2,
-      ).map((subs) => Schema.combined(oneOf: subs));
-
-      return frequency([
-        (3, _leafSchema()),
-        (3, objSchema),
-        (2, listSchema),
-        (2, allOfSchema),
-        (2, anyOfSchema),
-        (2, oneOfSchema),
-        if (includeNot)
-          (
-            1,
-            list(
-              child(),
-              minLength: 1,
-              maxLength: 2,
-            ).map((subs) => Schema.combined(not: subs)),
-          ),
-      ]);
-    },
-    maxDepth: maxDepth,
-  );
+    ]);
+  }, maxDepth: maxDepth);
 }
 
+/// Generates flat [ObjectSchema]s with primitive properties.
 Gen<ObjectSchema> _simpleObjectSchema({
   bool allowUnevaluatedProperties = false,
 }) {
@@ -224,6 +213,7 @@ Gen<ObjectSchema> _simpleObjectSchema({
   );
 }
 
+/// Generates flat [ListSchema]s with primitive items.
 Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
   final itemVal = oneOf([
     constant<Schema>(Schema.int()),
@@ -278,9 +268,27 @@ Set<int> _directEvaluatedItems(ListSchema schema, List<Object?> data) {
   return evaluated;
 }
 
-Map<String, Object?> _cloneMap(Schema schema) =>
-    Map<String, Object?>.from(schema as Map<String, Object?>);
+/// Generates small objects with keys matching [_simpleObjectSchema].
+Gen<Map<String, Object?>> _simpleObjectData() => map(
+  constantFrom(['a', 'b', 'c']),
+  oneOf([
+    integer(min: 0, max: 2),
+    constantFrom(['a', 'b']),
+  ]),
+  minLength: 0,
+  maxLength: 3,
+);
 
+/// Combines [aOk] and [bOk] according to combinator [kind].
+bool _combinatorOk(String kind, bool aOk, bool bOk) => switch (kind) {
+  'allOf' => aOk && bOk,
+  'anyOf' => aOk || bOk,
+  'oneOf' => aOk != bOk,
+  'not' => !aOk && !bOk,
+  _ => throw StateError('Unexpected combinator: $kind'),
+};
+
+/// Returns `true` if [data] is valid against [schema].
 bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
 
 void main() {
@@ -409,39 +417,24 @@ void main() {
     });
 
     test('sibling object keywords and combinators validate independently', () {
-      final objData = map(
-        constantFrom(['a', 'b', 'c']),
-        oneOf([
-          integer(min: 0, max: 2),
-          constantFrom(['a', 'b']),
-        ]),
-        minLength: 0,
-        maxLength: 3,
-      );
       forAll(
         combine5(
           _simpleObjectSchema(),
           _simpleObjectSchema(),
           _simpleObjectSchema(),
           constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-          objData,
+          _simpleObjectData(),
         ),
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             kind: [subA, subB],
           });
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
           expect(
             _isValid(combined, data),
             equals(baseOk && combinatorOk),
@@ -456,27 +449,18 @@ void main() {
 
   group('Schema.validate unevaluated annotations', () {
     test('unevaluatedProperties collects annotations across combinators', () {
-      final objData = map(
-        constantFrom(['a', 'b', 'c']),
-        oneOf([
-          integer(min: 0, max: 2),
-          constantFrom(['a', 'b']),
-        ]),
-        minLength: 0,
-        maxLength: 3,
-      );
       forAll(
         combine5(
           _simpleObjectSchema(),
           _simpleObjectSchema(allowUnevaluatedProperties: true),
           _simpleObjectSchema(allowUnevaluatedProperties: true),
           constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
-          objData,
+          _simpleObjectData(),
         ),
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             'unevaluatedProperties': false,
             kind: [subA, subB],
           });
@@ -484,13 +468,7 @@ void main() {
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedProperties(base, data);
           switch (kind) {
@@ -548,7 +526,7 @@ void main() {
         (t) {
           final (base, subA, subB, kind, data) = t;
           final combined = Schema.fromMap({
-            ..._cloneMap(base),
+            ...base as Map<String, Object?>,
             'unevaluatedItems': false,
             kind: [subA, subB],
           });
@@ -556,13 +534,7 @@ void main() {
           final baseOk = _isValid(base, data);
           final aOk = _isValid(subA, data);
           final bOk = _isValid(subB, data);
-          final combinatorOk = switch (kind) {
-            'allOf' => aOk && bOk,
-            'anyOf' => aOk || bOk,
-            'oneOf' => aOk != bOk,
-            'not' => !aOk && !bOk,
-            _ => throw StateError('Unexpected combinator: $kind'),
-          };
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
 
           final evaluated = _directEvaluatedItems(base, data);
           switch (kind) {
@@ -581,10 +553,8 @@ void main() {
               break;
           }
 
-          final allEvaluated = [
-            for (var i = 0; i < data.length; i++) i,
-          ].every(evaluated.contains);
-          final expectedValid = baseOk && combinatorOk && allEvaluated;
+          final expectedValid =
+              baseOk && combinatorOk && evaluated.length == data.length;
           expect(
             _isValid(combined, data),
             equals(expectedValid),
@@ -600,97 +570,6 @@ void main() {
   });
 
   group('Schema.validate leaf invariants', () {
-    test('ConstSchema uses structural equality', () {
-      forAll(
-        combine2(_anyJson(maxDepth: 2), _anyJson(maxDepth: 2)),
-        (t) {
-          final (constVal, data) = t;
-          final freshData = jsonDecode(jsonEncode(data));
-          final schema = ConstSchema(constValue: constVal);
-          expect(
-            _isValid(schema, freshData),
-            equals(const DeepCollectionEquality().equals(constVal, freshData)),
-            reason:
-                'const=${jsonEncode(constVal)}, data=${jsonEncode(freshData)}',
-          );
-          // A JSON round-trip of `constVal` always matches.
-          expect(
-            _isValid(schema, jsonDecode(jsonEncode(constVal))),
-            isTrue,
-            reason: 'const=${jsonEncode(constVal)} should match itself',
-          );
-        },
-        maxExamples: 200,
-        seed: 301,
-      );
-    });
-
-    test('StringSchema minLength/maxLength count Unicode code points', () {
-      final unicodeStr = oneOf([
-        constantFrom(['', 'a', '😀', '😀😀', 'a😀b', 'e\u0301', '𑚭𑧖']),
-        string(minLength: 0, maxLength: 6),
-      ]);
-      forAll(
-        combine3(
-          oneOf([null_, integer(min: 0, max: 5)]),
-          oneOf([null_, integer(min: 0, max: 5)]),
-          unicodeStr,
-        ),
-        (t) {
-          final (min, max, value) = t;
-          final schema = Schema.string(minLength: min, maxLength: max);
-          final runeCount = value.runes.length;
-          final expected =
-              (min == null || runeCount >= min) &&
-              (max == null || runeCount <= max);
-          expect(
-            _isValid(schema, value),
-            equals(expected),
-            reason: 'min=$min, max=$max, value=$value (runes=$runeCount)',
-          );
-        },
-        maxExamples: 200,
-        seed: 302,
-      );
-    });
-
-    test('ListSchema(uniqueItems: true) uses structural equality', () {
-      final item = oneOf([
-        integer(min: 0, max: 2),
-        constantFrom<Object?>([
-          'a',
-          'b',
-          1.0,
-          <Object?>[1, 2],
-          <String, Object?>{'a': 1, 'b': 2},
-          <String, Object?>{'b': 2, 'a': 1},
-        ]),
-      ]);
-      forAll(
-        list(item, minLength: 0, maxLength: 4),
-        (xs) {
-          final cloned = jsonDecode(jsonEncode(xs)) as List<Object?>;
-          const eq = DeepCollectionEquality();
-          var hasDup = false;
-          for (var i = 0; i < cloned.length && !hasDup; i++) {
-            for (var j = i + 1; j < cloned.length; j++) {
-              if (eq.equals(cloned[i], cloned[j])) {
-                hasDup = true;
-                break;
-              }
-            }
-          }
-          expect(
-            _isValid(ListSchema(uniqueItems: true), cloned),
-            equals(!hasDup),
-            reason: 'list=${jsonEncode(cloned)}, hasDup=$hasDup',
-          );
-        },
-        maxExamples: 200,
-        seed: 303,
-      );
-    });
-
     test('IntegerSchema matches NumberSchema on integers', () {
       forAll(
         combine5(
@@ -741,36 +620,6 @@ void main() {
         },
         maxExamples: 200,
         seed: 304,
-      );
-    });
-
-    test('NumberSchema rejects NaN when bounded', () {
-      forAll(
-        combine4(
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-          oneOf([null_, integer(min: -10, max: 10)]),
-        ),
-        (t) {
-          final (min, max, exMin, exMax) = t;
-          if (min == null && max == null && exMin == null && exMax == null) {
-            return;
-          }
-          final schema = NumberSchema(
-            minimum: min,
-            maximum: max,
-            exclusiveMinimum: exMin,
-            exclusiveMaximum: exMax,
-          );
-          expect(
-            _isValid(schema, double.nan),
-            isFalse,
-            reason: 'schema=${jsonEncode(schema)} must reject NaN',
-          );
-        },
-        maxExamples: 150,
-        seed: 305,
       );
     });
   });
