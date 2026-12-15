@@ -729,8 +729,9 @@ extension SchemaValidation on Schema {
     }
 
     if (data is Map<String, Object?> && localEvaluatedProperties != null) {
-      if (_value[Keys.unevaluatedProperties] case final bool unevalProps) {
-        if (!unevalProps) {
+      if (_value[Keys.unevaluatedProperties]
+          case final bool allowUnevaluatedProperties) {
+        if (!allowUnevaluatedProperties) {
           for (final dataKey in data.keys) {
             if (localEvaluatedProperties.contains(dataKey)) continue;
             isValid = false;
@@ -751,8 +752,8 @@ extension SchemaValidation on Schema {
     }
 
     if (data is List<Object?> && localEvaluatedItems != null) {
-      if (_value[Keys.unevaluatedItems] case final bool unevalItems) {
-        if (!unevalItems) {
+      if (_value[Keys.unevaluatedItems] case final bool allowUnevaluatedItems) {
+        if (!allowUnevaluatedItems) {
           for (var i = 0; i < data.length; i++) {
             if (!localEvaluatedItems.contains(i)) {
               currentPath.add(i.toString());
