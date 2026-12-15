@@ -492,7 +492,16 @@ base mixin DartAnalyzerSupport
       if (validated.errorResult case final error?) return error;
       explicitRoots = [for (final r in validated.roots!) r.root];
       for (final root in explicitRoots) {
-        if (!await fileSystem.directory(Uri.parse(root.uri)).exists()) {
+        final path = fileSystem.path.normalize(
+          fileSystem.path.fromUri(Uri.parse(root.uri)),
+        );
+        var isDir = false;
+        try {
+          isDir = await fileSystem.type(path) == FileSystemEntityType.directory;
+        } on FileSystemException {
+          // Treat unreadable or invalid paths as non-existent.
+        }
+        if (!isDir) {
           return rootErrorResult(
             'Root `${root.uri}` is not an existing directory.',
             CallToolFailureReason.invalidRootPath,
