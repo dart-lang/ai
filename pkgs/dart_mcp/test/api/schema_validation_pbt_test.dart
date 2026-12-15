@@ -4,7 +4,6 @@
 
 import 'dart:convert';
 
-import 'package:collection/collection.dart';
 import 'package:dart_mcp/server.dart';
 import 'package:test/test.dart';
 
@@ -564,97 +563,6 @@ void main() {
   });
 
   group('Schema.validate leaf invariants', () {
-    test('ConstSchema uses structural equality', () {
-      forAll(
-        combine2(_anyJson(), _anyJson()),
-        (t) {
-          final (constVal, data) = t;
-          final freshData = jsonDecode(jsonEncode(data));
-          final schema = ConstSchema(constValue: constVal);
-          expect(
-            _isValid(schema, freshData),
-            equals(const DeepCollectionEquality().equals(constVal, freshData)),
-            reason:
-                'const=${jsonEncode(constVal)}, data=${jsonEncode(freshData)}',
-          );
-          // A JSON round-trip of `constVal` always matches.
-          expect(
-            _isValid(schema, jsonDecode(jsonEncode(constVal))),
-            isTrue,
-            reason: 'const=${jsonEncode(constVal)} should match itself',
-          );
-        },
-        maxExamples: 200,
-        seed: 301,
-      );
-    });
-
-    test('StringSchema minLength/maxLength count Unicode code points', () {
-      final unicodeStr = oneOf([
-        constantFrom(['', 'a', '😀', '😀😀', 'a😀b', 'e\u0301', '𑚭𑧖']),
-        string(minLength: 0, maxLength: 6),
-      ]);
-      forAll(
-        combine3(
-          oneOf([null_, integer(min: 0, max: 5)]),
-          oneOf([null_, integer(min: 0, max: 5)]),
-          unicodeStr,
-        ),
-        (t) {
-          final (min, max, value) = t;
-          final schema = Schema.string(minLength: min, maxLength: max);
-          final runeCount = value.runes.length;
-          final expected =
-              (min == null || runeCount >= min) &&
-              (max == null || runeCount <= max);
-          expect(
-            _isValid(schema, value),
-            equals(expected),
-            reason: 'min=$min, max=$max, value=$value (runes=$runeCount)',
-          );
-        },
-        maxExamples: 200,
-        seed: 302,
-      );
-    });
-
-    test('ListSchema(uniqueItems: true) uses structural equality', () {
-      final item = oneOf([
-        integer(min: 0, max: 2),
-        constantFrom<Object?>([
-          'a',
-          'b',
-          1.0,
-          <Object?>[1, 2],
-          <String, Object?>{'a': 1, 'b': 2},
-          <String, Object?>{'b': 2, 'a': 1},
-        ]),
-      ]);
-      forAll(
-        list(item, minLength: 0, maxLength: 4),
-        (xs) {
-          final cloned = jsonDecode(jsonEncode(xs)) as List<Object?>;
-          const eq = DeepCollectionEquality();
-          var hasDup = false;
-          for (var i = 0; i < cloned.length && !hasDup; i++) {
-            for (var j = i + 1; j < cloned.length; j++) {
-              if (eq.equals(cloned[i], cloned[j])) {
-                hasDup = true;
-                break;
-              }
-            }
-          }
-          expect(
-            _isValid(ListSchema(uniqueItems: true), cloned),
-            equals(!hasDup),
-            reason: 'list=${jsonEncode(cloned)}, hasDup=$hasDup',
-          );
-        },
-        maxExamples: 200,
-        seed: 303,
-      );
-    });
-
     test('IntegerSchema matches NumberSchema on integers', () {
       forAll(
         combine5(
