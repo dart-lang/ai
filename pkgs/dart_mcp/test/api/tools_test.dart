@@ -1904,6 +1904,13 @@ void main() {
         expectFailuresMatch(IntegerSchema(maximum: 1e19), 1e20, [
           ValidationError(ValidationErrorType.maximumExceeded, path: const []),
         ]);
+        expectFailuresMatch(IntegerSchema(multipleOf: 3), 3e20, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 3), 1e20, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
       });
     });
 
