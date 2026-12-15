@@ -2625,6 +2625,21 @@ void main() {
         },
       );
 
+      test('Schema without type ignores unevaluatedProperties and '
+          'unevaluatedItems', () {
+        final untypedObjectSchema = Schema.fromMap({
+          'properties': {'a': StringSchema()},
+          'unevaluatedProperties': false,
+        });
+        expectFailuresMatch(untypedObjectSchema, {'a': 'ok'}, []);
+
+        final untypedListSchema = Schema.fromMap({
+          'prefixItems': [StringSchema()],
+          'unevaluatedItems': false,
+        });
+        expectFailuresMatch(untypedListSchema, ['ok'], []);
+      });
+
       test(
         'Schema with no type but with type-specific constraints (e.g. minLength on a generic schema)',
         () {

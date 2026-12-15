@@ -728,7 +728,9 @@ extension SchemaValidation on Schema {
       }
     }
 
-    if (data is Map<String, Object?> && localEvaluatedProperties != null) {
+    if (effectiveType == JsonType.object &&
+        data is Map<String, Object?> &&
+        localEvaluatedProperties != null) {
       if (_value[Keys.unevaluatedProperties]
           case final bool allowUnevaluatedProperties) {
         if (!allowUnevaluatedProperties) {
@@ -751,7 +753,9 @@ extension SchemaValidation on Schema {
       }
     }
 
-    if (data is List<Object?> && localEvaluatedItems != null) {
+    if (effectiveType == JsonType.list &&
+        data is List<Object?> &&
+        localEvaluatedItems != null) {
       if (_value[Keys.unevaluatedItems] case final bool allowUnevaluatedItems) {
         if (!allowUnevaluatedItems) {
           for (var i = 0; i < data.length; i++) {
