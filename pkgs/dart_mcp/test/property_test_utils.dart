@@ -67,7 +67,6 @@ Gen<int> integer({int min = -100, int max = 100}) {
     throw ArgumentError('min ($min) must be <= max ($max)');
   }
   final span = max - min;
-  if (span == 0) return constant(min);
   final boundaries = [min, max, if (min < 0 && max > 0) 0];
   return Gen((random) {
     if (random.nextInt(6) == 0) {
@@ -107,10 +106,7 @@ Gen<String> string({int minLength = 0, int maxLength = 10}) {
     throw ArgumentError('Invalid string length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     return String.fromCharCodes(
       Iterable.generate(length, (_) => 0x20 + random.nextInt(0x5f)),
     );
@@ -160,10 +156,7 @@ Gen<List<T>> list<T>(
     throw ArgumentError('Invalid list length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     if (!unique) {
       return [for (var i = 0; i < length; i++) element.generate(random)];
     }
@@ -187,10 +180,7 @@ Gen<Map<K, V>> map<K, V>(
     throw ArgumentError('Invalid map length bounds: $minLength..$maxLength');
   }
   return Gen((random) {
-    final length =
-        minLength == maxLength
-            ? minLength
-            : minLength + random.nextInt(maxLength - minLength + 1);
+    final length = _pickLength(random, minLength, maxLength);
     final result = <K, V>{};
     final maxAttempts = (length + 1) * 10;
     for (var i = 0; i < maxAttempts && result.length < length; i++) {
@@ -202,6 +192,9 @@ Gen<Map<K, V>> map<K, V>(
     return result;
   });
 }
+
+int _pickLength(Random random, int minLength, int maxLength) =>
+    minLength + random.nextInt(maxLength - minLength + 1);
 
 /// Builds a recursive generator from [base], bounded by [maxDepth].
 Gen<T> recursive<T>(
