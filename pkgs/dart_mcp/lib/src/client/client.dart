@@ -16,6 +16,7 @@ import '../../stdio.dart';
 import '../api/api.dart';
 import '../shared.dart';
 import '../utils/constants.dart';
+import '../utils/request_envelope.dart';
 
 part 'elicitation_support.dart';
 part 'response_cache.dart';
@@ -216,6 +217,9 @@ base class ServerConnection extends MCPBase {
   /// Assigned by [initialize] and by [initializeAcrossVersions].
   late ServerCapabilities serverCapabilities;
 
+  /// Client context stamped into `params._meta` on 2026-07-28+ requests.
+  MCPServerInitialization? _initialization;
+
   /// The [ElicitationUrlSupport] for this connection, if any.
   final ElicitationUrlSupport? _elicitationUrlSupport;
 
@@ -318,6 +322,9 @@ base class ServerConnection extends MCPBase {
 
   /// A 1:1 connection from a client to a server using [channel].
   ///
+  /// If [initialization] is provided, sets [protocolVersion] and stamps
+  /// `params._meta` on outgoing 2026-07-28+ requests.
+  ///
   /// If the client supports "roots", then it should provide an implementation
   /// through [rootsSupport].
   ///
@@ -326,13 +333,15 @@ base class ServerConnection extends MCPBase {
   ServerConnection.fromStreamChannel(
     super.channel, {
     super.protocolLogSink,
+    MCPServerInitialization? initialization,
     RootsSupport? rootsSupport,
     SamplingSupport? samplingSupport,
     @Deprecated('Use elicitationFormSupport instead')
     ElicitationSupport? elicitationSupport,
     ElicitationFormSupport? elicitationFormSupport,
     ElicitationUrlSupport? elicitationUrlSupport,
-  }) : _elicitationFormSupport = elicitationFormSupport ?? elicitationSupport,
+  }) : _initialization = _validateInitialization(initialization),
+       _elicitationFormSupport = elicitationFormSupport ?? elicitationSupport,
        _elicitationUrlSupport = elicitationUrlSupport,
        _samplingSupport = samplingSupport,
        _rootsSupport = rootsSupport,
@@ -340,6 +349,9 @@ base class ServerConnection extends MCPBase {
            channel is RequestCancellation
                ? channel as RequestCancellation
                : null {
+    if (_initialization case final initialization?) {
+      protocolVersion = initialization.protocolVersion;
+    }
     if (rootsSupport != null) {
       registerRequestHandler(
         ListRootsRequest.methodName,
@@ -482,6 +494,7 @@ base class ServerConnection extends MCPBase {
     CancellationToken? cancellationToken,
     Future<T> Function(Result)? handleUnrecognizedResult,
   }) async {
+    request = _withRequestEnvelope(request);
     if (!_onRevision(request)) {
       return super.sendRequestKeepingProgress<T>(
         methodName,
@@ -507,13 +520,45 @@ base class ServerConnection extends MCPBase {
     return handleUnrecognizedResult(result);
   }
 
+  /// Validates [initialization] before constructing [MCPBase].
+  static MCPServerInitialization? _validateInitialization(
+    MCPServerInitialization? initialization,
+  ) {
+    if (initialization == null) return null;
+    if (!supportedRequestScopedVersions.contains(
+      initialization.protocolVersion,
+    )) {
+      throw ArgumentError.value(
+        initialization.protocolVersion,
+        'initialization.protocolVersion',
+        'Only 2026-07-28+ protocol versions are supported for initialization.',
+      );
+    }
+    ClientCapabilities.fromMap(
+      initialization.clientCapabilities as Map<String, Object?>,
+    );
+    return initialization;
+  }
+
+  /// Stamps default `params._meta` fields on 2026-07-28+ requests.
+  Request? _withRequestEnvelope(Request? request) {
+    final initialization = _initialization;
+    final version = protocolVersion;
+    if (initialization == null || version == null || version.isLegacyVersion) {
+      return request;
+    }
+    return withRequestEnvelopeParams(
+          request as Map<String, Object?>?,
+          initialization,
+        )
+        as Request;
+  }
+
   bool _onRevision(Request? request) {
     final meta = (request as Map<String, Object?>?)?[Keys.meta];
     final version =
         meta is Map<String, Object?> ? meta[Keys.protocolVersionMeta] : null;
-    // Only `discover` names the revision in its own metadata. Every other
-    // request leaves it out and the negotiated version is what says whether
-    // the answer can be reused.
+    // Use the request's envelope version, falling back to [protocolVersion].
     return version == ProtocolVersion.v2026_07_28.versionString ||
         (version == null && protocolVersion == ProtocolVersion.v2026_07_28);
   }
@@ -610,7 +655,8 @@ base class ServerConnection extends MCPBase {
   /// already complete and the fields stay set.
   ///
   /// The fallback needs a channel that also carries legacy requests, such as
-  /// `stdioChannel`. Later 2026-07-28 requests need their own envelope.
+  /// `stdioChannel`. On 2026-07-28+, later requests automatically stamp
+  /// `params._meta` from [initialization].
   Future<InitializedServer> initializeAcrossVersions(
     MCPServerInitialization initialization, {
     // Leaves room for a slow server start while bounding how long a silent
@@ -622,43 +668,30 @@ base class ServerConnection extends MCPBase {
       'clientInfo',
     );
     final proposed = initialization.protocolVersion;
+    Future<DiscoverResult>? discoverProbe;
+    var discoverTimedOut = false;
     if (proposed.methodIsValid(DiscoverRequest.methodName)) {
+      discoverProbe = discover(
+        protocolVersion: proposed,
+        capabilities: initialization.clientCapabilities,
+        clientInfo: clientInfo,
+        logLevel: initialization.logLevel,
+      );
       try {
-        final result = await discover(
-          protocolVersion: proposed,
-          capabilities: initialization.clientCapabilities,
-          clientInfo: clientInfo,
-          logLevel: initialization.logLevel,
-        ).timeout(
+        final result = await discoverProbe.timeout(
           discoverTimeout,
-          onTimeout:
-              () =>
-                  throw TimeoutException(
-                    'No answer to the discover probe within $discoverTimeout',
-                  ),
+          onTimeout: () {
+            discoverTimedOut = true;
+            throw TimeoutException(
+              'No answer to the discover probe within $discoverTimeout',
+            );
+          },
         );
-        if (!result.supportedVersions.contains(proposed.versionString)) {
-          throw StateError(
-            'A server answered discover on ${proposed.versionString} but '
-            'listed ${result.supportedVersions} instead.',
-          );
-        }
-        final rawServerInfo = result.meta?[Keys.serverInfoMeta];
-        protocolVersion = proposed;
-        serverCapabilities = result.capabilities;
-        serverInfo =
-            rawServerInfo is Map<String, Object?>
-                ? Implementation.fromMap(rawServerInfo)
-                : null;
-        return InitializedServer(
-          protocolVersion: proposed,
-          capabilities: result.capabilities,
-          serverInfo: serverInfo,
-          instructions: result.instructions,
-        );
+        return _settleModernInitialization(result, proposed, initialization);
       } on TimeoutException {
         // A legacy server may never answer a method it does not know. A
-        // silent probe falls back too, and a late answer to it is ignored.
+        // silent probe falls back too, and a late error is ignored.
+        discoverProbe.ignore();
       } on RpcException catch (error) {
         // These codes come from a server that understood the probe and
         // refused it. The compatibility procedure stops on these errors. For an
@@ -672,15 +705,31 @@ base class ServerConnection extends MCPBase {
       }
     }
 
+    _initialization = null;
     final legacyVersion =
         proposed.isLegacyVersion ? proposed : ProtocolVersion.lastLegacyVersion;
-    final result = await _initialize(
-      InitializeRequest(
-        protocolVersion: legacyVersion,
-        capabilities: initialization.clientCapabilities,
-        clientInfo: clientInfo,
-      ),
-    );
+    final InitializeResult result;
+    try {
+      result = await _initialize(
+        InitializeRequest(
+          protocolVersion: legacyVersion,
+          capabilities: initialization.clientCapabilities,
+          clientInfo: clientInfo,
+        ),
+      );
+    } on RpcException catch (error) {
+      if (discoverTimedOut &&
+          discoverProbe != null &&
+          error.code == error_code.METHOD_NOT_FOUND) {
+        final probeResult = await discoverProbe.timeout(discoverTimeout);
+        return _settleModernInitialization(
+          probeResult,
+          proposed,
+          initialization,
+        );
+      }
+      rethrow;
+    }
     final serverVersion = result.protocolVersion;
     if (serverVersion == null || !serverVersion.isLegacyVersion) {
       throw StateError(
@@ -698,6 +747,33 @@ base class ServerConnection extends MCPBase {
       protocolVersion: serverVersion,
       capabilities: result.capabilities,
       serverInfo: result.serverInfo,
+      instructions: result.instructions,
+    );
+  }
+
+  InitializedServer _settleModernInitialization(
+    DiscoverResult result,
+    ProtocolVersion proposed,
+    MCPServerInitialization initialization,
+  ) {
+    if (!result.supportedVersions.contains(proposed.versionString)) {
+      throw StateError(
+        'A server answered discover on ${proposed.versionString} but listed '
+        '${result.supportedVersions} instead.',
+      );
+    }
+    final rawServerInfo = result.meta?[Keys.serverInfoMeta];
+    protocolVersion = proposed;
+    _initialization = initialization;
+    serverCapabilities = result.capabilities;
+    serverInfo =
+        rawServerInfo is Map<String, Object?>
+            ? Implementation.fromMap(rawServerInfo)
+            : null;
+    return InitializedServer(
+      protocolVersion: proposed,
+      capabilities: result.capabilities,
+      serverInfo: serverInfo,
       instructions: result.instructions,
     );
   }
@@ -1153,11 +1229,12 @@ base class ServerConnection extends MCPBase {
   /// Opens a subscription for the types [notifications] names across protocol
   /// versions.
   ///
-  /// On versions defining `subscriptions/listen`, sends that request with
-  /// [meta]. The server acknowledges the accepted filter, then notifications
-  /// carrying its request ID reach [Subscription.notifications]. The
-  /// subscription ends when the client closes it, the server cancels or
-  /// completes it, or the connection ends.
+  /// On versions defining `subscriptions/listen`, sends that request (using the
+  /// connection or channel envelope if [meta] is omitted). The server
+  /// acknowledges the accepted filter, then notifications carrying its request
+  /// ID reach [Subscription.notifications]. The subscription ends when the
+  /// client closes it, the server cancels or completes it, or the connection
+  /// ends.
   ///
   /// On legacy versions, sends no `subscriptions/listen` request and
   /// acknowledges [notifications] without the types [serverCapabilities] does
@@ -1173,13 +1250,15 @@ base class ServerConnection extends MCPBase {
   /// the other's updates early.
   ///
   /// Throws an [UnsupportedError] on a later version that does not define
-  /// `subscriptions/listen`.
+  /// `subscriptions/listen`, and a [StateError] if [meta] is omitted on
+  /// 2026-07-28+ without an envelope source from [initializeAcrossVersions],
+  /// [ServerConnection.fromStreamChannel], or `streamableHttpClientChannel`.
   ///
   /// Returns before the server sees the request, so subscribe to
   /// [Subscription.notifications] synchronously.
   Subscription listen(
     SubscriptionFilter notifications, {
-    required MetaWithRequestEnvelope meta,
+    MetaWithRequestEnvelope? meta,
   }) {
     final version = protocolVersion;
     if (version != null && version.isLegacyVersion) {
@@ -1192,11 +1271,22 @@ base class ServerConnection extends MCPBase {
         'version ${version.versionString}.',
       );
     }
+    if (meta == null &&
+        _initialization == null &&
+        _requestCancellation == null) {
+      throw StateError(
+        'listen() requires meta on 2026-07-28+ connections unless initialized '
+        'via initializeAcrossVersions, ServerConnection.fromStreamChannel'
+        '(initialization: ...), or streamableHttpClientChannel.',
+      );
+    }
     final sent = sendRequestWithId<SubscriptionsListenResult>(
       SubscriptionsListenRequest.methodName,
-      request: SubscriptionsListenRequest(
-        notifications: notifications,
-        meta: meta,
+      request: _withRequestEnvelope(
+        SubscriptionsListenRequest.fromMap({
+          Keys.notifications: notifications,
+          if (meta != null) Keys.meta: meta,
+        }),
       ),
     );
     return _subscriptions[sent.id] = Subscription._(

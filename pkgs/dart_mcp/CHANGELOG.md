@@ -66,6 +66,10 @@
 - **Breaking**: Remove `SubscriptionsSupport.nextSubscriptionId`;
   `SubscriptionsSupport` now reads the incoming request ID automatically via
   `MCPBase.currentRequestId`.
+- Automatically stamp `params._meta` envelopes on outgoing 2026-07-28+ client
+  requests after `ServerConnection.initializeAcrossVersions` or when passing
+  `initialization` to `ServerConnection.fromStreamChannel`, and make `meta`
+  optional on `ServerConnection.listen`.
 
 ## 0.6.0-beta.0
 

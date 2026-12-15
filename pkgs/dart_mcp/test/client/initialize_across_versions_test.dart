@@ -452,6 +452,111 @@ void main() {
       expect(harness.connection.serverInfo?.name, 'test server');
       expect(harness.connection.serverInfo?.version, '0.1.0');
     });
+
+    test(
+      'stamps request envelopes on subsequent 2026-07-28 requests and honors '
+      'per-request overrides',
+      () async {
+        final harness = _Harness((_, request) async {
+          if (request[Keys.method] == DiscoverRequest.methodName) {
+            return handleRequestScopedMessage(
+              request,
+              _envelopeInitialization(request),
+              TestMCPServer.new,
+            );
+          }
+          return _resultResponse(request, {'tools': <Object?>[]});
+        });
+
+        await harness.connection.initializeAcrossVersions(
+          _initialization(logLevel: LoggingLevel.info),
+        );
+        await harness.connection.listTools();
+        await harness.connection.listTools(
+          request: ListToolsRequest(
+            meta: MetaWithProgressToken.fromMap({
+              Keys.logLevelMeta: LoggingLevel.error.name,
+              'com.example/custom': true,
+            }),
+          ),
+        );
+
+        final defaultMeta =
+            (harness.requests[1][Keys.params] as Map<String, Object?>)[Keys
+                    .meta]
+                as Map<String, Object?>;
+        expect(
+          defaultMeta[Keys.protocolVersionMeta],
+          ProtocolVersion.v2026_07_28.versionString,
+        );
+        expect(defaultMeta[Keys.clientCapabilitiesMeta], isA<Map>());
+        expect(
+          (defaultMeta[Keys.clientInfoMeta] as Map)[Keys.name],
+          'test client',
+        );
+        expect(defaultMeta[Keys.logLevelMeta], LoggingLevel.info.name);
+
+        final overrideMeta =
+            (harness.requests[2][Keys.params] as Map<String, Object?>)[Keys
+                    .meta]
+                as Map<String, Object?>;
+        expect(overrideMeta[Keys.logLevelMeta], LoggingLevel.error.name);
+        expect(overrideMeta['com.example/custom'], isTrue);
+      },
+    );
+
+    test('does not stamp request envelopes after legacy fallback', () async {
+      final harness = _Harness(_legacyAnswer);
+      await harness.connection.initializeAcrossVersions(_initialization());
+      await harness.connection.listTools();
+
+      final listToolsRequest = harness.requests.last;
+      expect(listToolsRequest[Keys.method], ListToolsRequest.methodName);
+      final params = listToolsRequest[Keys.params] as Map<String, Object?>?;
+      expect(params?[Keys.meta], isNull);
+    });
+
+    test(
+      'pre-settled initialization stamps envelopes and rejects legacy versions',
+      () async {
+        final incoming = StreamController<Map<String, Object?>>();
+        final outgoing = StreamController<Map<String, Object?>>();
+        addTearDown(incoming.close);
+        addTearDown(outgoing.close);
+
+        expect(
+          () => ServerConnection.fromStreamChannel(
+            StreamChannel.withGuarantees(incoming.stream, outgoing.sink),
+            initialization: _initialization(
+              protocolVersion: ProtocolVersion.v2025_11_25,
+            ),
+          ),
+          throwsArgumentError,
+        );
+
+        final sent = <Map<String, Object?>>[];
+        outgoing.stream.listen((request) {
+          sent.add(request);
+          incoming.add(_resultResponse(request, {'tools': <Object?>[]}));
+        });
+        final connection = ServerConnection.fromStreamChannel(
+          StreamChannel.withGuarantees(incoming.stream, outgoing.sink),
+          initialization: _initialization(logLevel: LoggingLevel.debug),
+        );
+        addTearDown(connection.shutdown);
+        expect(connection.protocolVersion, ProtocolVersion.v2026_07_28);
+
+        await connection.listTools();
+        final meta =
+            (sent.single[Keys.params] as Map<String, Object?>)[Keys.meta]
+                as Map<String, Object?>;
+        expect(
+          meta[Keys.protocolVersionMeta],
+          ProtocolVersion.v2026_07_28.versionString,
+        );
+        expect(meta[Keys.logLevelMeta], LoggingLevel.debug.name);
+      },
+    );
   });
 }
 

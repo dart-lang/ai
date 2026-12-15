@@ -1865,4 +1865,56 @@ void main() {
       );
     });
   });
+
+  test(
+    'listen() omits meta when ServerConnection has pre-settled initialization',
+    () async {
+      final controller = StreamChannelController<Map<String, Object?>>();
+      final server = _SubscribingServer(controller.local);
+      addTearDown(server.shutdown);
+      await server.initialize(
+        MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: ClientCapabilities(),
+        ),
+      );
+      server.handleInitialized();
+
+      final connection = ServerConnection.fromStreamChannel(
+        controller.foreign,
+        initialization: MCPServerInitialization(
+          protocolVersion: ProtocolVersion.v2026_07_28,
+          clientCapabilities: ClientCapabilities(),
+        ),
+      );
+      addTearDown(connection.shutdown);
+
+      final subscription = connection.listen(
+        SubscriptionFilter(toolsListChanged: true),
+      );
+      final accepted = await subscription.acknowledged.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(accepted.toolsListChanged, isTrue);
+      await subscription.close();
+    },
+  );
+
+  test(
+    'listen() throws StateError on 2026-07-28 without initialization or meta',
+    () {
+      final controller = StreamChannelController<Map<String, Object?>>();
+      final connection = ServerConnection.fromStreamChannel(controller.foreign)
+        ..protocolVersion = ProtocolVersion.v2026_07_28;
+      addTearDown(() async {
+        await connection.shutdown();
+        await controller.local.sink.close();
+      });
+
+      expect(
+        () => connection.listen(SubscriptionFilter(toolsListChanged: true)),
+        throwsStateError,
+      );
+    },
+  );
 }
