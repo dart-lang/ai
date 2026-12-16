@@ -285,9 +285,8 @@ base mixin RootsFallbackSupport on ToolsSupport, RootsTrackingSupport
     name: ToolNames.roots.name,
     description:
         'Manage project roots. Tools taking `root` or `roots` auto-discover '
-        'roots from the nearest `pubspec.yaml` or `.git`; only call this for '
-        'tools without a root argument (e.g. `lsp`) or directories without '
-        '`pubspec.yaml` or `.git`.',
+        'from the nearest `pubspec.yaml` or `.git`; only call this for '
+        'directories without either.',
     inputSchema: Schema.object(
       properties: {
         ParameterNames.command: EnumSchema.untitledSingleSelect(

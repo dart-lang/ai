@@ -1,5 +1,7 @@
 ## 1.2.3-wip
 
+- Add an optional `roots` parameter to the `lsp` tool to auto-discover project
+  roots and filter `resolveWorkspaceSymbol` results.
 - Auto-discover and register project roots from `root` or `roots` tool
   arguments by walking up to the nearest `pubspec.yaml` or `.git` (when the
   `roots` tool is enabled).
