@@ -1,4 +1,4 @@
-## 0.6.0-wip
+## 0.6.0-beta.1
 
 - Support titled single-select enums in form elicitation requests and tighten
   elicitation and enum schema validation. Add `EnumSchema.isWellFormed` and
