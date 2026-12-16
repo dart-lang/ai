@@ -552,6 +552,8 @@ base mixin DartAnalyzerSupport
       lsp.WorkspaceSymbolParams(query: query).toJson(),
     );
     if (filterRoots != null && result is List) {
+      // The analysis server caps results across all roots before filtering,
+      // so broad queries may miss matches in `filterRoots`.
       result = result.where((item) {
         if (item case {'location': {'uri': final String uri}}) {
           return filterRoots.any((root) => isUnderRoot(root, uri, fileSystem));
