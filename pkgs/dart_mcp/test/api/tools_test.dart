@@ -2147,7 +2147,7 @@ void main() {
             path: const [],
           ),
         ]);
-      }, skip: 'NumberSchema allows NaN to pass bounds');
+      });
     });
 
     group('Integer Specific', () {
@@ -2287,7 +2287,7 @@ void main() {
             ValidationError(ValidationErrorType.typeMismatch, path: const []),
           ], reason: 'value=$value');
         }
-      }, skip: 'IntegerSchema throws on non-finite doubles');
+      });
 
       test('accepts large whole doubles and negative zero', () {
         expectFailuresMatch(IntegerSchema(), -0.0, []);
@@ -2296,7 +2296,14 @@ void main() {
         expectFailuresMatch(IntegerSchema(maximum: 1e19), 1e20, [
           ValidationError(ValidationErrorType.maximumExceeded, path: const []),
         ]);
-      }, skip: 'IntegerSchema clamps large doubles');
+        expectFailuresMatch(IntegerSchema(multipleOf: 3), 3e20, []);
+        expectFailuresMatch(IntegerSchema(multipleOf: 3), 1e20, [
+          ValidationError(
+            ValidationErrorType.multipleOfInvalid,
+            path: const [],
+          ),
+        ]);
+      });
     });
 
     group('EnumSchemas', () {

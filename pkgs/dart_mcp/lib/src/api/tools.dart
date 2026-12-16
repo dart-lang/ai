@@ -1679,7 +1679,8 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
     }
 
     var isValid = true;
-    if (minimum case final min? when data < min) {
+    // Use negated comparisons so NaN fails bounds checks.
+    if (minimum case final min? when !(data >= min)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1689,7 +1690,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (maximum case final max? when data > max) {
+    if (maximum case final max? when !(data <= max)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1699,7 +1700,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMinimum case final exclusiveMin? when data <= exclusiveMin) {
+    if (exclusiveMinimum case final exclusiveMin? when !(data > exclusiveMin)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1710,7 +1711,7 @@ extension type NumberSchema.fromMap(Map<String, Object?> _value)
         ),
       );
     }
-    if (exclusiveMaximum case final exclusiveMax? when data >= exclusiveMax) {
+    if (exclusiveMaximum case final exclusiveMax? when !(data < exclusiveMax)) {
       isValid = false;
       accumulatedFailures.add(
         ValidationError(
@@ -1782,7 +1783,7 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
     List<String> currentPath,
     HashSet<ValidationError> accumulatedFailures,
   ) {
-    if (data == null || (data is! int && data is! num)) {
+    if (data is! num) {
       accumulatedFailures.add(
         ValidationError.typeMismatch(
           path: currentPath,
@@ -1792,21 +1793,15 @@ extension type IntegerSchema.fromMap(Map<String, Object?> _value)
       );
       return false;
     }
-    if (data is num) {
-      final intData = data.toInt();
-      if (data != intData) {
-        accumulatedFailures.add(
-          ValidationError(
-            ValidationErrorType.typeMismatch,
-            path: currentPath,
-            details: 'Value $data is a number, but is not an integer',
-          ),
-        );
-        return false;
-      }
-      data = intData;
-    } else {
-      data = data as int;
+    if (!data.isFinite || (data is! int && data.truncateToDouble() != data)) {
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.typeMismatch,
+          path: currentPath,
+          details: 'Value $data is a number, but is not an integer',
+        ),
+      );
+      return false;
     }
     var isValid = true;
     if (minimum case final min? when data < min) {

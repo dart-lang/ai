@@ -597,6 +597,6 @@ void main() {
         maxExamples: 250,
         seed: 402,
       );
-    }, skip: 'IntegerSchema throws on non-finite doubles');
+    });
   });
 }
