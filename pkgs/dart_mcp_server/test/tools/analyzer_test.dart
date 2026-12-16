@@ -791,16 +791,16 @@ void printIt({required int x}) {
     );
 
     test('lsp hover auto-discovers from provided roots', () async {
-      final pkg = d.dir('lsp_hover_pkg', [
+      final example = d.dir('lsp_hover_pkg', [
         d.file('pubspec.yaml', 'name: lsp_hover_pkg\n'),
         d.dir('lib', [
           d.file('main.dart', '/// Explicit root doc.\nvoid ping() {}\n'),
         ]),
       ]);
-      await pkg.create();
-      final pkgRoot = testHarness.rootForPath(pkg.io.path);
+      await example.create();
+      final exampleRoot = testHarness.rootForPath(example.io.path);
       final fileUri = Uri.file(
-        p.join(pkg.io.path, 'lib', 'main.dart'),
+        p.join(example.io.path, 'lib', 'main.dart'),
       ).toString();
       final server = testHarness.serverConnectionPair.server!;
 
@@ -810,7 +810,7 @@ void printIt({required int x}) {
           arguments: {
             ParameterNames.command: LspCommands.hover,
             ParameterNames.roots: [
-              {ParameterNames.root: pkgRoot.uri},
+              {ParameterNames.root: exampleRoot.uri},
             ],
             ParameterNames.uri: fileUri,
             ParameterNames.line: 1,
@@ -822,7 +822,7 @@ void printIt({required int x}) {
         (result.content.single as TextContent).text,
         contains('Explicit root doc.'),
       );
-      expect((await server.roots).map((r) => r.uri), [pkgRoot.uri]);
+      expect((await server.roots).map((r) => r.uri), [exampleRoot.uri]);
     });
 
     test('lsp rejects empty or non-directory roots', () async {
