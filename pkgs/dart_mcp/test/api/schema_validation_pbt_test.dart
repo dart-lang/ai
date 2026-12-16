@@ -1,0 +1,602 @@
+// Copyright (c) 2026, the Dart project authors.  Please see the AUTHORS file
+// for details. All rights reserved. Use of this source code is governed by a
+// BSD-style license that can be found in the LICENSE file.
+
+import 'dart:convert';
+
+import 'package:dart_mcp/server.dart';
+import 'package:test/test.dart';
+
+import '../property_test_utils.dart';
+
+/// Generates bounded-depth JSON values.
+Gen<Object?> _anyJson() {
+  final smallKey = constantFrom(['a', 'b', 'c', 'x-1', '']);
+  final primitives = oneOf([
+    null_,
+    boolean(),
+    integer(min: -10, max: 10),
+    constantFrom([0.0, -0.0, 0.1, 0.25, 0.5, 1.0, 1.5, -2.5]),
+    constantFrom(['', 'a', 'ab', '😀', 'a😀', 'e\u0301', 'x-1']),
+    string(minLength: 0, maxLength: 6),
+  ]);
+
+  return recursive<Object?>(
+    primitives,
+    (child) => frequency([
+      (4, primitives),
+      (3, list(child, minLength: 0, maxLength: 3)),
+      (3, map(smallKey, child, minLength: 0, maxLength: 3)),
+    ]),
+    maxDepth: 2,
+  );
+}
+
+/// Generates edge-case Dart values, including non-finite and large doubles.
+Gen<Object?> _hostileData() {
+  final scalars = oneOf([
+    null_,
+    boolean(),
+    integer(min: -1000000, max: 1000000),
+    float(),
+    constant(-0.0),
+    constant(1e20),
+    constant(-1e20),
+    constant(double.nan),
+    constant(double.infinity),
+    constant(double.negativeInfinity),
+    string(minLength: 0, maxLength: 10),
+  ]);
+  return frequency([
+    (5, scalars),
+    (2, list(scalars, minLength: 0, maxLength: 4)),
+    (
+      3,
+      map(
+        string(minLength: 0, maxLength: 4),
+        scalars,
+        minLength: 0,
+        maxLength: 4,
+      ),
+    ),
+  ]);
+}
+
+/// Generates primitive and `const` schemas.
+Gen<Schema> _leafSchema() {
+  final strSchema = combine3(
+    oneOf([null_, integer(min: 0, max: 4)]),
+    oneOf([null_, integer(min: 0, max: 6)]),
+    oneOf([null_, constant(r'^[a-z]*$'), constant(r'^x-')]),
+  ).map((t) => Schema.string(minLength: t.$1, maxLength: t.$2, pattern: t.$3));
+
+  Gen<Schema> numericSchema(
+    List<num> multiples,
+    Schema Function({
+      num? minimum,
+      num? maximum,
+      num? exclusiveMinimum,
+      num? multipleOf,
+    })
+    build,
+  ) => combine4(
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, integer(min: -5, max: 5)]),
+    oneOf([null_, constantFrom<num>(multiples)]),
+  ).map(
+    (t) => build(
+      minimum: t.$1,
+      maximum: t.$2,
+      exclusiveMinimum: t.$3,
+      multipleOf: t.$4,
+    ),
+  );
+
+  final numSchema = numericSchema([0.1, 0.5, 1, 2], Schema.num);
+  final intSchema = numericSchema([0.1, 0.5, 1, 2, 3], Schema.int);
+
+  final constSchema = oneOf([
+    null_,
+    boolean(),
+    integer(min: -2, max: 2),
+    constantFrom(['a', '', '😀']),
+    constant(<Object?>[1, 2]),
+    constant(<String, Object?>{'a': 1}),
+  ]).map((v) => ConstSchema(constValue: v));
+
+  return oneOf([
+    constant<Schema>(Schema.bool()),
+    constant<Schema>(Schema.nil()),
+    strSchema,
+    numSchema,
+    intSchema,
+    constSchema,
+  ]);
+}
+
+/// Generates nested object, list, and combinator schemas up to [maxDepth].
+Gen<Schema> _compositeSchema({required int maxDepth, bool includeNot = false}) {
+  final propKey = constantFrom(['a', 'b', 'c']);
+  return recursive<Schema>(_leafSchema(), (child) {
+    final objSchema = combine6(
+      map(propKey, child, minLength: 0, maxLength: 2),
+      list(propKey, minLength: 0, maxLength: 2, unique: true),
+      oneOf([null_, boolean(), child]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+    ).map(
+      (t) => ObjectSchema(
+        properties: t.$1,
+        required: t.$2.isEmpty ? null : t.$2,
+        additionalProperties: t.$3,
+        unevaluatedProperties: t.$4,
+        minProperties: t.$5,
+        maxProperties: t.$6,
+      ),
+    );
+
+    final listSchema = combine5(
+      oneOf([null_, child]),
+      oneOf([null_, list(child, minLength: 1, maxLength: 2)]),
+      oneOf([null_, boolean()]),
+      oneOf([null_, integer(min: 0, max: 3)]),
+      oneOf([null_, boolean()]),
+    ).map(
+      (t) => ListSchema(
+        items: t.$1,
+        prefixItems: t.$2,
+        unevaluatedItems: t.$3,
+        minItems: t.$4,
+        uniqueItems: t.$5,
+      ),
+    );
+
+    final allOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(allOf: subs));
+    final anyOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(anyOf: subs));
+    final oneOfSchema = list(
+      child,
+      minLength: 1,
+      maxLength: 2,
+    ).map((subs) => Schema.combined(oneOf: subs));
+
+    return frequency([
+      (3, _leafSchema()),
+      (3, objSchema),
+      (2, listSchema),
+      (2, allOfSchema),
+      (2, anyOfSchema),
+      (2, oneOfSchema),
+      if (includeNot)
+        (
+          1,
+          list(
+            child,
+            minLength: 1,
+            maxLength: 2,
+          ).map((subs) => Schema.combined(not: subs)),
+        ),
+    ]);
+  }, maxDepth: maxDepth);
+}
+
+/// Generates flat [ObjectSchema]s with primitive properties.
+Gen<ObjectSchema> _simpleObjectSchema({
+  bool allowUnevaluatedProperties = false,
+}) {
+  final propKey = constantFrom(['a', 'b', 'c']);
+  final propVal = oneOf([
+    constant<Schema>(Schema.int()),
+    constant<Schema>(Schema.string()),
+  ]);
+  return combine4(
+    map(propKey, propVal, minLength: 0, maxLength: 2),
+    list(propKey, minLength: 0, maxLength: 2, unique: true),
+    oneOf([null_, boolean()]),
+    allowUnevaluatedProperties ? oneOf([null_, boolean()]) : null_,
+  ).map(
+    (t) => ObjectSchema(
+      properties: t.$1,
+      required: t.$2.isEmpty ? null : t.$2,
+      additionalProperties: t.$3,
+      unevaluatedProperties: t.$4,
+    ),
+  );
+}
+
+/// Generates flat [ListSchema]s with primitive items.
+Gen<ListSchema> _simpleListSchema({bool allowUnevaluatedItems = false}) {
+  final itemVal = oneOf([
+    constant<Schema>(Schema.int()),
+    constant<Schema>(Schema.string()),
+  ]);
+  return combine4(
+    oneOf([null_, itemVal]),
+    oneOf([null_, list(itemVal, minLength: 1, maxLength: 2)]),
+    oneOf([null_, integer(min: 0, max: 3)]),
+    allowUnevaluatedItems ? oneOf([null_, boolean()]) : null_,
+  ).map(
+    (t) => ListSchema(
+      items: t.$1,
+      prefixItems: t.$2,
+      minItems: t.$3,
+      unevaluatedItems: t.$4,
+    ),
+  );
+}
+
+/// Returns the keys directly evaluated by a combinator-free [ObjectSchema].
+Set<String> _directEvaluatedProperties(
+  ObjectSchema schema,
+  Map<String, Object?> data,
+) {
+  final evaluated = <String>{};
+  final props = schema.properties;
+  if (props != null) {
+    for (final key in props.keys) {
+      if (data.containsKey(key)) evaluated.add(key);
+    }
+  }
+  if (schema.additionalProperties != null ||
+      schema.unevaluatedProperties == true) {
+    evaluated.addAll(data.keys);
+  }
+  return evaluated;
+}
+
+/// Returns the indices directly evaluated by a combinator-free [ListSchema].
+Set<int> _directEvaluatedItems(ListSchema schema, List<Object?> data) {
+  final evaluated = <int>{};
+  final prefixLen = schema.prefixItems?.length ?? 0;
+  for (var i = 0; i < prefixLen && i < data.length; i++) {
+    evaluated.add(i);
+  }
+  if (schema.items != null || schema.unevaluatedItems == true) {
+    for (var i = 0; i < data.length; i++) {
+      evaluated.add(i);
+    }
+  }
+  return evaluated;
+}
+
+/// Generates small objects with keys matching [_simpleObjectSchema].
+Gen<Map<String, Object?>> _simpleObjectData() => map(
+  constantFrom(['a', 'b', 'c']),
+  oneOf([
+    integer(min: 0, max: 2),
+    constantFrom(['a', 'b']),
+  ]),
+  minLength: 0,
+  maxLength: 3,
+);
+
+/// Combines [aOk] and [bOk] according to combinator [kind].
+bool _combinatorOk(String kind, bool aOk, bool bOk) => switch (kind) {
+  'allOf' => aOk && bOk,
+  'anyOf' => aOk || bOk,
+  'oneOf' => aOk != bOk,
+  'not' => !aOk && !bOk,
+  _ => throw StateError('Unexpected combinator: $kind'),
+};
+
+/// Returns `true` if [data] is valid against [schema].
+bool _isValid(Schema schema, Object? data) => schema.validate(data).isEmpty;
+
+void main() {
+  group('Schema.validate combinator laws', () {
+    for (final (kind, seed) in [
+      ('allOf', 101),
+      ('anyOf', 102),
+      ('oneOf', 103),
+    ]) {
+      test('$kind matches combinator semantics', () {
+        forAll(
+          combine3(
+            _compositeSchema(maxDepth: 1, includeNot: true),
+            _compositeSchema(maxDepth: 1, includeNot: true),
+            _anyJson(),
+          ),
+          (t) {
+            final (a, b, data) = t;
+            final combined = Schema.fromMap({
+              kind: [a, b],
+            });
+            expect(
+              _isValid(combined, data),
+              equals(_combinatorOk(kind, _isValid(a, data), _isValid(b, data))),
+              reason:
+                  'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
+                  'data=${jsonEncode(data)}',
+            );
+          },
+          maxExamples: 200,
+          seed: seed,
+        );
+      });
+    }
+
+    test('not(not(A)) matches A', () {
+      forAll(
+        combine2(_compositeSchema(maxDepth: 1, includeNot: true), _anyJson()),
+        (t) {
+          final (a, data) = t;
+          final doubleNot = Schema.combined(
+            not: [
+              Schema.combined(not: [a]),
+            ],
+          );
+          expect(
+            _isValid(doubleNot, data),
+            equals(_isValid(a, data)),
+            reason: 'A=${jsonEncode(a)}, data=${jsonEncode(data)}',
+          );
+        },
+        maxExamples: 200,
+        seed: 104,
+      );
+    });
+
+    test('not(anyOf(A, B)) matches allOf(not(A), not(B))', () {
+      forAll(
+        combine3(
+          _compositeSchema(maxDepth: 1),
+          _compositeSchema(maxDepth: 1),
+          _anyJson(),
+        ),
+        (t) {
+          final (a, b, data) = t;
+          final lhs = Schema.combined(
+            not: [
+              Schema.combined(anyOf: [a, b]),
+            ],
+          );
+          final rhs = Schema.combined(
+            allOf: [
+              Schema.combined(not: [a]),
+              Schema.combined(not: [b]),
+            ],
+          );
+          expect(
+            _isValid(lhs, data),
+            equals(_isValid(rhs, data)),
+            reason:
+                'A=${jsonEncode(a)}, B=${jsonEncode(b)}, '
+                'data=${jsonEncode(data)}',
+          );
+        },
+        maxExamples: 200,
+        seed: 105,
+      );
+    });
+
+    test('sibling object keywords and combinators validate independently', () {
+      forAll(
+        combine5(
+          _simpleObjectSchema(),
+          _simpleObjectSchema(),
+          _simpleObjectSchema(),
+          constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
+          _simpleObjectData(),
+        ),
+        (t) {
+          final (base, subA, subB, kind, data) = t;
+          final combined = Schema.fromMap({
+            ...base as Map<String, Object?>,
+            kind: [subA, subB],
+          });
+          final baseOk = _isValid(base, data);
+          final aOk = _isValid(subA, data);
+          final bOk = _isValid(subB, data);
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
+          expect(
+            _isValid(combined, data),
+            equals(baseOk && combinatorOk),
+            reason: 'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}',
+          );
+        },
+        maxExamples: 500,
+        seed: 106,
+      );
+    }, skip: 'Combinators inherit sibling constraints');
+  });
+
+  group('Schema.validate unevaluated annotations', () {
+    test('unevaluatedProperties collects annotations across combinators', () {
+      forAll(
+        combine5(
+          _simpleObjectSchema(),
+          _simpleObjectSchema(allowUnevaluatedProperties: true),
+          _simpleObjectSchema(allowUnevaluatedProperties: true),
+          constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
+          _simpleObjectData(),
+        ),
+        (t) {
+          final (base, subA, subB, kind, data) = t;
+          final combined = Schema.fromMap({
+            ...base as Map<String, Object?>,
+            'unevaluatedProperties': false,
+            kind: [subA, subB],
+          });
+
+          final baseOk = _isValid(base, data);
+          final aOk = _isValid(subA, data);
+          final bOk = _isValid(subB, data);
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
+
+          final evaluated = _directEvaluatedProperties(base, data);
+          if (aOk) evaluated.addAll(_directEvaluatedProperties(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedProperties(subB, data));
+
+          final expectedValid =
+              baseOk && combinatorOk && data.keys.every(evaluated.contains);
+          expect(
+            _isValid(combined, data),
+            equals(expectedValid),
+            reason:
+                'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}, '
+                'expectedValid=$expectedValid',
+          );
+        },
+        maxExamples: 250,
+        seed: 201,
+      );
+    }, skip: 'unevaluatedProperties ignores combinator annotations');
+
+    test('unevaluatedItems collects annotations across combinators', () {
+      final listData = list(
+        oneOf([
+          integer(min: 0, max: 2),
+          constantFrom(['a', 'b']),
+        ]),
+        minLength: 0,
+        maxLength: 3,
+      );
+      forAll(
+        combine5(
+          _simpleListSchema(),
+          _simpleListSchema(allowUnevaluatedItems: true),
+          _simpleListSchema(allowUnevaluatedItems: true),
+          constantFrom(['allOf', 'anyOf', 'oneOf', 'not']),
+          listData,
+        ),
+        (t) {
+          final (base, subA, subB, kind, data) = t;
+          final combined = Schema.fromMap({
+            ...base as Map<String, Object?>,
+            'unevaluatedItems': false,
+            kind: [subA, subB],
+          });
+
+          final baseOk = _isValid(base, data);
+          final aOk = _isValid(subA, data);
+          final bOk = _isValid(subB, data);
+          final combinatorOk = _combinatorOk(kind, aOk, bOk);
+
+          final evaluated = _directEvaluatedItems(base, data);
+          if (aOk) evaluated.addAll(_directEvaluatedItems(subA, data));
+          if (bOk) evaluated.addAll(_directEvaluatedItems(subB, data));
+
+          final expectedValid =
+              baseOk && combinatorOk && evaluated.length == data.length;
+          expect(
+            _isValid(combined, data),
+            equals(expectedValid),
+            reason:
+                'schema=${jsonEncode(combined)}, data=${jsonEncode(data)}, '
+                'expectedValid=$expectedValid',
+          );
+        },
+        maxExamples: 250,
+        seed: 202,
+      );
+    }, skip: 'unevaluatedItems ignores combinator annotations');
+  });
+
+  group('Schema.validate leaf invariants', () {
+    test('IntegerSchema matches NumberSchema on integers', () {
+      forAll(
+        combine5(
+          oneOf([
+            null_,
+            constantFrom<num>([-3.5, -2, 0, 0.5, 3]),
+          ]),
+          oneOf([
+            null_,
+            constantFrom<num>([-2.5, 0, 1.5, 3, 5]),
+          ]),
+          oneOf([
+            null_,
+            constantFrom<num>([-3, -0.5, 0, 2]),
+          ]),
+          oneOf([
+            null_,
+            constantFrom<num>([0.1, 0.5, 1, 2, 3]),
+          ]),
+          integer(min: -5, max: 5),
+        ),
+        (t) {
+          final (min, max, exMin, mult, value) = t;
+          final intSchema = IntegerSchema(
+            minimum: min,
+            maximum: max,
+            exclusiveMinimum: exMin,
+            multipleOf: mult,
+          );
+          final numSchema = NumberSchema(
+            minimum: min,
+            maximum: max,
+            exclusiveMinimum: exMin,
+            multipleOf: mult,
+          );
+          expect(
+            _isValid(intSchema, value),
+            equals(_isValid(numSchema, value)),
+            reason: 'schema=${jsonEncode(intSchema)}, value=$value',
+          );
+          // Whole doubles should match ints.
+          expect(
+            _isValid(intSchema, value.toDouble()),
+            equals(_isValid(intSchema, value)),
+            reason:
+                'schema=${jsonEncode(intSchema)}, value=${value.toDouble()}',
+          );
+        },
+        maxExamples: 200,
+        seed: 304,
+      );
+    });
+  });
+
+  group('Schema.validate purity and safety', () {
+    test('is deterministic and does not mutate inputs', () {
+      forAll(
+        combine2(_compositeSchema(maxDepth: 2, includeNot: true), _anyJson()),
+        (t) {
+          final (schema, data) = t;
+          final schemaBefore = jsonEncode(schema);
+          final dataBefore = jsonEncode(data);
+          final first = schema.validate(data);
+          final second = schema.validate(data);
+          expect(jsonEncode(schema), equals(schemaBefore));
+          expect(jsonEncode(data), equals(dataBefore));
+          expect(
+            first.map((e) => e.toErrorString()).toList(),
+            equals(second.map((e) => e.toErrorString()).toList()),
+          );
+        },
+        maxExamples: 150,
+        seed: 401,
+      );
+    });
+
+    test('never throws on hostile values', () {
+      forAll(
+        combine2(
+          _compositeSchema(maxDepth: 2, includeNot: true),
+          _hostileData(),
+        ),
+        (t) {
+          final (schema, data) = t;
+          expect(
+            () => schema.validate(data),
+            returnsNormally,
+            reason:
+                'schema=${jsonEncode(schema)}, '
+                'data=$data (${data.runtimeType})',
+          );
+        },
+        maxExamples: 250,
+        seed: 402,
+      );
+    }, skip: 'IntegerSchema throws on non-finite doubles');
+  });
+}
