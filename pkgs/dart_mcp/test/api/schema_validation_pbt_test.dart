@@ -406,7 +406,7 @@ void main() {
         maxExamples: 500,
         seed: 106,
       );
-    }, skip: 'Combinators inherit sibling constraints');
+    });
   });
 
   group('Schema.validate unevaluated annotations', () {

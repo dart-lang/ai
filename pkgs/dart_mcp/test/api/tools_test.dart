@@ -2821,7 +2821,85 @@ void main() {
           );
           expectFailuresMatch(notSchema, {'b': 1}, []);
         },
-        skip: 'Combinators inherit sibling constraints',
+      );
+
+      test('Inherited type propagates through nested combinators', () {
+        final nestedSchema = Schema.fromMap({
+          'type': JsonType.string.typeName,
+          'allOf': [
+            Schema.fromMap({
+              'anyOf': [
+                Schema.fromMap({'pattern': r'^[a-z]+$'}),
+                Schema.fromMap({'pattern': r'^[0-9]+$'}),
+              ],
+            }),
+          ],
+        });
+        expectFailuresMatch(nestedSchema, 'abc', []);
+        expectFailuresMatch(nestedSchema, '123', []);
+        expectFailuresExact(nestedSchema, 'abc123', [
+          ValidationError(
+            ValidationErrorType.anyOfNotMet,
+            path: [],
+            details: 'No sub-schema passed validation for abc123',
+          ),
+          ValidationError(ValidationErrorType.allOfNotMet, path: []),
+        ]);
+      });
+
+      test(
+        'Sibling keyword failure does not leak into allOf, oneOf, or not',
+        () {
+          final allOfSchema = Schema.fromMap({
+            'type': JsonType.string.typeName,
+            'minLength': 5,
+            'allOf': [
+              Schema.fromMap({'pattern': r'^[a-z]+$'}),
+            ],
+          });
+          expectFailuresExact(allOfSchema, 'abc', [
+            ValidationError(
+              ValidationErrorType.minLengthNotMet,
+              path: [],
+              details: 'String "abc" is not at least 5 characters long',
+            ),
+          ]);
+
+          final oneOfSchema = Schema.fromMap({
+            'type': JsonType.string.typeName,
+            'minLength': 5,
+            'oneOf': [
+              Schema.fromMap({'pattern': r'^[a-z]+$'}),
+              Schema.fromMap({'pattern': r'^[0-9]+$'}),
+            ],
+          });
+          expectFailuresExact(oneOfSchema, 'abc', [
+            ValidationError(
+              ValidationErrorType.minLengthNotMet,
+              path: [],
+              details: 'String "abc" is not at least 5 characters long',
+            ),
+          ]);
+
+          final notSubSchema = Schema.fromMap({'pattern': r'^[a-z]+$'});
+          final notSchema = Schema.fromMap({
+            'type': JsonType.string.typeName,
+            'minLength': 5,
+            'not': [notSubSchema],
+          });
+          expectFailuresExact(notSchema, 'abc', [
+            ValidationError(
+              ValidationErrorType.minLengthNotMet,
+              path: [],
+              details: 'String "abc" is not at least 5 characters long',
+            ),
+            ValidationError(
+              ValidationErrorType.notConditionViolated,
+              path: [],
+              details: 'abc matched the schema $notSubSchema',
+            ),
+          ]);
+        },
       );
 
       test('Object with unevaluatedProperties: false collects combinator '
