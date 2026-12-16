@@ -34,6 +34,20 @@ Matcher _isUnknown(Object? reason) =>
     isA<Unknown>().having((unknown) => unknown.reason, 'reason', reason);
 
 void main() {
+  test('detects the current conversation from the environment', () {
+    String? current(Map<String, String> environment) =>
+        AntigravityEnvironmentSource(environment: environment)
+            .currentConversationId;
+
+    expect(
+      current({
+        AntigravityTranscriptSource.conversationIdEnvironmentVariable: ' id ',
+      }),
+      'id',
+    );
+    expect(current({}), isNull);
+  });
+
   test('asks the runtime for the metadata of the conversation', () async {
     final ranWith = <String>[];
     final source = AntigravityEnvironmentSource(

@@ -38,6 +38,10 @@ abstract base class EnvironmentSource {
   /// Creates an environment source.
   const EnvironmentSource();
 
+  /// The ID of the conversation running the current process, or `null` if
+  /// this source can't detect one.
+  String? get currentConversationId => null;
+
   /// Loads what is known about the environment of [conversationId].
   ///
   /// The parts that can't be learned are [Unknown]. If nothing can be
