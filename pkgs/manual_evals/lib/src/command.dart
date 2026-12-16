@@ -94,13 +94,14 @@ Future<int> runConversationCommand(
 /// [AntigravityEnvironmentSource].
 ///
 /// The environment is loaded from [source] and passed to [report] with the
-/// parsed [args] and [out], and [report]'s result is returned. There is
-/// always an environment to report on: the parts of it that can't be
-/// learned, which may be all of them, are unknown.
+/// parsed [args] and [out], and [report]'s result is returned. The parts of
+/// the environment that couldn't be learned are unknown.
 ///
 /// The options, [usage], [out], and [err] are as for
-/// [runConversationCommand], and so are the exit codes when [args] ask for
-/// help or are invalid, or when there is no conversation ID.
+/// [runConversationCommand], and so are the exit codes when there is no
+/// environment to report on. Nothing being known about the conversation, for
+/// example because the agent's runtime can't be reached, is a failure to
+/// load its environment.
 Future<int> runEnvironmentCommand(
   List<String> args, {
   required String usage,
@@ -123,8 +124,18 @@ Future<int> runEnvironmentCommand(
     out: out,
     err: err,
     currentConversationId: () => asked.currentConversationId,
-    command: (conversationId, options, out, _) async =>
-        report(await asked.loadEnvironment(conversationId), options, out),
+    command: (conversationId, options, out, err) async {
+      final environment = await asked.loadEnvironment(conversationId);
+      final reasons = environment.reasonsNothingIsKnown;
+      if (reasons.isNotEmpty) {
+        err.writeln(
+          'Nothing is known about the environment of conversation '
+          '$conversationId: ${reasons.join('; ')}',
+        );
+        return _exitFailure;
+      }
+      return report(environment, options, out);
+    },
   );
 }
 

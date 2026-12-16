@@ -29,7 +29,7 @@ String formatEnvironmentReport(
     '',
     '## Conversation',
     '',
-    if (_reasonNothingIsKnown(environment) case final reason?)
+    if (environment.reasonsNothingIsKnown case [final reason])
       '- Everything about it: ${_unknown(reason)}'
     else ...[
       ..._identityLines(environment.identity),
@@ -64,24 +64,6 @@ const _evidenceNote =
 
 /// What a report says of a detail that the agent's runtime leaves out.
 const _notReported = 'not reported';
-
-/// The reason that nothing is known about the conversation of [environment],
-/// if that's so and every part is unknown for the same reason.
-String? _reasonNothingIsKnown(AgentEnvironment environment) {
-  final reasons = {
-    for (final finding in <Finding<Object>>[
-      environment.identity,
-      environment.workspacePaths,
-      environment.tools,
-      environment.inheritsUserCustomizations,
-    ])
-      switch (finding) {
-        Unknown(:final reason) => reason,
-        Known() => null,
-      },
-  };
-  return reasons.length == 1 ? reasons.single : null;
-}
 
 /// A list item that says what [finding] found about [label]: its value as
 /// [describe] formats it, marked with how it was learned, or that it's

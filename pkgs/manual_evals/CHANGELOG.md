@@ -56,3 +56,6 @@
 - Add the `manual-evals-inspect-environment` skill, which reports the
   environment that a conversation ran in, and `runEnvironmentCommand`, which
   runs a command-line tool that reports on one.
+- `runEnvironmentCommand`, and so the `manual-evals-inspect-environment`
+  skill's script, now fails when nothing is known about the conversation,
+  instead of reporting that every part of its environment is unknown.
