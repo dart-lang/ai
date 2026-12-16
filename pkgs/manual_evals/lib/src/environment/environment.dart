@@ -18,13 +18,13 @@ final class const AgentEnvironment({
   /// The names of the tools that the conversation's agent was given.
   required final Finding<List<String>> tools,
 
-  /// For each kind of customization, whether the conversation's agent picks
-  /// up the ones that the user has set up for themselves.
+  /// For each kind of customization, the scopes that the conversation's
+  /// agent picks customizations up from.
   ///
-  /// An agent that doesn't is isolated from them, so what it does depends
-  /// less on whose machine it runs on.
-  required final Finding<Map<CustomizationKind, bool>>
-  inheritsUserCustomizations,
+  /// An agent that picks them up from fewer scopes is more isolated: what it
+  /// does depends less on whose machine and which workspace it runs in.
+  required final Finding<Map<CustomizationKind, Set<CustomizationScope>>>
+  inheritedCustomizations,
 }) {
   /// Why nothing is known about the conversation, if that's so: the reason
   /// that each part is unknown, without repeats.
@@ -37,7 +37,7 @@ final class const AgentEnvironment({
       identity,
       workspacePaths,
       tools,
-      inheritsUserCustomizations,
+      inheritedCustomizations,
     ]) {
       switch (part) {
         case Unknown(:final reason):
@@ -52,6 +52,23 @@ final class const AgentEnvironment({
 
 /// A kind of customization that a user can set up for an agent.
 enum CustomizationKind { skills, plugins, rules, agents, hooks, mcpServers }
+
+/// Who set up a customization, and for whom.
+enum CustomizationScope {
+  /// The user set it up for themselves, for all their work or for one
+  /// workspace.
+  user,
+
+  /// It's part of a workspace or its repository, for everyone who works
+  /// there.
+  workspace,
+
+  /// The user's organization recommends it.
+  ///
+  /// What an organization requires isn't covered. Agents pick that up
+  /// whatever they are configured to inherit.
+  organization,
+}
 
 /// Where to learn about the environments that an agent's conversations ran
 /// in.

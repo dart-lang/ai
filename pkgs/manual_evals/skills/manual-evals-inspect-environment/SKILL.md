@@ -1,6 +1,6 @@
 ---
 name: manual-evals-inspect-environment
-description: Reports the environment that an agent conversation ran in. It shows who started the conversation, its workspaces, the tools its agent was given, whether the agent was isolated from the user's own skills, plugins, and MCP servers, and the Dart and Flutter SDKs in use. Use to record the setup of a run, or to check that the runs of an A/B evaluation differ only in what is being compared.
+description: Reports the environment that an agent conversation ran in. It shows who started the conversation, its workspaces, the tools its agent was given, which skills, plugins, and MCP servers the agent picks up from the user's, the workspace's, and the organization's setup, and the Dart and Flutter SDKs in use. Use to record the setup of a run, or to check that the runs of an A/B evaluation differ only in what is being compared.
 ---
 
 # Inspect environment
@@ -19,6 +19,6 @@ description: Reports the environment that an agent conversation ran in. It shows
 3. If the script fails, show the user the message it prints. It fails when
    it can learn nothing about the conversation, and the message says why.
 
-Note: The agent's tools, and what it inherits from the user's setup, are only
-known for a subagent. For a conversation that the user started, the report
+Note: The agent's tools, and the customizations it inherits, are only known
+for a subagent. For a conversation that the user started, the report
 says that they are unknown.

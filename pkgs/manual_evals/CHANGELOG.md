@@ -59,3 +59,8 @@
 - `runEnvironmentCommand`, and so the `manual-evals-inspect-environment`
   skill's script, now fails when nothing is known about the conversation,
   instead of reporting that every part of its environment is unknown.
+- `AgentEnvironment.inheritsUserCustomizations` is now
+  `inheritedCustomizations`, and says for each kind of customization which
+  scopes (`CustomizationScope`) an agent picks it up from: the user's, the
+  workspace's, or the organization's. Before, an agent that left out only the
+  user's was reported as isolated.

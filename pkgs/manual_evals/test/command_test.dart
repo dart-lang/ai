@@ -248,7 +248,7 @@ final class _FakeEnvironmentSource(
             ),
       workspacePaths: notTold,
       tools: notTold,
-      inheritsUserCustomizations: notTold,
+      inheritedCustomizations: notTold,
     );
   }
 }

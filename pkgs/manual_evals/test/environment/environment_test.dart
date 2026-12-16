@@ -27,7 +27,7 @@ void main() {
           : Unknown(identity),
       workspacePaths: workspacePaths == null ? known : Unknown(workspacePaths),
       tools: tools == null ? known : Unknown(tools),
-      inheritsUserCustomizations: customizations == null
+      inheritedCustomizations: customizations == null
           ? const Known({}, Evidence.reportedByAgentRuntime)
           : Unknown(customizations),
     ).reasonsNothingIsKnown;

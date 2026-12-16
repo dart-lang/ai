@@ -24,6 +24,7 @@ export 'src/environment/environment.dart'
         AgentEnvironment,
         ConversationIdentity,
         CustomizationKind,
+        CustomizationScope,
         EnvironmentSource;
 export 'src/environment/finding.dart' show Evidence, Finding, Known, Unknown;
 export 'src/environment/report.dart' show formatEnvironmentReport;
