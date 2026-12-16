@@ -51,3 +51,5 @@
   Antigravity runtime for it.
 - `AgentEnvironment` now has the tools that a conversation's agent was given,
   and which kinds of the user's customizations it inherits.
+- Add `formatEnvironmentReport`, which reports the environment that a
+  conversation ran in as Markdown.
