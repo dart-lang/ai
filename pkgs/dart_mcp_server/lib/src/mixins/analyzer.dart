@@ -935,7 +935,8 @@ base mixin DartAnalyzerSupport
         'Requires: uri, line, column.\n'
         '- resolveWorkspaceSymbol: Fuzzy search for symbols by name. '
         'Requires: query.\n'
-        'Pass `roots` or call `${ToolNames.roots.name}` if no roots are set. '
+        'Pass the `roots` argument or call the `${ToolNames.roots.name}` tool '
+        'if no roots are set. '
         'Passing `roots` limits `resolveWorkspaceSymbol` to those roots '
         '(excluding Dart SDK and package dependency symbols).',
     inputSchema: Schema.object(
