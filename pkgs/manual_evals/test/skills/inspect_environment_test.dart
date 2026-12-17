@@ -88,19 +88,33 @@ void main() {
     expect(result.stdout, startsWith('# Environment of conversation `now`\n'));
   });
 
-  test('reports what is unknown, and why, instead of failing', () async {
-    final result = await run([
-      'missing',
-    ], agentapiOutput: '{"response": {}, "error": "not found"}');
+  test('reports what is unknown, and why', () async {
+    final result = await run(['top']);
 
     expect(result.exitCode, 0, reason: result.stderr);
     expect(
       result.stdout,
       contains(
-        '- Everything about it: unknown (the runtime reported an error: '
-        'not found)\n',
+        "- Tools: unknown (the runtime didn't report the agent's "
+        'configuration)\n',
       ),
     );
+  });
+
+  test('fails with the reason when nothing is known', () async {
+    final result = await run([
+      'missing',
+    ], agentapiOutput: '{"response": {}, "error": "not found"}');
+
+    expect(result, (
+      exitCode: 1,
+      stdout: '',
+      stderr:
+          'Nothing is known about the environment of conversation missing: '
+          'the runtime reported an error: not found\n',
+    ));
+    // There is nothing to report with the SDKs, so they aren't looked for.
+    expect(commands, hasLength(1));
   });
 
   test('fails when there is no conversation to report on', () async {

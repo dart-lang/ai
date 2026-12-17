@@ -118,16 +118,22 @@ void main() {
     setUp(() => reported = null);
 
     /// Runs a command with a `--loud` flag, whose `report` returns 7, in a
-    /// process that [currentConversationId] is running, if it's given.
+    /// process that [currentConversationId] is running, if it's given. Its
+    /// source knows something about every conversation, unless
+    /// [knowsNothing].
     Future<ScriptResult> run(
       List<String> args, {
       String? currentConversationId,
+      bool knowsNothing = false,
     }) => captureOutput(
       (out, err) => runEnvironmentCommand(
         args,
         usage: 'Usage: inspect [options] [conversation-id]',
         parser: ArgParser()..addFlag('loud', help: 'Make more noise.'),
-        source: _FakeEnvironmentSource(currentConversationId),
+        source: _FakeEnvironmentSource(
+          currentConversationId,
+          knowsNothing: knowsNothing,
+        ),
         out: out,
         err: err,
         report: (environment, options, out) {
@@ -189,6 +195,19 @@ void main() {
       expect(reported, isNull);
     });
 
+    test('fails, saying why, when nothing is known', () async {
+      final result = await run(['given'], knowsNothing: true);
+
+      expect(result, (
+        exitCode: 1,
+        stdout: '',
+        stderr:
+            'Nothing is known about the environment of conversation given: '
+            'not asked; not told\n',
+      ));
+      expect(reported, isNull);
+    });
+
     test('fails when there is no conversation to report on', () async {
       for (final args in [
         <String>[],
@@ -209,20 +228,27 @@ void main() {
   });
 }
 
-/// A source that knows nothing about any conversation, in a process that
-/// [currentConversationId] is running, if there is one.
+/// A source that knows who started any conversation, unless [knowsNothing],
+/// and nothing else about it, in a process that [currentConversationId] is
+/// running, if there is one.
 final class _FakeEnvironmentSource(
-  @override final String? currentConversationId,
-) extends EnvironmentSource {
+  @override final String? currentConversationId, {
+  required final bool knowsNothing,
+}) extends EnvironmentSource {
   @override
   Future<AgentEnvironment> loadEnvironment(String conversationId) async {
-    const unknown = Unknown('not asked');
+    const notTold = Unknown('not told');
     return AgentEnvironment(
       conversationId: conversationId,
-      identity: unknown,
-      workspacePaths: unknown,
-      tools: unknown,
-      inheritsUserCustomizations: unknown,
+      identity: knowsNothing
+          ? const Unknown('not asked')
+          : Known(
+              ConversationIdentity(rootId: conversationId),
+              Evidence.reportedByAgentRuntime,
+            ),
+      workspacePaths: notTold,
+      tools: notTold,
+      inheritsUserCustomizations: notTold,
     );
   }
 }

@@ -25,7 +25,30 @@ final class const AgentEnvironment({
   /// less on whose machine it runs on.
   required final Finding<Map<CustomizationKind, bool>>
   inheritsUserCustomizations,
-});
+}) {
+  /// Why nothing is known about the conversation, if that's so: the reason
+  /// that each part is unknown, without repeats.
+  ///
+  /// This is empty if any part is known. There is often one reason for all
+  /// the parts, such as the agent's runtime not knowing the conversation.
+  List<String> get reasonsNothingIsKnown {
+    final reasons = <String>{};
+    for (final part in <Finding<Object>>[
+      identity,
+      workspacePaths,
+      tools,
+      inheritsUserCustomizations,
+    ]) {
+      switch (part) {
+        case Unknown(:final reason):
+          reasons.add(reason);
+        case Known():
+          return const [];
+      }
+    }
+    return [...reasons];
+  }
+}
 
 /// A kind of customization that a user can set up for an agent.
 enum CustomizationKind { skills, plugins, rules, agents, hooks, mcpServers }

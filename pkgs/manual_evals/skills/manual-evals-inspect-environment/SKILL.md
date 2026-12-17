@@ -11,11 +11,13 @@ description: Reports the environment that an agent conversation ran in. It shows
    dart run scripts/inspect_environment.dart [conversation-id]
    ```
    The script asks the running agent about the conversation, so run it where
-   it can reach the agent. In a sandbox without network access, it reports
-   everything about the conversation as unknown.
+   it can reach the agent. In a sandbox without network access it can't, and
+   fails.
 2. Show the user the Markdown report it prints. Where the report says that
    something is unknown, tell the user the reason it gives. Don't fill it in
    from what you know or can find out yourself.
+3. If the script fails, show the user the message it prints. It fails when
+   it can learn nothing about the conversation, and the message says why.
 
 Note: The agent's tools, and what it inherits from the user's setup, are only
 known for a subagent. For a conversation that the user started, the report
