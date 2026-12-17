@@ -304,24 +304,30 @@ void main() {
     });
   });
 
-  group('inheritsUserCustomizations', () {
+  group('inheritedCustomizations', () {
     const prefix = 'CUSTOMIZATION_INHERITANCE_MODE_';
+    const user = CustomizationScope.user;
+    const workspace = CustomizationScope.workspace;
+    const organization = CustomizationScope.organization;
+    const everyScope = {user, workspace, organization};
 
-    /// What an agent with the customization [discovery] configuration
-    /// inherits.
-    Map<CustomizationKind, bool> inherits(Map<String, Object?> discovery) {
+    /// The scopes that an agent with the customization [discovery]
+    /// configuration picks each kind up from.
+    Map<CustomizationKind, Set<CustomizationScope>> inherited(
+      Map<String, Object?> discovery,
+    ) {
       final Known(:value, :evidence) =
           _read(_subagentWith({'customizationDiscovery': discovery}))
-                  .inheritsUserCustomizations
-              as Known<Map<CustomizationKind, bool>>;
+                  .inheritedCustomizations
+              as Known<Map<CustomizationKind, Set<CustomizationScope>>>;
       expect(evidence, Evidence.reportedByAgentRuntime);
       expect(value.keys, CustomizationKind.values);
       return value;
     }
 
-    test('is what each kind says', () {
+    test('is every scope, or none, for a kind that says', () {
       expect(
-        inherits({
+        inherited({
           'skills': {'inheritUser': true, 'skillsPaths': <Object?>[]},
           'agents': {'inheritUser': true},
           'mcp': {'inheritUser': false, 'servers': <Object?>[]},
@@ -332,17 +338,17 @@ void main() {
           'inheritanceMode': '${prefix}UNSPECIFIED',
         }),
         {
-          CustomizationKind.skills: true,
-          CustomizationKind.plugins: true,
-          CustomizationKind.rules: false,
-          CustomizationKind.agents: true,
-          CustomizationKind.hooks: true,
-          CustomizationKind.mcpServers: false,
+          CustomizationKind.skills: everyScope,
+          CustomizationKind.plugins: everyScope,
+          CustomizationKind.rules: isEmpty,
+          CustomizationKind.agents: everyScope,
+          CustomizationKind.hooks: everyScope,
+          CustomizationKind.mcpServers: isEmpty,
         },
       );
     });
 
-    test('is everything when the kinds do not say and no mode is chosen', () {
+    test('is every scope when the kinds do not say and no mode is chosen', () {
       for (final discovery in <Map<String, Object?>>[
         {},
         {
@@ -353,43 +359,47 @@ void main() {
           'inheritanceMode': '${prefix}UNSPECIFIED',
         },
       ]) {
-        expect(inherits(discovery).values, everyElement(isTrue));
+        expect(inherited(discovery).values, everyElement(everyScope));
       }
     });
 
-    for (final (mode, inherited) in [
-      ('ALL', true),
-      ('NONE', false),
-      ('REPO_AND_ORG', false),
-      ('ORG_ONLY', false),
+    for (final (mode, scopes) in [
+      ('ALL', everyScope),
+      ('NONE', <CustomizationScope>{}),
+      ('REPO_AND_ORG', {workspace, organization}),
+      ('ORG_ONLY', {organization}),
     ]) {
       test('follows the mode $mode for a kind that does not say', () {
-        final inheritance = inherits({
-          'skills': {'inheritUser': !inherited},
+        // A kind that says isn't affected by the mode.
+        final says = scopes.isEmpty;
+        final inheritance = inherited({
+          'skills': {'inheritUser': says},
           'inheritanceMode': '$prefix$mode',
         });
 
-        expect(inheritance[CustomizationKind.skills], !inherited);
-        inheritance.remove(CustomizationKind.skills);
-        expect(inheritance.values, everyElement(inherited));
+        expect(
+          inheritance.remove(CustomizationKind.skills),
+          says ? everyScope : isEmpty,
+        );
+        expect(inheritance.values, everyElement(scopes));
       });
     }
 
-    test('is nothing for a kind that is disabled', () {
-      final inheritance = inherits({
+    test('is no scope for a kind that is disabled', () {
+      final inheritance = inherited({
         'skills': {'inheritUser': true},
         'kindEnablement': {'skill': false, 'mcp': false, 'plugin': true},
       });
 
-      expect(inheritance[CustomizationKind.skills], isFalse);
-      expect(inheritance[CustomizationKind.mcpServers], isFalse);
-      expect(inheritance[CustomizationKind.plugins], isTrue);
-      expect(inheritance[CustomizationKind.rules], isTrue);
+      expect(inheritance[CustomizationKind.skills], isEmpty);
+      expect(inheritance[CustomizationKind.mcpServers], isEmpty);
+      expect(inheritance[CustomizationKind.plugins], everyScope);
+      expect(inheritance[CustomizationKind.rules], everyScope);
     });
 
     test('knows the name the runtime uses to disable each kind', () {
       // The names are singular, except for hooks.
-      final inheritance = inherits({
+      final inheritance = inherited({
         'kindEnablement': {
           'skill': false,
           'plugin': false,
@@ -400,19 +410,19 @@ void main() {
         },
       });
 
-      expect(inheritance.values, everyElement(isFalse));
+      expect(inheritance.values, everyElement(isEmpty));
     });
 
     test('is unknown for a conversation that the user started', () {
       expect(
-        _read(_topLevel).inheritsUserCustomizations,
+        _read(_topLevel).inheritedCustomizations,
         _isUnknown(_noAgentConfig),
       );
     });
 
     test('is unknown when the configuration is not understood', () {
       expect(
-        _read(_subagentWith({})).inheritsUserCustomizations,
+        _read(_subagentWith({})).inheritedCustomizations,
         _isUnknown("the agent's configuration has no `customizationDiscovery`"),
       );
       expect(
@@ -420,7 +430,7 @@ void main() {
           _subagentWith({
             'customizationDiscovery': {'inheritanceMode': '${prefix}SOME'},
           }),
-        ).inheritsUserCustomizations,
+        ).inheritedCustomizations,
         _isUnknown("the inheritance mode `${prefix}SOME` isn't known"),
       );
     });

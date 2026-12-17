@@ -42,7 +42,7 @@ String formatEnvironmentReport(
         environment.tools,
         (tools) => '${_formatAll(tools)} (${formatNumber(tools.length)})',
       ),
-      ..._inheritanceLines(environment.inheritsUserCustomizations),
+      ..._inheritanceLines(environment.inheritedCustomizations),
     ],
     '',
     '## SDKs',
@@ -110,29 +110,38 @@ String _formatStarter(ConversationIdentity identity) {
   ].join(' ');
 }
 
-/// The list items that say which kinds of the user's customizations an agent
-/// inherits, according to [finding].
-List<String> _inheritanceLines(Finding<Map<CustomizationKind, bool>> finding) {
+/// The list items that say, for each scope, which kinds of customization an
+/// agent picks up from it, according to [finding].
+List<String> _inheritanceLines(
+  Finding<Map<CustomizationKind, Set<CustomizationScope>>> finding,
+) {
   switch (finding) {
     case Unknown(:final reason):
-      return ["- The user's customizations: ${_unknown(reason)}"];
-    case Known(value: final inheritsKind, :final evidence):
-      String kinds({required bool inherited}) {
+      return ['- Inherited customizations: ${_unknown(reason)}'];
+    case Known(value: final scopesOfKinds, :final evidence):
+      String kindsFrom(CustomizationScope scope) {
         final labels = [
-          for (final MapEntry(key: kind, value: inherits)
-              in inheritsKind.entries)
-            if (inherits == inherited) _label(kind),
+          for (final MapEntry(key: kind, value: scopes)
+              in scopesOfKinds.entries)
+            if (scopes.contains(scope)) _label(kind),
         ];
         return labels.isEmpty ? 'none' : labels.join(', ');
       }
 
       final mark = _mark(evidence);
       return [
-        "- Inherits the user's: ${kinds(inherited: true)}$mark",
-        "- Isolated from the user's: ${kinds(inherited: false)}$mark",
+        for (final scope in CustomizationScope.values)
+          '- Inherits ${_possessive(scope)}: ${kindsFrom(scope)}$mark',
       ];
   }
 }
+
+/// Whose customizations those of [scope] are, as a report puts it.
+String _possessive(CustomizationScope scope) => switch (scope) {
+  CustomizationScope.user => "the user's",
+  CustomizationScope.workspace => "the workspace's",
+  CustomizationScope.organization => "the organization's",
+};
 
 /// What a report calls [kind].
 String _label(CustomizationKind kind) => switch (kind) {

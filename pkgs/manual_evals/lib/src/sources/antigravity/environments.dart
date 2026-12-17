@@ -41,7 +41,7 @@ final class AntigravityEnvironmentSource extends EnvironmentSource {
           identity: metadata.identity,
           workspacePaths: metadata.workspacePaths,
           tools: metadata.tools,
-          inheritsUserCustomizations: metadata.inheritsUserCustomizations,
+          inheritedCustomizations: metadata.inheritedCustomizations,
         ),
         // Without the metadata, nothing is known, for the same reason.
         final Unknown unknown => AgentEnvironment(
@@ -49,7 +49,7 @@ final class AntigravityEnvironmentSource extends EnvironmentSource {
           identity: unknown,
           workspacePaths: unknown,
           tools: unknown,
-          inheritsUserCustomizations: unknown,
+          inheritedCustomizations: unknown,
         ),
       };
 

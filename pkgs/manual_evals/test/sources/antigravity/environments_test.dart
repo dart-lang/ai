@@ -79,7 +79,7 @@ void main() {
     // The runtime doesn't report the tools or the isolation of a
     // conversation that the user started.
     expect(environment.tools, isA<Unknown>());
-    expect(environment.inheritsUserCustomizations, isA<Unknown>());
+    expect(environment.inheritedCustomizations, isA<Unknown>());
   });
 
   test("loads the tools and isolation of a subagent's agent", () async {
@@ -119,17 +119,17 @@ void main() {
       ]),
     );
     expect(
-      environment.inheritsUserCustomizations,
-      isA<Known<Map<CustomizationKind, bool>>>()
+      environment.inheritedCustomizations,
+      isA<Known<Map<CustomizationKind, Set<CustomizationScope>>>>()
           .having(
             (known) => known.value[CustomizationKind.mcpServers],
             'MCP servers',
-            isFalse,
+            isEmpty,
           )
           .having(
             (known) => known.value[CustomizationKind.skills],
             'skills',
-            isTrue,
+            CustomizationScope.values,
           ),
     );
   });
@@ -169,7 +169,7 @@ void main() {
       expect(environment.identity, _isUnknown(reason));
       expect(environment.workspacePaths, _isUnknown(reason));
       expect(environment.tools, _isUnknown(reason));
-      expect(environment.inheritsUserCustomizations, _isUnknown(reason));
+      expect(environment.inheritedCustomizations, _isUnknown(reason));
     }
 
     test('the runtime reports an error', () async {

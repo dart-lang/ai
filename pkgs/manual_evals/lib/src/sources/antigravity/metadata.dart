@@ -95,14 +95,15 @@ extension type ConversationMetadata._(Map<String, Object?> _json) {
     _ => const Unknown("the agent's configuration doesn't list its tools"),
   };
 
-  /// For each kind of customization, whether the conversation's agent picks
-  /// up the ones that the user has set up for themselves.
+  /// For each kind of customization, the scopes that the conversation's
+  /// agent picks customizations up from.
   ///
-  /// A kind inherits them if it's enabled and says that it does. A kind that
-  /// doesn't say follows the configuration's inheritance mode, which is to
-  /// inherit unless the mode leaves out the user's customizations. A mode
-  /// that isn't one of the known ones makes this [Unknown].
-  Finding<Map<CustomizationKind, bool>> get inheritsUserCustomizations {
+  /// A kind that says whether it inherits picks them up from every scope, or
+  /// from none. A kind that doesn't say follows the configuration's
+  /// inheritance mode. A kind that's disabled picks up nothing. A mode that
+  /// isn't one of the known ones makes this [Unknown].
+  Finding<Map<CustomizationKind, Set<CustomizationScope>>>
+  get inheritedCustomizations {
     final config = _agentConfig;
     if (config == null) return _noAgentConfig;
     final discovery = config['customizationDiscovery'];
@@ -112,23 +113,25 @@ extension type ConversationMetadata._(Map<String, Object?> _json) {
       );
     }
     final mode = _text(discovery, 'inheritanceMode') ?? _unspecifiedMode;
-    final inheritsByDefault = _modesInheritingUser[mode];
-    if (inheritsByDefault == null) {
+    final scopesOfMode = _scopesOfModes[mode];
+    if (scopesOfMode == null) {
       return Unknown("the inheritance mode `$mode` isn't known");
     }
     final enablement = _object(discovery['kindEnablement']);
 
-    bool inherits(CustomizationKind kind) {
+    Set<CustomizationScope> scopes(CustomizationKind kind) {
       final (:discoveryKey, :enablementKey) = _keys(kind);
-      if (enablement[enablementKey] == false) return false;
+      if (enablement[enablementKey] == false) return const {};
+      // The runtime calls this `inheritUser`, but it's about every scope.
       return switch (_object(discovery[discoveryKey])['inheritUser']) {
-        final bool inherits => inherits,
-        _ => inheritsByDefault,
+        true => _everyScope,
+        false => const {},
+        _ => scopesOfMode,
       };
     }
 
     return Known({
-      for (final kind in CustomizationKind.values) kind: inherits(kind),
+      for (final kind in CustomizationKind.values) kind: scopes(kind),
     }, Evidence.reportedByAgentRuntime);
   }
 
@@ -153,14 +156,19 @@ const _modePrefix = 'CUSTOMIZATION_INHERITANCE_MODE_';
 /// The inheritance mode of a configuration that doesn't choose one.
 const _unspecifiedMode = '${_modePrefix}UNSPECIFIED';
 
-/// For each of the runtime's inheritance modes, whether a kind of
-/// customization that follows it inherits the user's customizations.
-const _modesInheritingUser = {
-  _unspecifiedMode: true,
-  '${_modePrefix}ALL': true,
-  '${_modePrefix}NONE': false,
-  '${_modePrefix}REPO_AND_ORG': false,
-  '${_modePrefix}ORG_ONLY': false,
+const _everyScope = {...CustomizationScope.values};
+
+/// For each of the runtime's inheritance modes, the scopes that a kind of
+/// customization that follows it picks customizations up from.
+const _scopesOfModes = {
+  _unspecifiedMode: _everyScope,
+  '${_modePrefix}ALL': _everyScope,
+  '${_modePrefix}NONE': <CustomizationScope>{},
+  '${_modePrefix}REPO_AND_ORG': {
+    CustomizationScope.workspace,
+    CustomizationScope.organization,
+  },
+  '${_modePrefix}ORG_ONLY': {CustomizationScope.organization},
 };
 
 /// The names the runtime gives [kind]: the key of its configuration in

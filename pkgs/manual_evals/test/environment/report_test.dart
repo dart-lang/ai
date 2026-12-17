@@ -15,6 +15,8 @@ const _dartSdk = Known(
 
 const _noFlutterSdk = Known<FlutterSdk?>(null, _now);
 
+const _everyScope = {...CustomizationScope.values};
+
 /// The identity of a conversation that the user started.
 const _userStarted = Known(ConversationIdentity(rootId: 'top'), _runtime);
 
@@ -24,16 +26,17 @@ AgentEnvironment _environment({
   Finding<ConversationIdentity> identity = _userStarted,
   Finding<List<String>> workspacePaths = const Known(['/work/repo'], _runtime),
   Finding<List<String>> tools = const Known(['read_file'], _runtime),
-  Finding<Map<CustomizationKind, bool>>? inheritsUserCustomizations,
+  Finding<Map<CustomizationKind, Set<CustomizationScope>>>?
+  inheritedCustomizations,
 }) => AgentEnvironment(
   conversationId: 'sub',
   identity: identity,
   workspacePaths: workspacePaths,
   tools: tools,
-  inheritsUserCustomizations:
-      inheritsUserCustomizations ??
+  inheritedCustomizations:
+      inheritedCustomizations ??
       Known({
-        for (final kind in CustomizationKind.values) kind: true,
+        for (final kind in CustomizationKind.values) kind: _everyScope,
       }, _runtime),
 );
 
@@ -72,9 +75,13 @@ void main() {
         ),
         workspacePaths: const Known(['/work/repo', '/work/other'], _runtime),
         tools: const Known(['read_file', 'run_command', 'custom'], _runtime),
-        inheritsUserCustomizations: Known({
-          for (final kind in CustomizationKind.values)
-            kind: kind != CustomizationKind.mcpServers,
+        inheritedCustomizations: Known({
+          for (final kind in CustomizationKind.values) kind: _everyScope,
+          CustomizationKind.skills: const {
+            CustomizationScope.workspace,
+            CustomizationScope.organization,
+          },
+          CustomizationKind.mcpServers: const {},
         }, _runtime),
       ),
       flutterSdk: const Known(
@@ -104,8 +111,9 @@ The agent's runtime reported what's here, except for what is marked "observed no
 ## Agent
 
 - Tools: `read_file`, `run_command`, `custom` (3)
-- Inherits the user's: skills, plugins, rules, agents, hooks
-- Isolated from the user's: MCP servers
+- Inherits the user's: plugins, rules, agents, hooks
+- Inherits the workspace's: skills, plugins, rules, agents, hooks
+- Inherits the organization's: skills, plugins, rules, agents, hooks
 
 ## SDKs
 
@@ -120,7 +128,7 @@ The agent's runtime reported what's here, except for what is marked "observed no
       _environment(
         workspacePaths: const Known([], _runtime),
         tools: const Unknown(reason),
-        inheritsUserCustomizations: const Unknown(reason),
+        inheritedCustomizations: const Unknown(reason),
       ),
     );
 
@@ -131,7 +139,7 @@ The agent's runtime reported what's here, except for what is marked "observed no
     expect(_line(report, 'Workspaces'), endsWith(': none'));
     expect(_line(report, 'Tools'), endsWith(': unknown ($reason)'));
     expect(
-      _line(report, "The user's customizations"),
+      _line(report, 'Inherited customizations'),
       endsWith(': unknown ($reason)'),
     );
   });
@@ -153,25 +161,22 @@ The agent's runtime reported what's here, except for what is marked "observed no
     expect(_line(report, 'Root conversation'), endsWith(': `top`'));
   });
 
-  test('says which kinds of customization are inherited, or none', () {
-    for (final inherited in [true, false]) {
+  test('says which kinds are inherited from each scope, or none', () {
+    for (final (scopes, kinds) in [
+      (_everyScope, 'skills, plugins, rules, agents, hooks, MCP servers'),
+      (const <CustomizationScope>{}, 'none'),
+    ]) {
       final report = _report(
         _environment(
-          inheritsUserCustomizations: Known({
-            for (final kind in CustomizationKind.values) kind: inherited,
+          inheritedCustomizations: Known({
+            for (final kind in CustomizationKind.values) kind: scopes,
           }, _runtime),
         ),
       );
 
-      const all = 'skills, plugins, rules, agents, hooks, MCP servers';
-      expect(
-        _line(report, "Inherits the user's"),
-        endsWith(': ${inherited ? all : 'none'}'),
-      );
-      expect(
-        _line(report, "Isolated from the user's"),
-        endsWith(': ${inherited ? 'none' : all}'),
-      );
+      for (final whose in ['user', 'workspace', 'organization']) {
+        expect(_line(report, "Inherits the $whose's"), endsWith(': $kinds'));
+      }
     }
   });
 
@@ -209,7 +214,7 @@ The agent's runtime reported what's here, except for what is marked "observed no
         identity: unknown,
         workspacePaths: unknown,
         tools: unknown,
-        inheritsUserCustomizations: unknown,
+        inheritedCustomizations: unknown,
       ),
     );
 
@@ -235,7 +240,7 @@ The agent's runtime reported what's here, except for what is marked "observed no
         identity: const Unknown('one reason'),
         workspacePaths: const Unknown('another reason'),
         tools: const Unknown('one reason'),
-        inheritsUserCustomizations: const Unknown('one reason'),
+        inheritedCustomizations: const Unknown('one reason'),
       ),
     );
 
