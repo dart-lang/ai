@@ -2,6 +2,8 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
+import 'dart:io';
+
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -103,6 +105,9 @@ class SkillInstaller {
   /// If [selectedSkills] is provided, only skills with these names will be
   /// modified. This includes deleting of existing skills.
   ///
+  /// Sources in [missingSourceUris] could not be scanned this time (a linked
+  /// directory that is not available), so their installed skills are kept.
+  ///
   /// Skills in [heldSkills] are left as they are: not installed, not removed,
   /// and without a new manifest entry.
   Future<SkillInstallResult?> installSkillsForAgent({
@@ -113,6 +118,7 @@ class SkillInstaller {
     required GlobalConfig globalConfig,
     Set<String>? selectedSkills,
     Set<String> sourceUris = const {},
+    Set<String> missingSourceUris = const {},
     Set<ScannedSkill> heldSkills = const {},
   }) async {
     final adapter = createAgentAdapter(agent, rootPath, _dialogSupport);
@@ -190,6 +196,7 @@ class SkillInstaller {
       selectedSkills: selectedSkills,
       adapter: adapter,
       sourceUris: sourceUris,
+      missingSourceUris: missingSourceUris,
     );
 
     return SkillInstallResult(
@@ -332,7 +339,20 @@ class SkillInstaller {
       }
 
       // Actually install the new skill
-      final installResult = await adapter.installSkill(skill);
+      final InstallSkillResult installResult;
+      try {
+        installResult = await adapter.installSkill(skill);
+      } on FileSystemException catch (error) {
+        if (!skill.isLinked) rethrow;
+        // Creating a symlink can fail on Windows without Developer Mode or an
+        // elevated shell, which should not abort the other skills.
+        logger.severe(
+          'Failed to link ${skill.skillName}: $error\n'
+          'On Windows, creating symlinks requires Developer Mode or an '
+          'elevated shell.',
+        );
+        continue;
+      }
       final installedName = installResult.name;
       updatedSkillEntries.add(
         InstalledSkillEntry(
@@ -394,7 +414,8 @@ class SkillInstaller {
   /// in the skills list at all.
   ///
   /// If [packageNames] is not empty, then we will only consider the given
-  /// packages for cleanup.
+  /// packages for cleanup. Sources in [missingSourceUris] are never cleaned
+  /// up, since they were not scanned.
   Future<SkillManifest> _cleanupMissingPackages({
     required Agent agent,
     required String rootPath,
@@ -403,6 +424,7 @@ class SkillInstaller {
     required Set<String>? selectedSkills,
     required AgentAdapter adapter,
     required Set<String> sourceUris,
+    required Set<String> missingSourceUris,
   }) async {
     var updatedManifest = manifest;
     final allPkgs = updatedManifest
@@ -415,6 +437,7 @@ class SkillInstaller {
       if (sourceUris.isNotEmpty && !sourceUris.contains(pkgName)) {
         continue;
       }
+      if (missingSourceUris.contains(pkgName)) continue;
 
       final existingEntry = updatedManifest.sourceUrisForAgent(
         agent.cliName,
