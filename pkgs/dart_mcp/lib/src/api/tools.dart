@@ -587,6 +587,21 @@ extension SchemaValidation on Schema {
         ),
       );
     }
+    if (_value case {Keys.enum_: final Iterable<Object?> enumValues}
+        when !enumValues.any(
+          (value) => const DeepCollectionEquality().equals(data, value),
+        )) {
+      isValid = false;
+      accumulatedFailures.add(
+        ValidationError(
+          ValidationErrorType.enumValueNotAllowed,
+          path: currentPath,
+          details:
+              'Value $data is not one of the allowed values: '
+              '${enumValues.join(', ')}',
+        ),
+      );
+    }
     return isValid;
   }
 
@@ -1293,18 +1308,6 @@ extension type const StringSchema.fromMap(Map<String, Object?> _value)
           details: 'String "$data" doesn\'t match the pattern "$dataPattern"',
         ),
       );
-    }
-    if (enumValues case final enumValues? when !enumValues.contains(data)) {
-      accumulatedFailures.add(
-        ValidationError(
-          ValidationErrorType.enumValueNotAllowed,
-          path: currentPath,
-          details:
-              'String "$data" is not one of the allowed values: '
-              '${enumValues.join(', ')}',
-        ),
-      );
-      return false;
     }
     return isValid;
   }
