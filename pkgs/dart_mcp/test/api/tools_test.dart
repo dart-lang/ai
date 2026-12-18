@@ -1971,6 +1971,10 @@ void main() {
         final schema = StringSchema(enumValues: {'a', 'b'});
         expectFailuresMatch(schema, 1, [
           ValidationError(ValidationErrorType.typeMismatch, path: const []),
+          ValidationError(
+            ValidationErrorType.enumValueNotAllowed,
+            path: const [],
+          ),
         ]);
       });
     });
@@ -2528,6 +2532,123 @@ void main() {
           reason: 'decoded $matching should match decoded const $constValue',
         );
       }
+    });
+
+    test('enum applies to every type', () {
+      for (final (schema, matching, other)
+          in <(Map<String, Object?>, Object?, Object?)>[
+            (
+              {
+                'type': 'integer',
+                'enum': [1, 2],
+              },
+              2,
+              7,
+            ),
+            (
+              {
+                'type': 'number',
+                'enum': [1.5],
+              },
+              1.5,
+              2.5,
+            ),
+            (
+              {
+                'type': 'boolean',
+                'enum': [true],
+              },
+              true,
+              false,
+            ),
+            (
+              {
+                'enum': [null],
+              },
+              null,
+              false,
+            ),
+            (
+              {
+                'enum': ['x', 1, null],
+              },
+              null,
+              'y',
+            ),
+            (
+              {
+                'enum': ['x', 1, null],
+              },
+              1,
+              2,
+            ),
+          ]) {
+        expectFailuresMatch(
+          Schema.fromMap(schema),
+          matching,
+          [],
+          reason: '$matching should match $schema',
+        );
+        expectFailuresMatch(Schema.fromMap(schema), other, [
+          ValidationError(
+            ValidationErrorType.enumValueNotAllowed,
+            path: const [],
+          ),
+        ], reason: '$other should not match $schema');
+      }
+    });
+
+    test('enum compares objects and arrays structurally', () {
+      final schema = Schema.fromMap(
+        jsonDecode('{"enum": [{"a": [1, null]}, [1, 2]]}')
+            as Map<String, Object?>,
+      );
+      expectFailuresMatch(schema, jsonDecode('{"a": [1, null]}'), []);
+      expectFailuresMatch(schema, jsonDecode('[1, 2]'), []);
+      for (final other in [
+        {
+          'a': [null, 1],
+        },
+        [2, 1],
+        <Object?>[],
+        'a',
+      ]) {
+        expectFailuresMatch(schema, other, [
+          ValidationError(
+            ValidationErrorType.enumValueNotAllowed,
+            path: const [],
+          ),
+        ], reason: '$other should not match');
+      }
+      expectFailuresMatch(
+        Schema.fromMap({
+          'type': 'object',
+          'enum': [
+            {'k': 1},
+          ],
+        }),
+        {'k': 2},
+        [
+          ValidationError(
+            ValidationErrorType.enumValueNotAllowed,
+            path: const [],
+          ),
+        ],
+      );
+    });
+
+    test('string enum with a non string value reports instead of throwing', () {
+      final schema = Schema.fromMap({
+        'type': 'string',
+        'enum': ['a', null],
+      });
+      expectFailuresMatch(schema, 'a', []);
+      expectFailuresMatch(schema, 'c', [
+        ValidationError(
+          ValidationErrorType.enumValueNotAllowed,
+          path: const [],
+        ),
+      ]);
     });
 
     group('Complex scenarios and interactions', () {
