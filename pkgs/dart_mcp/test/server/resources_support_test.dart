@@ -137,6 +137,39 @@ void main() {
     await environment.shutdown();
   });
 
+  test('updateResource replaces the listed resource', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithResources.new,
+    );
+    await environment.initializeServer();
+
+    final server = environment.server;
+    final original = Resource(name: 'foo', uri: 'foo://bar', size: 3);
+    server.addResource(
+      original,
+      (_) => ReadResourceResult(
+        contents: [TextResourceContents(uri: original.uri, text: 'bar')],
+      ),
+    );
+
+    final updated = Resource(
+      name: 'foo',
+      uri: 'foo://bar',
+      description: 'now with a description',
+      size: 11,
+    );
+    server.updateResource(updated);
+
+    final resources = await environment.serverConnection.listResources();
+    expect(
+      resources.resources,
+      unorderedEquals([updated, TestMCPServerWithResources.helloWorld]),
+    );
+
+    await environment.shutdown();
+  });
+
   test('resource change notifications are throttled', () async {
     final environment = TestEnvironment(
       TestMCPClient(),
