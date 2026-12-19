@@ -1,5 +1,8 @@
 ## 1.2.3-wip
 
+- Fix `rip_grep_packages` for packages whose path has a space or other
+  character that gets percent-encoded in a URI. ripgrep was given the encoded
+  path and the search failed, and matches were not shown as `package:` URIs.
 - Add an optional `roots` parameter to the `lsp` tool to auto-discover project
   roots and filter `resolveWorkspaceSymbol` results.
 - Auto-discover and register project roots from `root` or `roots` tool

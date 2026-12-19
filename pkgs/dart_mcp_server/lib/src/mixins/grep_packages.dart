@@ -172,7 +172,9 @@ base mixin GrepSupport
       );
     }
 
-    final packagePath = cleanFilePath(searchDirectory.uri.path);
+    // The file path, not `uri.path`, which is percent-encoded and so names a
+    // directory that doesn't exist when the path has a space in it.
+    final packagePath = searchDirectory.path;
     final result = await processManager.run([
       ripGrepExecutable,
       ...args,
