@@ -29,7 +29,8 @@ String cleanFilePath(String path) {
 ///   )
 ///
 /// This will replace all occurrences of the absolute path `/path/to/lib/`
-/// with `package:foo/`.
+/// with `package:foo/`. Both the percent-encoded form of the path (as in
+/// `/path%20to/lib/`) and the plain one (`/path to/lib/`) are replaced.
 ///
 /// There is some additional logic to handle Windows paths, where `toFilePath()`
 /// might return paths like `/C:/Users/...`. This function will remove the
@@ -40,8 +41,14 @@ String replaceUriPrefix(
   String scheme,
   String packageName,
 ) {
+  final replacement = '$scheme:$packageName/';
   final path = cleanFilePath(prefixUri.path);
-  return content.replaceAll(path, '$scheme:$packageName/');
+  final result = content.replaceAll(path, replacement);
+  // `prefixUri.path` is percent-encoded, but tools such as ripgrep print plain
+  // file paths, where a space or non-ASCII character is not encoded.
+  final decodedPath = cleanFilePath(Uri.decodeComponent(prefixUri.path));
+  if (decodedPath == path) return result;
+  return result.replaceAll(decodedPath, replacement);
 }
 
 /// Substitutes absolute file paths within [package] with their corresponding
