@@ -39,7 +39,10 @@ base mixin PromptsSupport on MCPServer {
   /// Gets the response for a given prompt.
   ///
   /// Throws an [RpcException] with the `-32602` code if no prompt is
-  /// registered as `request.name`, carrying that name as `data.name`. See
+  /// registered as `request.name`, carrying that name as `data.name`. Also
+  /// throws one, without calling the prompt's handler, when `request` leaves
+  /// out an argument the prompt marks as required, listing the missing names
+  /// as `data.arguments`. See
   /// https://modelcontextprotocol.io/specification/2026-07-28/server/prompts#error-handling.
   @mustCallSuper
   FutureOr<GetPromptResponse> getPrompt(GetPromptRequest request) {
@@ -49,6 +52,20 @@ base mixin PromptsSupport on MCPServer {
         error_code.INVALID_PARAMS,
         'Prompt not found',
         data: {Keys.name: request.name},
+      );
+    }
+    final arguments = request.arguments;
+    final missingArguments = [
+      for (final argument
+          in _prompts[request.name]!.arguments ?? const <PromptArgument>[])
+        if (argument.required == true && arguments?[argument.name] == null)
+          argument.name,
+    ];
+    if (missingArguments.isNotEmpty) {
+      throw RpcException(
+        error_code.INVALID_PARAMS,
+        'Missing required prompt arguments',
+        data: {Keys.name: request.name, Keys.arguments: missingArguments},
       );
     }
     return impl(request);

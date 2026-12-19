@@ -1,3 +1,9 @@
+## 0.6.0-wip
+
+- Answer `prompts/get` that leaves out an argument the prompt marks as
+  `required` with a `-32602` error listing the missing names in
+  `data.arguments`, instead of calling the prompt handler with them missing.
+
 ## 0.6.0-beta.1
 
 - Support titled single-select enums in form elicitation requests and tighten

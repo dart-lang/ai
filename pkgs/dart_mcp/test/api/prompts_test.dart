@@ -63,6 +63,68 @@ void main() {
     );
   });
 
+  test(
+    'getting a prompt without a required argument reports invalid params',
+    () async {
+      final environment = TestEnvironment(
+        TestMCPClient(),
+        TestMCPServerWithPrompts.new,
+      );
+      await environment.initializeServer();
+
+      for (final arguments in [
+        null,
+        <String, Object?>{},
+        {'other': 'x'},
+      ]) {
+        await expectLater(
+          environment.serverConnection.getPrompt(
+            GetPromptRequest(name: 'greet me', arguments: arguments),
+          ),
+          throwsA(
+            isA<RpcException>()
+                .having((e) => e.code, 'code', error_code.INVALID_PARAMS)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'Missing required prompt arguments',
+                )
+                .having((e) => (e.data as Map)['name'], 'data.name', 'greet me')
+                .having((e) => (e.data as Map)['arguments'], 'data.arguments', [
+                  'style',
+                ]),
+          ),
+          reason: 'arguments: $arguments',
+        );
+      }
+
+      await environment.shutdown();
+    },
+  );
+
+  test('optional prompt arguments can be left out', () async {
+    final environment = TestEnvironment(
+      TestMCPClient(),
+      TestMCPServerWithPrompts.new,
+    );
+    await environment.initializeServer();
+
+    environment.server.addPrompt(
+      Prompt(
+        name: 'optional',
+        arguments: [PromptArgument(name: 'style', required: false)],
+      ),
+      (_) => GetPromptResult(messages: []),
+    );
+
+    final result = await environment.serverConnection.getPrompt(
+      GetPromptRequest(name: 'optional'),
+    );
+    expect(result.messages, isEmpty);
+
+    await environment.shutdown();
+  });
+
   test('client is notified of changes to prompts from the server', () async {
     final environment = TestEnvironment(
       TestMCPClient(),
