@@ -1,3 +1,9 @@
+## 0.6.0-wip
+
+- `ResourcesSupport.updateResource` now stores the `Resource` it is given, so
+  `resources/list` returns its new metadata instead of the one passed to
+  `addResource`.
+
 ## 0.6.0-beta.1
 
 - Support titled single-select enums in form elicitation requests and tighten

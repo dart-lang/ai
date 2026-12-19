@@ -165,6 +165,9 @@ base mixin ResourcesSupport on MCPServer {
 
   /// Notifies the client that [resource] has been updated.
   ///
+  /// [resource] replaces the one listed at its URI, so `resources/list`
+  /// returns its new metadata, such as its description or size.
+  ///
   /// The implementation of that resource can optionally be updated, otherwise
   /// the previous implementation will be used.
   ///
@@ -179,6 +182,7 @@ base mixin ResourcesSupport on MCPServer {
         'at the URI ${resource.uri}, you must add it first using addResource.',
       );
     }
+    _resources[resource.uri] = resource;
     if (impl != null) _resourceImpls[resource.uri] = impl;
 
     _subscribedResources[resource.uri]?.controller.add(
