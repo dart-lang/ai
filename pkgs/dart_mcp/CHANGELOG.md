@@ -1,3 +1,14 @@
+## 0.6.0-wip
+
+- Check `enum` in `Schema.validate` for every type, not only strings, and
+  compare values structurally, the same way as `const`. A string `enum` that
+  lists a non string value now reports `enumValueNotAllowed` instead of
+  throwing. An `enum` that is not a list fails an `assert`, and is skipped when
+  asserts are disabled.
+- Change the `enumValueNotAllowed` message from
+  `String "$data" is not one of the allowed values: ...` to
+  `Value $data is not one of the allowed values: ...`.
+
 ## 0.6.0-beta.1
 
 - Support titled single-select enums in form elicitation requests and tighten
