@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../environment/finding.dart';
 import '../process.dart';
 
 /// Thrown when the workspace for a run of an eval can't be prepared.
@@ -18,7 +19,7 @@ final class WorkspaceException(
 }
 
 /// Creates [directory] as the workspace for a run of an eval, and returns
-/// the ID of its base commit, which the run's changes are found against.
+/// the ID of its base commit, which is what [changesSince] compares it to.
 ///
 /// The workspace gets the contents of the directory [source], if one is
 /// given, and is made a Git repository of its own, with everything in it
@@ -132,8 +133,150 @@ Future<void> _copyContents(Directory from, Directory to) async {
   }
 }
 
-/// Why a Git command didn't give a result, as a phrase to show in a
-/// message.
+/// How a file in a workspace differs from the base commit.
+enum FileChangeKind { added, modified, deleted }
+
+/// A file in a workspace that differs from the base commit.
+final class const FileChange({
+  /// The file's path relative to the workspace, with `/` between its parts.
+  required final String path,
+
+  /// How the file differs.
+  required final FileChangeKind kind,
+
+  /// The number of lines that were added to the file, or `null` if it isn't
+  /// text.
+  final int? linesAdded,
+
+  /// The number of lines that were removed from the file, or `null` if it
+  /// isn't text.
+  final int? linesRemoved,
+});
+
+/// Finds the files in the workspace [directory] that differ from the commit
+/// [baseCommit], which [prepareWorkspace] returned, in order of their paths.
+///
+/// A file differs whether or not the change to it has been committed, so
+/// work that a run committed is found too. A file that was added and then
+/// deleted doesn't differ. Files that the workspace's `.gitignore` files
+/// ignore, such as build output, are left out.
+///
+/// The workspace isn't changed, not even its Git index. Git is run with
+/// [runProcess], which defaults to starting a process.
+///
+/// The changes are [Unknown] if Git can't be run or fails, for example
+/// because the workspace is no longer a repository with [baseCommit] in it.
+Future<Finding<List<FileChange>>> changesSince(
+  String directory,
+  String baseCommit, {
+  ProcessRunner? runProcess,
+}) async {
+  Future<String> git(List<String> arguments) =>
+      _git(runProcess ?? defaultProcessRunner, directory, arguments);
+  // Compares the base commit to the files as they are now. Git only looks
+  // at the files it tracks, so the untracked ones are listed separately.
+  Future<List<String>> diff(String format) async => _records(
+    await git([
+      'diff',
+      format,
+      // Records end with a NUL, and paths are as they are, not quoted.
+      '-z',
+      // A renamed file is reported as one deleted and one added.
+      '--no-renames',
+      // The user's diff tools don't change what is reported.
+      '--no-ext-diff',
+      '--no-textconv',
+      baseCommit,
+      '--',
+    ]),
+  );
+
+  final List<String> kinds;
+  final List<String> counts;
+  final List<String> untracked;
+  try {
+    kinds = await diff('--name-status');
+    counts = await diff('--numstat');
+    untracked = _records(
+      await git(['ls-files', '--others', '--exclude-standard', '-z']),
+    );
+  } on _GitException catch (e) {
+    return Unknown(e.reason);
+  }
+
+  // A record of `--numstat` is the lines added, the lines removed, and the
+  // path, with tabs between them. The counts of a binary file are `-`.
+  final lineCounts = {
+    for (final record in counts)
+      if (record.split('\t') case [final added, final removed, ...final path])
+        path.join('\t'): (int.tryParse(added), int.tryParse(removed)),
+  };
+  final changes = [
+    // The records of `--name-status` are in pairs: a status, then a path.
+    for (var i = 0; i + 1 < kinds.length; i += 2)
+      FileChange(
+        path: kinds[i + 1],
+        kind: switch (kinds[i]) {
+          'A' => FileChangeKind.added,
+          'D' => FileChangeKind.deleted,
+          // This includes a file that became a link, or the reverse.
+          _ => FileChangeKind.modified,
+        },
+        linesAdded: lineCounts[kinds[i + 1]]?.$1,
+        linesRemoved: lineCounts[kinds[i + 1]]?.$2,
+      ),
+    for (final path in untracked) _untrackedFile(directory, path),
+  ]..sort((a, b) => a.path.compareTo(b.path));
+  return Known(changes, Evidence.observedNow);
+}
+
+/// The change that is the file at [path] in the workspace [directory], which
+/// Git doesn't track, having been added.
+FileChange _untrackedFile(String directory, String path) {
+  final lines = _lineCount(p.joinAll([directory, ...path.split('/')]));
+  return FileChange(
+    path: path,
+    kind: FileChangeKind.added,
+    linesAdded: lines,
+    linesRemoved: lines == null ? null : 0,
+  );
+}
+
+/// Splits the [output] of a Git command run with `-z` into its records.
+List<String> _records(String output) => [
+  for (final record in output.split('\x00'))
+    if (record.isNotEmpty) record,
+];
+
+/// The number of lines in the file at [path], or `null` if it isn't a text
+/// file or can't be read.
+///
+/// This counts the way Git does for the files it tracks: a file with a NUL
+/// byte near its start isn't text, and a last line counts whether or not a
+/// line break ends it.
+int? _lineCount(String path) {
+  const lineFeed = 0x0A;
+  try {
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    final bytes = File(path).readAsBytesSync();
+    if (bytes.take(_binaryCheckLength).contains(0)) return null;
+    if (bytes.isEmpty) return 0;
+    final lineFeeds = bytes.where((byte) => byte == lineFeed).length;
+    return bytes.last == lineFeed ? lineFeeds : lineFeeds + 1;
+  } on FileSystemException {
+    return null;
+  }
+}
+
+/// The number of bytes at the start of a file that Git checks for a NUL byte
+/// to tell whether the file is binary.
+const _binaryCheckLength = 8000;
+
+/// Why a Git command didn't give a result, as a phrase to show after
+/// "unknown" or in a message.
 final class _GitException(final String reason) implements Exception;
 
 /// Runs Git in [directory] with [arguments], using [runProcess], and returns

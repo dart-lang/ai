@@ -200,4 +200,154 @@ ${config('user.name')} <${config('user.email')}>''');
       );
     });
   });
+
+  group('changesSince', () {
+    late String workspace;
+    late String base;
+
+    /// Creates the workspace from a source with the files `kept.txt` and
+    /// `gone.txt`, and a `.gitignore` that ignores `ignored.txt`.
+    setUp(() async {
+      await d.dir('source', [
+        d.file('kept.txt', 'one\ntwo\n'),
+        d.file('gone.txt', 'x\n'),
+        d.file('.gitignore', 'ignored.txt\n'),
+      ]).create();
+      workspace = d.path('run');
+      base = await prepareWorkspace(workspace, source: d.path('source'));
+    });
+
+    /// Writes [content] to the file at [path] in the workspace.
+    void write(String path, String content) => File(p.join(workspace, path))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    /// The changes in the workspace, each as its path, kind, and lines added
+    /// and removed.
+    Future<List<(String, FileChangeKind, int?, int?)>> changes() async {
+      final Known(:value, :evidence) =
+          await changesSince(workspace, base) as Known<List<FileChange>>;
+      expect(evidence, Evidence.observedNow);
+      return [
+        for (final FileChange(:path, :kind, :linesAdded, :linesRemoved)
+            in value)
+          (path, kind, linesAdded, linesRemoved),
+      ];
+    }
+
+    const added = FileChangeKind.added;
+    const modified = FileChangeKind.modified;
+    const deleted = FileChangeKind.deleted;
+
+    test('finds none in a workspace that is as it was prepared', () async {
+      expect(await changes(), isEmpty);
+    });
+
+    test('finds added, modified and deleted files, by path', () async {
+      write('kept.txt', 'one\nTWO\nthree\n');
+      File(p.join(workspace, 'gone.txt')).deleteSync();
+      write('lib/new.dart', 'void main() {}\n');
+      write('a.txt', 'first\nsecond');
+
+      expect(await changes(), [
+        // A last line counts without a line break after it.
+        ('a.txt', added, 2, 0),
+        ('gone.txt', deleted, 0, 1),
+        ('kept.txt', modified, 2, 1),
+        ('lib/new.dart', added, 1, 0),
+      ]);
+    });
+
+    test('finds work that was committed, or staged', () async {
+      write('kept.txt', 'one\n');
+      write('committed.txt', 'c\n');
+      _git(workspace, ['add', '--all']);
+      _git(workspace, ['commit', '--quiet', '--message', 'Work']);
+      write('staged.txt', 's\n');
+      _git(workspace, ['add', 'staged.txt']);
+
+      expect(await changes(), [
+        ('committed.txt', added, 1, 0),
+        ('kept.txt', modified, 0, 1),
+        ('staged.txt', added, 1, 0),
+      ]);
+    });
+
+    test("doesn't find a file that was added and then deleted", () async {
+      write('temporary.txt', 't\n');
+      _git(workspace, ['add', '--all']);
+      _git(workspace, ['commit', '--quiet', '--message', 'Add']);
+      File(p.join(workspace, 'temporary.txt')).deleteSync();
+      _git(workspace, ['add', '--all']);
+      _git(workspace, ['commit', '--quiet', '--message', 'Delete']);
+
+      expect(await changes(), isEmpty);
+    });
+
+    test('leaves out what the workspace ignores', () async {
+      write('ignored.txt', 'i\n');
+      write('.gitignore', 'ignored.txt\nbuild/\n');
+      write('build/output.txt', 'o\n');
+
+      expect(await changes(), [('.gitignore', modified, 1, 0)]);
+    });
+
+    test("doesn't count the lines of files that aren't text", () async {
+      File(p.join(workspace, 'kept.txt')).writeAsBytesSync([1, 0, 2]);
+      File(p.join(workspace, 'new.bin')).writeAsBytesSync([0, 10, 10]);
+      write('empty.txt', '');
+
+      expect(await changes(), [
+        ('empty.txt', added, 0, 0),
+        ('kept.txt', modified, null, null),
+        ('new.bin', added, null, null),
+      ]);
+    });
+
+    test("doesn't change the workspace, or its index", () async {
+      write('new.txt', 'n\n');
+      write('kept.txt', 'changed\n');
+      final statusBefore = _git(workspace, ['status', '--porcelain']);
+
+      await changes();
+
+      expect(_git(workspace, ['status', '--porcelain']), statusBefore);
+      expect(statusBefore, contains('?? new.txt'));
+    });
+
+    test("is unknown when the base commit isn't in the workspace", () async {
+      const missing = '0123456789012345678901234567890123456789';
+
+      expect(
+        await changesSince(workspace, missing),
+        isA<Unknown>().having(
+          (unknown) => unknown.reason,
+          'reason',
+          startsWith('`git diff` exited with code 128: '),
+        ),
+      );
+    });
+
+    test("is unknown when the workspace isn't there", () async {
+      expect(
+        await changesSince(d.path('missing'), base),
+        isA<Unknown>().having(
+          (unknown) => unknown.reason,
+          'reason',
+          startsWith('`git diff` exited with code '),
+        ),
+      );
+    });
+
+    test("is unknown when Git can't be run", () async {
+      expect(
+        await changesSince(workspace, base, runProcess: _runnerNotFound),
+        isA<Unknown>().having(
+          (unknown) => unknown.reason,
+          'reason',
+          "can't run `git`: Not found",
+        ),
+      );
+    });
+  });
 }
