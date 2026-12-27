@@ -3,10 +3,13 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:dart_mcp/server.dart';
 import 'package:dart_mcp_server/src/mixins/analyzer.dart';
 import 'package:dart_mcp_server/src/server.dart';
+import 'package:process/process.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
 
@@ -168,4 +171,92 @@ void main() {
       expect(server.liveAnalysisServer, isNull);
     });
   });
+
+  test('logs analysis server stderr that is not valid UTF-8', () async {
+    final testHarness = await TestHarness.start(
+      inProcess: true,
+      processManager: _StderrProcessManager([
+        ...utf8.encode('before\nbad '),
+        0xFF,
+        ...utf8.encode(' byte\nafter\n'),
+      ]),
+    );
+    final logged = expectLater(
+      testHarness.mcpServerConnection.onLog
+          .where((log) => log.logger == 'DartLanguageServer')
+          .map((log) => log.data),
+      emitsInOrder(['before', 'bad \uFFFD byte', 'after']),
+    );
+
+    final example = d.dir('example', [
+      d.file('main.dart', 'void main() => 1;'),
+    ]);
+    await example.create();
+    testHarness.mcpClient.addRoot(testHarness.rootForPath(example.io.path));
+
+    final result = await testHarness.callToolWithRetry(
+      CallToolRequest(name: DartAnalyzerSupport.analyzeFilesTool.name),
+    );
+    expect(
+      result.content.first,
+      isA<TextContent>().having((t) => t.text, 'text', contains('No errors')),
+    );
+    await logged;
+  });
+}
+
+/// Starts real processes, but emits [stderrPrefix] ahead of their own stderr.
+class _StderrProcessManager extends LocalProcessManager {
+  final List<int> stderrPrefix;
+
+  _StderrProcessManager(this.stderrPrefix);
+
+  @override
+  Future<Process> start(
+    List<Object> command, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) async => _StderrProcess(
+    await super.start(
+      command,
+      workingDirectory: workingDirectory,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      runInShell: runInShell,
+      mode: mode,
+    ),
+    stderrPrefix,
+  );
+}
+
+class _StderrProcess implements Process {
+  final Process _process;
+  final List<int> _stderrPrefix;
+
+  _StderrProcess(this._process, this._stderrPrefix);
+
+  @override
+  late final Stream<List<int>> stderr = () async* {
+    yield _stderrPrefix;
+    yield* _process.stderr;
+  }();
+
+  @override
+  Stream<List<int>> get stdout => _process.stdout;
+
+  @override
+  IOSink get stdin => _process.stdin;
+
+  @override
+  int get pid => _process.pid;
+
+  @override
+  Future<int> get exitCode => _process.exitCode;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      _process.kill(signal);
 }
