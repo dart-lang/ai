@@ -1312,7 +1312,7 @@ base mixin DartToolingDaemonSupport
     inputSchema: Schema.object(
       additionalProperties: true,
       description:
-          'Command arguments are passed as additional properties to this map.'
+          'Command arguments are passed as additional properties to this map. '
           'To specify a widget to interact with, you must first use the '
           '"${widgetInspectorTool.name}" tool (with "get_widget_tree" command) '
           'to get the widget tree of the '
