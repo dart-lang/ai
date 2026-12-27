@@ -34,6 +34,8 @@
 - Require `package:unified_analytics` `^8.4.0`.
 - Report the number of error, warning, info, and unknown-severity diagnostics
   returned by the `analyze_files` tool in analytics.
+- Fix analysis server stderr output being dropped from the logs when it contains
+  a byte that isn't valid UTF-8.
 
 ## 1.2.2
 

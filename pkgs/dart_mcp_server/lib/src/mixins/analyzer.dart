@@ -149,7 +149,7 @@ base mixin DartAnalyzerSupport
     ]);
     _liveAnalysisServer = analysisServer;
     analysisServer.stderr
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen((line) async {
           await initialized;
