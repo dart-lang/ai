@@ -1604,6 +1604,13 @@ void main() {
     });
   });
 
+  test('flutter_driver_command schema description separates its sentences', () {
+    expect(
+      DartToolingDaemonSupport.flutterDriverTool.inputSchema.description,
+      contains('this map. To specify a widget'),
+    );
+  });
+
   group('when not connected to DTD', () {
     late TestHarness testHarness;
 

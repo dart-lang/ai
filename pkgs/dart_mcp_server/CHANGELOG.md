@@ -34,6 +34,8 @@
 - Require `package:unified_analytics` `^8.4.0`.
 - Report the number of error, warning, info, and unknown-severity diagnostics
   returned by the `analyze_files` tool in analytics.
+- Add a missing space between sentences in the `flutter_driver_command` tool's
+  input schema description.
 
 ## 1.2.2
 
