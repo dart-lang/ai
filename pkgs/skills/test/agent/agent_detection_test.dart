@@ -141,6 +141,7 @@ void main() {
     test('when given generic aliases then returns generic', () {
       expect(Agent.fromCliName('antigravity'), equals(Agent.generic));
       expect(Agent.fromCliName('codex'), equals(Agent.generic));
+      expect(Agent.fromCliName('rovo'), equals(Agent.generic));
     });
 
     test('when given invalid name then returns null', () {

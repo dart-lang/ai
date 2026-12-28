@@ -115,9 +115,10 @@ The CLI auto-detects your agent from project directory markers. If multiple agen
 | [Cursor](https://cursor.com/docs/skills) | `--agent cursor` | `.cursor/skills/` | Agent Skills |
 | [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) | `--agent copilot` | `.github/skills/` | Agent Skills |
 | [OpenCode](https://opencode.ai) | `--agent opencode` | `.opencode/skills/` | Agent Skills |
+| [Rovo CLI](https://support.atlassian.com/rovo/docs/extend-rovo-dev-cli-with-agent-skills/) | `--agent rovo` | `.agents/skills/` | Agent Skills |
 | Generic | `--agent generic` | `.agents/skills/` | Agent Skills |
 
-Antigravity, Codex, and generic all install to the same `.agents/skills/` directory (only `generic` is stored in the config). GitHub Copilot is not auto-detected (`.github/` is often used for other purposes); use `--agent copilot` to install skills for Copilot explicitly.
+Antigravity, Codex, Rovo CLI, and generic all install to the same `.agents/skills/` directory (only `generic` is stored in the config). GitHub Copilot is not auto-detected (`.github/` is often used for other purposes); use `--agent copilot` to install skills for Copilot explicitly.
 
 Each of these agents receives the full Agent Skills directory (SKILL.md plus `scripts/`, `references/`, `assets/`) in each tool’s documented location.
 

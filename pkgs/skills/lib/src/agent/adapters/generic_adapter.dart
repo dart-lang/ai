@@ -8,7 +8,7 @@ import '../../models/skill_manifest.dart';
 import '../agent.dart';
 import 'agent_skills_adapter.dart';
 
-/// Generic agent agent adapter for Antigravity, Codex, or generic.
+/// Shared adapter for the generic agent and its aliases.
 ///
 /// Installs skills to `.agents/skills/<pkg>-<skill>/SKILL.md`.
 class GenericAdapter extends AgentSkillsAdapter {

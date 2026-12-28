@@ -156,7 +156,7 @@ void main() {
       final output = loggedMessages.join('\n');
 
       // Requirement 1: Agent labels contain aliases in parenthesis for agents with aliases
-      expect(output, contains('generic (antigravity, codex)'));
+      expect(output, contains('generic (antigravity, codex, rovo)'));
 
       // Requirement 2: Actual install directory is messaged for each agent
       expect(output, contains('(installed at .agents/skills)'));
