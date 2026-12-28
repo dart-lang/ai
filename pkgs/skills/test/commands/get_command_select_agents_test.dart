@@ -10,6 +10,7 @@ import 'package:skills/src/commands/get_command.dart';
 import 'package:skills/src/commands/skills_command_runner.dart';
 import 'package:skills/src/core/git_runner.dart';
 import 'package:skills/src/agent/agent.dart';
+import 'package:skills/src/models/skill_manifest.dart';
 import '../fake_dialog_support.dart';
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -22,6 +23,7 @@ void main() {
     () {
       late String projectPath;
       late FakeDialogSupport fakeDialogSupport;
+      late SkillsCommandRunner runner;
 
       setUpAll(() {
         Logger.root.onRecord.listen((r) => printOnFailure(r.toString()));
@@ -45,7 +47,32 @@ void main() {
 
         projectPath = projectRootDir.io.path;
         fakeDialogSupport = FakeDialogSupport();
+        final getCommand = GetCommand(
+          dialogSupport: fakeDialogSupport,
+          gitRunner: GitRunner(isAvailableOverride: () async => false),
+        );
+        runner = SkillsCommandRunner('skills', 'Test')..addCommand(getCommand);
       });
+
+      test(
+        'when targeting Rovo, installs and records the generic agent',
+        () async {
+          await runner.run([
+            'get',
+            '--directory',
+            projectPath,
+            '--agent',
+            'rovo',
+            '--all',
+          ]);
+
+          final skillsDir = Agent.generic.skillsPath(projectPath);
+          final skill = File(p.join(skillsDir, 'dep1-skill1', 'SKILL.md'));
+          expect(await skill.exists(), isTrue);
+          final manifest = await SkillManifest.loadFromRoot(projectPath);
+          expect(manifest!.allAgents, equals(['generic']));
+        },
+      );
 
       test('when running `skills get --all` without agent, user is prompted '
           'for agent and then all packages/skills are installed', () async {
@@ -54,20 +81,13 @@ void main() {
           {0},
         ];
 
-        final getCommand = GetCommand(
-          dialogSupport: fakeDialogSupport,
-          gitRunner: GitRunner(isAvailableOverride: () async => false),
-        );
-        final runner = SkillsCommandRunner('skills', 'Test')
-          ..addCommand(getCommand);
-
         await runner.run(['get', '--directory', projectPath, '--all']);
 
         expect(fakeDialogSupport.allMultiSelectOptions, hasLength(1));
         expect(
           fakeDialogSupport.allMultiSelectOptions[0],
           unorderedEquals([
-            'generic (antigravity, codex)',
+            'generic (antigravity, codex, rovo)',
             'claude',
             'cursor',
             'copilot',

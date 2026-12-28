@@ -8,9 +8,8 @@ import 'package:path/path.dart' as p;
 
 /// Supported agents for skill installation.
 ///
-/// The "generic" agent uses `.agents/skills/`. Antigravity, Codex, and generic are
-/// separate CLI options that all map here; only "generic" is stored in
-/// skills_config.
+/// Agents that share `.agents/skills/` map to the generic agent through
+/// their CLI aliases. Only "generic" is stored in skills_config.
 enum Agent {
   generic('generic', '.agents/skills'),
   claude('claude', '.claude/skills'),
@@ -28,11 +27,11 @@ enum Agent {
 
   /// Aliases that map to this agent in the CLI (e.g. antigravity, codex → generic).
   List<String> get cliAliases => switch (this) {
-    Agent.generic => ['antigravity', 'codex'],
+    Agent.generic => ['antigravity', 'codex', 'rovo'],
     _ => [],
   };
 
-  /// Formatted label including aliases (e.g. "generic (antigravity, codex)").
+  /// Formatted label including aliases (e.g. "generic (antigravity, codex, rovo)").
   String get label =>
       '$cliName${cliAliases.isEmpty ? '' : ' (${cliAliases.join(', ')})'}';
 
