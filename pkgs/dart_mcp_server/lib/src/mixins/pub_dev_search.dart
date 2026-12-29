@@ -130,23 +130,25 @@ base mixin PubDevSupport on ToolsSupport {
                 ]),
               },
               if (libraryDocs.isNotEmpty) ...{'libraries': libraryDocs},
+              // pub.dev declares all of these nullable. A package it has just
+              // published has no download count yet.
               if (scoreResult != null) ...{
                 'scores': {
-                  'pubPoints': dig<int>(scoreResult, ['grantedPoints']),
-                  'maxPubPoints': dig<int>(scoreResult, ['maxPoints']),
-                  'likes': dig<int>(scoreResult, ['likeCount']),
-                  'downloadCount': dig<int>(scoreResult, [
+                  'pubPoints': ?dig<int?>(scoreResult, ['grantedPoints']),
+                  'maxPubPoints': ?dig<int?>(scoreResult, ['maxPoints']),
+                  'likes': ?dig<int?>(scoreResult, ['likeCount']),
+                  'downloadCount': ?dig<int?>(scoreResult, [
                     'downloadCount30Days',
                   ]),
                 },
-                'topics': dig<List>(scoreResult, [
+                'topics': ?dig<List?>(scoreResult, [
                   'tags',
-                ]).where((t) => (t as String).startsWith('topic:')).toList(),
-                'licenses': dig<List>(scoreResult, [
+                ])?.where((t) => (t as String).startsWith('topic:')).toList(),
+                'licenses': ?dig<List?>(scoreResult, [
                   'tags',
-                ]).where((t) => (t as String).startsWith('license')).toList(),
-                'publisher': dig<List>(scoreResult, ['tags'])
-                    .where((t) => (t as String).startsWith('publisher:'))
+                ])?.where((t) => (t as String).startsWith('license')).toList(),
+                'publisher': dig<List?>(scoreResult, ['tags'])
+                    ?.where((t) => (t as String).startsWith('publisher:'))
                     .firstOrNull,
               },
             }),
