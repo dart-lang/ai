@@ -1,5 +1,7 @@
 ## 1.2.3-wip
 
+- Fix `pub_dev_search` failing the whole search when one of the results has no
+  download count yet, as a just published package does.
 - Add an optional `roots` parameter to the `lsp` tool to auto-discover project
   roots and filter `resolveWorkspaceSymbol` results.
 - Auto-discover and register project roots from `root` or `roots` tool

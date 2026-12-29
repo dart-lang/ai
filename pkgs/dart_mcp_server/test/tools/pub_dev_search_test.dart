@@ -167,6 +167,62 @@ void main() {
     );
   });
 
+  test('Leaves out the score fields pub.dev has not filled in', () async {
+    await runWithClient(
+      () async {
+        await runWithHarness((testHarness, pubDevSearchTool) async {
+          final request = CallToolRequest(
+            name: pubDevSearchTool.name,
+            arguments: {'query': 'retry'},
+          );
+
+          final result = await testHarness.callTool(request);
+          expect(
+            result.content.map((c) => json.decode((c as TextContent).text)),
+            [
+              {
+                'packageName': 'just_published',
+                'scores': {'pubPoints': 130, 'maxPubPoints': 160, 'likes': 0},
+                'topics': ['topic:network'],
+                'licenses': ['license:mit'],
+                'publisher': null,
+              },
+              {
+                'packageName': 'not_scored',
+                'scores': isEmpty,
+                'publisher': null,
+              },
+            ],
+          );
+        });
+      },
+      () => _FixedResponseClient.withMappedResponses({
+        'https://pub.dev/api/search?q=retry': jsonEncode({
+          'packages': [
+            {'package': 'just_published'},
+            {'package': 'not_scored'},
+          ],
+        }),
+        // What pub.dev sends for a package it has not counted downloads for.
+        'https://pub.dev/api/packages/just_published/score': jsonEncode({
+          'grantedPoints': 130,
+          'maxPoints': 160,
+          'likeCount': 0,
+          'downloadCount30Days': null,
+          'tags': ['topic:network', 'license:mit'],
+        }),
+        // pub.dev declares every one of these nullable.
+        'https://pub.dev/api/packages/not_scored/score': jsonEncode({
+          'grantedPoints': null,
+          'maxPoints': null,
+          'likeCount': null,
+          'downloadCount30Days': null,
+          'tags': null,
+        }),
+      }),
+    );
+  });
+
   test('No matching packages gets special handling', () async {
     await runWithClient(
       () async {
