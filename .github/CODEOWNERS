@@ -1,0 +1,8 @@
+# Below are suggested reviewers for PRs to packages in this repository.
+#
+# These are suggestions; it is fine to have your changes reviewed by someone
+# else.
+
+pkgs/dart_mcp               @jakemac53
+pkgs/dart_mcp_server        @jakemac53
+pkgs/skills                 @kenzieschmoll @elliette @bkonyi
