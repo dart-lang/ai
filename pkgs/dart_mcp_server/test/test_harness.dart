@@ -636,6 +636,7 @@ class TestProcessManager extends LocalProcessManager {
   final commandsRan = <({List<Object> command, String? workingDirectory})>[];
 
   int nextPid = 0;
+  ProcessResult? result;
 
   @override
   Future<ProcessResult> run(
@@ -648,11 +649,12 @@ class TestProcessManager extends LocalProcessManager {
     Encoding? stderrEncoding = systemEncoding,
   }) async {
     commandsRan.add((command: command, workingDirectory: workingDirectory));
-    return ProcessResult(nextPid++, 0, '', '');
+    return result ?? ProcessResult(nextPid++, 0, '', '');
   }
 
   void reset() {
     commandsRan.clear();
+    result = null;
   }
 }
 
