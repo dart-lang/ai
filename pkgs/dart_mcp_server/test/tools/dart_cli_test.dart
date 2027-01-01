@@ -159,6 +159,46 @@ dependencies:
       ]);
     });
 
+    test('run_tests keeps short failures intact', () async {
+      testHarness.mcpClient.addRoot(dartCliAppRoot);
+      testProcessManager.result = ProcessResult(1, 1, 'failed', 'details');
+
+      final result = await testHarness.callToolWithRetry(
+        CallToolRequest(name: DashCliSupport.runTestsTool.name),
+      );
+
+      expect(result.isError, isNot(true));
+      expect(
+        (result.content.single as TextContent).text,
+        endsWith('failed\nErrors:\ndetails'),
+      );
+    });
+
+    test('run_tests bounds the combined output across roots', () async {
+      testHarness.mcpClient.addRoot(dartCliAppRoot);
+      testHarness.mcpClient.addRoot(exampleFlutterAppRoot);
+      await pumpEventQueue();
+      testProcessManager.result = ProcessResult(
+        1,
+        1,
+        'first failure\n${'🚀' * 8000}',
+        'Some tests failed.',
+      );
+
+      final result = await testHarness.callToolWithRetry(
+        CallToolRequest(name: DashCliSupport.runTestsTool.name),
+      );
+
+      expect(testProcessManager.commandsRan, hasLength(2));
+      expect(result.isError, isNot(true));
+      final text = result.content.cast<TextContent>().map((c) => c.text).join();
+      expect(text.length, lessThanOrEqualTo(20000));
+      expect(text, contains('first failure'));
+      expect(text, contains('truncated'));
+      expect(text, endsWith('Some tests failed.'));
+      expect(text.runes.any((r) => r >= 0xd800 && r <= 0xdfff), isFalse);
+    });
+
     test('flutter and dart package tests with paths', () async {
       testHarness.mcpClient.addRoot(dartCliAppRoot);
       testHarness.mcpClient.addRoot(exampleFlutterAppRoot);

@@ -122,7 +122,7 @@ base mixin DashCliSupport
         )..failureReason = CallToolFailureReason.invalidPath;
       }
     }
-    return runCommandInRoots(
+    final result = await runCommandInRoots(
       request,
       arguments: [
         'test',
@@ -136,6 +136,28 @@ base mixin DashCliSupport
       sdk: sdk,
       rootsFallbackEnabled: rootsFallbackEnabled,
     );
+
+    // Bound the whole response, since several roots can each produce a long
+    // failure log. Keep the first failure and the runner's final summary.
+    const limit = 20000;
+    const marker =
+        '\n... Test output truncated. Rerun with narrower paths. ...\n';
+    final output = result.content
+        .cast<TextContent>()
+        .map((c) => c.text)
+        .join('\n');
+    if (output.length <= limit) return result;
+
+    // Avoid splitting UTF-16 surrogate pairs at either cut.
+    final side = (limit - marker.length) ~/ 2;
+    var start = side;
+    var end = output.length - side;
+    if (output.codeUnitAt(start) & 0xfc00 == 0xdc00) start--;
+    if (output.codeUnitAt(end) & 0xfc00 == 0xdc00) end++;
+    return CallToolResult(
+      content: [TextContent(text: output.replaceRange(start, end, marker))],
+      isError: result.isError,
+    )..failureReason = result.failureReason;
   }
 
   /// Implementation of the [createProjectTool].
@@ -302,6 +324,8 @@ base mixin DashCliSupport
         name: ToolNames.runTests.name,
         description:
             'Run Dart or Flutter tests with an agent centric UX. '
+            'Long output is truncated in the middle. Use paths to narrow '
+            'the run. '
             'ALWAYS use instead of `dart test` or `flutter test` shell '
             'commands.',
         annotations: ToolAnnotations(title: 'Run tests'),

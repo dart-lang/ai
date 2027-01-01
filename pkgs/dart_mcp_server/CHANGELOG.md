@@ -1,5 +1,7 @@
 ## 1.2.3-wip
 
+- Limit long `run_tests` responses to 20,000 UTF-16 code units across all
+  roots, keeping the beginning and end of the output.
 - Add an optional `roots` parameter to the `lsp` tool to auto-discover project
   roots and filter `resolveWorkspaceSymbol` results.
 - Auto-discover and register project roots from `root` or `roots` tool
